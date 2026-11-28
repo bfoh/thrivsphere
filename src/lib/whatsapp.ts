@@ -1,10 +1,9 @@
 /**
  * WhatsApp Business click-to-chat.
  *
- * Uses ThriveSphere's business mobile (`brand.phone`, confirmed 21 November
- * 2026); NEXT_PUBLIC_WHATSAPP_NUMBER overrides it if WhatsApp ever moves to
- * another number. Personal numbers must never be shown on the public site
- * (checklist §9).
+ * Uses ThriveSphere's official WhatsApp number (`brand.whatsapp`, sent by the
+ * founder on 28 November 2026). Personal numbers must never be shown on the
+ * public site (checklist §9).
  */
 
 /** The message a visitor's chat opens with. General enquiries only — no health details. */

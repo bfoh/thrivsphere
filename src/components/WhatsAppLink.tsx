@@ -5,8 +5,8 @@ import { brand } from "@/data/site";
 /**
  * WhatsApp Business contact (checklist §9).
  *
- * Uses the business mobile; NEXT_PUBLIC_WHATSAPP_NUMBER overrides it. Renders
- * nothing if there is no usable number.
+ * Uses the official WhatsApp number in `brand.whatsapp`. Renders nothing if
+ * there is no usable number.
  */
 export function WhatsAppLink({
   variant = "card",
@@ -15,7 +15,7 @@ export function WhatsAppLink({
   variant?: "card" | "footer";
   heading?: "h2" | "h3";
 }) {
-  const href = whatsappHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || brand.phone);
+  const href = whatsappHref(brand.whatsapp);
   if (!href) return null;
 
   if (variant === "footer") {
@@ -31,6 +31,7 @@ export function WhatsAppLink({
       <Heading style={{ margin: "0 0 10px", fontSize: 18, color: "var(--navy)", display: "flex", alignItems: "center", gap: 8 }}>
         <Icon name="chat" size={20} stroke="var(--teal)" /> WhatsApp
       </Heading>
+      <p style={{ margin: "0 0 14px", fontSize: 15.5, fontWeight: 700, color: "var(--teal-deep)" }}>{brand.whatsapp}</p>
       <a
         href={href}
         target="_blank"

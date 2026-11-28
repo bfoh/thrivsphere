@@ -11,7 +11,7 @@
  * the new version is approved too.
  */
 
-import { signposts } from "../data/site";
+import { brand, signposts } from "../data/site";
 
 export type BlogStatus =
   | "draft"
@@ -509,9 +509,11 @@ const PHRASES: { pattern: RegExp; message: string }[] = [
   },
 ];
 
-/** Helpline numbers the site already lists, which are fine to include. */
+/** Helplines and ThriveSphere's own numbers, which the site already lists. */
 const KNOWN_NUMBERS = new Set(
-  ["999", "111", ...signposts.map((s) => s.phone ?? "")].filter(Boolean).map((n) => n.replace(/\s+/g, ""))
+  ["999", "111", ...signposts.map((s) => s.phone ?? ""), brand.phone, brand.phoneIntl, brand.whatsapp, brand.whatsappIntl]
+    .filter(Boolean)
+    .map((n) => n.replace(/\s+/g, ""))
 );
 
 export function contentFindings(c: BlogContent): Finding[] {
