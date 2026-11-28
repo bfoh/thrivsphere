@@ -42,6 +42,13 @@ const PREVIEW_IMAGE = `${SITE_URL}/opengraph-image`;
 
 const founder = team.find((m) => m.role.startsWith("Founder"));
 
+/**
+ * Other names people search for. The web address is spelt "thrivsphere"
+ * (no e), so that spelling and "Thrive Sphere" are listed too, telling
+ * search engines they all mean this organisation and this site.
+ */
+export const ALTERNATE_NAMES = [brand.short, "Thrive Sphere", "ThrivSphere", "thrivsphere.org"];
+
 export function organisation(): Node {
   // "9 Shapland, Tadpole Garden Village, Swindon, Wiltshire, SN25 2SD"
   const [street, area, town, county, postcode] = legal.registeredOffice.split(", ");
@@ -51,7 +58,7 @@ export function organisation(): Node {
     "@type": "OnlineBusiness",
     "@id": ids.organisation,
     name: brand.name,
-    alternateName: brand.short,
+    alternateName: ALTERNATE_NAMES,
     legalName: legal.companyName,
     url: SITE_URL,
     logo: {
@@ -106,7 +113,7 @@ export function website(): Node {
     "@id": ids.website,
     url: SITE_URL,
     name: brand.name,
-    alternateName: brand.short,
+    alternateName: ALTERNATE_NAMES,
     inLanguage: LANGUAGE,
     publisher: ref(ids.organisation),
   };
