@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { coreGraph, ids } from "@/lib/structured-data";
 import { coreMetadata } from "@/lib/seo";
 import { PageShell } from "@/components/PageShell";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
@@ -12,6 +14,11 @@ import { bookCta, brand, legal } from "@/data/site";
 export const metadata: Metadata = coreMetadata("/contact");
 
 export default function ContactPage() {
+  const graph = coreGraph("/contact", {
+    type: "ContactPage",
+    extra: { about: { "@id": ids.organisation }, mainEntity: { "@id": ids.organisation } },
+  });
+
   return (
     <PageShell
       eyebrow="Contact Us"
@@ -19,6 +26,7 @@ export default function ContactPage() {
       title="Get in touch, in confidence"
       intro="Send us a general enquiry and we'll be in touch. Please don't include detailed health information in your message — we'll talk about that privately."
     >
+      <JsonLd data={graph} />
       <NotCrisisNotice style={{ marginBottom: 34 }} />
 
       <div className="support-grid" style={{ display: "grid", gridTemplateColumns: "1.15fr 0.85fr", gap: 26 }}>

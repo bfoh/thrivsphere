@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { coreGraph } from "@/lib/structured-data";
 import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
@@ -10,6 +12,8 @@ import { bookCta, brand } from "@/data/site";
 export const metadata: Metadata = coreMetadata("/how-it-works");
 
 export default function HowItWorksPage() {
+  const graph = coreGraph("/how-it-works");
+
   return (
     <PageShell
       eyebrow="How It Works"
@@ -18,6 +22,7 @@ export default function HowItWorksPage() {
       intro={brand.availabilityLine}
       aura="sage"
     >
+      <JsonLd data={graph} />
       <HowItWorksSteps />
 
       <p style={{ margin: "28px 0 0", fontSize: 15, lineHeight: 1.6, color: "var(--ink)" }}>

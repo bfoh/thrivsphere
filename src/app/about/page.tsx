@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { coreGraph, people, ids } from "@/lib/structured-data";
+import { teamPortraits } from "@/data/photos";
 import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
@@ -10,6 +13,12 @@ import { homeIntro, impact, legal, mission, team, values } from "@/data/site";
 export const metadata: Metadata = coreMetadata("/about");
 
 export default function AboutPage() {
+  const graph = coreGraph("/about", {
+    type: "AboutPage",
+    extra: { about: { "@id": ids.organisation }, mainEntity: { "@id": ids.organisation } },
+    nodes: people(teamPortraits),
+  });
+
   return (
     <PageShell
       eyebrow="About Us"
@@ -18,6 +27,7 @@ export default function AboutPage() {
       intro={homeIntro.paragraphs[0]}
       aura="sage"
     >
+      <JsonLd data={graph} />
       <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 780 }}>
         {homeIntro.paragraphs.slice(1).map((p, i) => (
           <p key={i} style={{ margin: 0, fontSize: 16, lineHeight: 1.65, color: "var(--ink)" }}>

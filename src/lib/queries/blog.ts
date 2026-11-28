@@ -21,6 +21,8 @@ export type PublicPost = BlogContent & {
   readTime: string;
   authorName: string;
   reviewerName: string | null;
+  /** When the published version was approved; null for posts imported without a review. */
+  reviewedAt: Date | null;
 };
 
 const TEAM = TEAM_AUTHOR;
@@ -84,7 +86,7 @@ export async function getPublishedPost(slug: string): Promise<PublicPost | null>
   if (!row) return null;
 
   const [review] = await db
-    .select({ name: users.displayName })
+    .select({ name: users.displayName, at: blogReviews.createdAt })
     .from(blogReviews)
     .innerJoin(users, eq(users.id, blogReviews.reviewerId))
     .where(and(eq(blogReviews.versionId, row.version.id), eq(blogReviews.decision, "approved")))
@@ -101,6 +103,7 @@ export async function getPublishedPost(slug: string): Promise<PublicPost | null>
     readTime: readingTime(row.version.body),
     authorName: row.authorName || TEAM,
     reviewerName: review?.name ?? null,
+    reviewedAt: review?.at ?? null,
   };
 }
 

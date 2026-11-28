@@ -1,3 +1,5 @@
+import { JsonLd } from "@/components/JsonLd";
+import { pageGraph } from "@/lib/structured-data";
 import { PageShell } from "./PageShell";
 import { Icon } from "./icons";
 import { policies } from "@/data/policies";
@@ -8,8 +10,11 @@ export function PolicyPage({ slug }: { slug: string }) {
   const p = policies[slug];
   if (!p) return null;
 
+  const graph = pageGraph({ path: `/${slug}`, name: p.title, description: p.intro, trail: [{ name: p.title, path: `/${slug}` }] });
+
   return (
     <PageShell eyebrow={p.eyebrow} title={p.title} intro={p.intro}>
+      <JsonLd data={graph} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 240px", gap: 40 }} className="two-col">
         <div>
           {p.sections.map((s) => (

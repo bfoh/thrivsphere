@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { coreGraph, serviceNodes } from "@/lib/structured-data";
 import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
@@ -19,6 +21,8 @@ export default async function ServicesPage() {
   const services = await getPublishedServices();
   // Services with a photo alternate it right, left, right… down the page.
   const withPhoto = services.filter((s) => servicePhotos[s.slug]).map((s) => s.slug);
+  const graph = coreGraph("/services", { nodes: serviceNodes(services) });
+
   return (
     <PageShell
       eyebrow="Our Services"
@@ -26,6 +30,7 @@ export default async function ServicesPage() {
       title="Our services"
       intro={`${brand.positioning} ${brand.audienceLine}`}
     >
+      <JsonLd data={graph} />
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {services.map((s, i) => (
           <ServiceDetail

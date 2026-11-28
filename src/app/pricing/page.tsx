@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { coreGraph, offerCatalogue } from "@/lib/structured-data";
 import { coreMetadata } from "@/lib/seo";
 import { PageShell } from "@/components/PageShell";
 import { Icon } from "@/components/icons";
@@ -22,6 +24,9 @@ export default async function PricingPage() {
   const copy = new Map(planCopy.map((p) => [p.slug, p]));
   const plans = (await getActivePlans()).map((row) => toPricingCard(row, copy.get(row.slug)));
 
+  const catalogue = offerCatalogue(plans);
+  const graph = coreGraph("/pricing", { extra: { mainEntity: { "@id": catalogue["@id"] } }, nodes: [catalogue] });
+
   return (
     <PageShell
       eyebrow="Pricing and Packages"
@@ -29,6 +34,7 @@ export default async function PricingPage() {
       title="Clear, simple pricing"
       intro="Every session is 50 minutes, online. The Initial Wellbeing Needs Review is charged separately from the packages. Packages are optional — you can continue with individual appointments without purchasing one."
     >
+      <JsonLd data={graph} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 18 }} className="prog-grid">
         {plans.map((p) => (
           <div key={p.slug} className={`price-card${p.featured ? " featured" : ""}`}>

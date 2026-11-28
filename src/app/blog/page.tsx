@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { coreGraph, itemList } from "@/lib/structured-data";
 import { coreMetadata } from "@/lib/seo";
 import Image from "next/image";
 import Link from "next/link";
@@ -16,6 +18,11 @@ const cat = ["#4fa8a8", "#d4af37", "#c77fa0", "#7a9e6e"];
 
 export default async function BlogPage() {
   const posts = await getPublishedPosts();
+  const graph = coreGraph("/blog", {
+    type: "CollectionPage",
+    extra: { mainEntity: itemList(posts.map((p) => ({ name: p.title, path: `/blog/${p.slug}` }))) },
+  });
+
   return (
     <PageShell
       eyebrow="Blog"
@@ -24,6 +31,7 @@ export default async function BlogPage() {
       intro="Gentle, practical guidance to support your emotional wellbeing — written with compassion by our team."
       aura="sage"
     >
+      <JsonLd data={graph} />
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         {posts.map((p, i) => (
           <Link key={p.slug} href={`/blog/${p.slug}`} className="tile" style={{ padding: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>

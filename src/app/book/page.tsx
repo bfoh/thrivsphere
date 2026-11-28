@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { coreGraph, offer } from "@/lib/structured-data";
 import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
@@ -34,6 +36,10 @@ export default async function BookPage() {
     },
   ];
 
+  const graph = coreGraph("/book", {
+    nodes: [offer({ slug: "initial-consultation", name: "Initial Wellbeing Consultation", amountPence: price.pence, sessions: 1 })],
+  });
+
   return (
     <PageShell
       eyebrow="Book"
@@ -41,6 +47,7 @@ export default async function BookPage() {
       title="Book your Initial Wellbeing Consultation"
       intro={`Support begins with a 50-minute online Initial Wellbeing Consultation, ${price.label}. Your practitioner carries out your Wellbeing Needs Review with you in it, so there is nothing to complete beforehand. ${brand.availabilityLine}`}
     >
+      <JsonLd data={graph} />
       <div className="support-grid" style={{ display: "grid", gridTemplateColumns: "1.25fr 0.75fr", gap: 22, alignItems: "stretch", marginBottom: 34 }}>
         <div className="card" style={{ padding: 28 }}>
           <h2 style={{ margin: "0 0 16px", fontSize: 21, color: "var(--navy)" }}>Book online</h2>

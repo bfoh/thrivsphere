@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { corePages, fullTitle, pageMetadata, policyMetadata, resourceMetadata, TITLE_SUFFIX } from "./seo";
+import { corePages, fullTitle, pageMetadata, policyMetadata, resourceMetadata, TITLE_MAX, TITLE_SUFFIX } from "./seo";
 import { policies } from "@/data/policies";
 import { policyLinks, resources } from "@/data/site";
 
@@ -10,7 +10,6 @@ import { policyLinks, resources } from "@/data/site";
  * descriptions at about 155–160, so anything longer loses its ending in
  * search results; a description much shorter than 110 wastes the space.
  */
-const TITLE_MAX = 65;
 const DESC_MIN = 110;
 const DESC_MAX = 165;
 
@@ -93,4 +92,11 @@ test("a page with its own preview picture does not name the site's", () => {
   const m = pageMetadata({ path: "/blog/x", title: "X", description: "Y", type: "article", ownImage: true });
   assert.equal((m.openGraph as Record<string, unknown>).images, undefined);
   assert.equal((m.twitter as Record<string, unknown>).images, undefined);
+});
+
+test("a title too long for the brand suffix goes without it", () => {
+  const long = "Small steps, real change: building resilience gently";
+  assert.equal(fullTitle({ title: long }), long);
+  assert.deepEqual(pageMetadata({ path: "/blog/x", title: long, description: "Y" }).title, { absolute: long });
+  assert.equal(fullTitle({ title: "Setting healthy boundaries" }), `Setting healthy boundaries${TITLE_SUFFIX}`);
 });

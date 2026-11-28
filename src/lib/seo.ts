@@ -39,9 +39,21 @@ export type PageSeo = {
   article?: { publishedTime?: string; modifiedTime?: string; section?: string; authors?: string[] };
 };
 
+/** Google shows about this many characters of a title before cutting it short. */
+export const TITLE_MAX = 65;
+
+/**
+ * Whether the title goes without the brand suffix: the homepage, and any page
+ * whose title would otherwise be cut short in search results (a long blog
+ * title, say). The brand still shows beside the result, from the site name.
+ */
+function isAbsolute(page: Pick<PageSeo, "title" | "absolute">): boolean {
+  return !!page.absolute || page.title.length + TITLE_SUFFIX.length > TITLE_MAX;
+}
+
 /** The title as it appears in the browser tab and in search results. */
 export function fullTitle(page: Pick<PageSeo, "title" | "absolute">): string {
-  return page.absolute ? page.title : `${page.title}${TITLE_SUFFIX}`;
+  return isAbsolute(page) ? page.title : `${page.title}${TITLE_SUFFIX}`;
 }
 
 /**
@@ -75,7 +87,7 @@ export function pageMetadata(page: PageSeo): Metadata {
         }
       : { type: "website", siteName: brand.name, locale: "en_GB", url: path, title: shareTitle, description, ...images };
   return {
-    title: page.absolute ? { absolute: title } : title,
+    title: isAbsolute(page) ? { absolute: title } : title,
     description,
     alternates: { canonical: path, types: FEED },
     openGraph,

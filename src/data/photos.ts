@@ -37,6 +37,11 @@ export const teamPhotos: Record<string, Photo> = {
   },
 };
 
+/** Each portrait's address, for structured data (`people()` in src/lib/structured-data.ts). */
+export const teamPortraits: Record<string, string> = Object.fromEntries(
+  Object.entries(teamPhotos).map(([slug, p]) => [slug, p.src.src]),
+);
+
 /** Homepage, beside the introduction to personalised online support. */
 export const homeIntroPhoto: Photo = {
   src: patienceOnline,

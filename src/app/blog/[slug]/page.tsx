@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageShell } from "@/components/PageShell";
 import { ArticleView } from "@/components/blog/ArticleView";
-import { brand } from "@/data/site";
+import { JsonLd } from "@/components/JsonLd";
+import { blogPosting, ids, pageGraph, people, postPageExtra, teamMemberNamed } from "@/lib/structured-data";
+import { teamPortraits } from "@/data/photos";
 import { Engagement } from "@/components/blog/Engagement";
 import { getApprovedComments, getPublishedPost, type PublicPost } from "@/lib/queries/blog";
 import { isValidSlug, TEAM_AUTHOR } from "@/lib/blog-rules";
@@ -20,8 +22,6 @@ export const revalidate = 300;
 export function generateStaticParams() {
   return [];
 }
-
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://thrivsphere.org";
 
 async function load(slug: string) {
   return isValidSlug(slug) ? getPublishedPost(slug) : null;
@@ -47,20 +47,25 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   });
 }
 
-function jsonLd(post: PublicPost) {
-  return {
-    "@context": "https://schema.org",
-    "@type": "BlogPosting",
-    headline: post.title,
-    description: post.metaDescription || post.excerpt,
-    datePublished: post.firstPublishedAt.toISOString(),
-    dateModified: post.publishedAt.toISOString(),
-    mainEntityOfPage: `${SITE_URL}/blog/${post.slug}`,
-    articleSection: post.category,
-    ...(post.coverImage ? { image: `${SITE_URL}/blog/images/${post.coverImage}` } : {}),
-    author: post.authorName === "ThriveSphere team" ? { "@type": "Organization", name: brand.name } : { "@type": "Person", name: post.authorName },
-    publisher: { "@type": "Organization", name: brand.name, url: SITE_URL },
-  };
+/** The article, who wrote and reviewed it, and the practitioners named, for search engines and AI assistants. */
+function structuredData(post: PublicPost) {
+  const path = `/blog/${post.slug}`;
+  const input = { ...post, description: post.metaDescription || post.excerpt };
+  const named = [teamMemberNamed(post.authorName), teamMemberNamed(post.reviewerName)].filter((m) => m !== undefined);
+  const practitioners = people(teamPortraits).filter((p) => named.some((m) => p["@id"] === ids.person(m.slug)));
+  return pageGraph(
+    {
+      path,
+      name: post.title,
+      description: input.description,
+      trail: [
+        { name: "Blog", path: "/blog" },
+        { name: post.title, path },
+      ],
+      extra: postPageExtra(input),
+    },
+    [blogPosting(input), ...practitioners],
+  );
 }
 
 export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -71,7 +76,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
   return (
     <PageShell eyebrow={post.category} title={post.title} watermark="Article">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(post)).replace(/</g, "\\u003c") }} />
+      <JsonLd data={structuredData(post)} />
       <ArticleView
         title={post.title}
         body={post.body}

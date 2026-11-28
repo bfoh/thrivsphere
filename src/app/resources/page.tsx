@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { coreGraph, itemList } from "@/lib/structured-data";
 import { coreMetadata } from "@/lib/seo";
 import { PageShell } from "@/components/PageShell";
 import { Icon } from "@/components/icons";
@@ -9,6 +11,11 @@ import Link from "next/link";
 export const metadata: Metadata = coreMetadata("/resources");
 
 export default function ResourcesPage() {
+  const graph = coreGraph("/resources", {
+    type: "CollectionPage",
+    extra: { mainEntity: itemList(resources.map((r) => ({ name: r.title, path: `/resources/${r.slug}` }))) },
+  });
+
   return (
     <PageShell
       eyebrow="Resource Centre"
@@ -17,6 +24,7 @@ export default function ResourcesPage() {
       intro="A growing library of trusted guides, exercises and articles to support your wellbeing between sessions — free to explore."
       aura="teal"
     >
+      <JsonLd data={graph} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 20 }} className="two-col">
         {resources.map((r) => (
           <Link key={r.slug} href={`/resources/${r.slug}`} className="tile" style={{ padding: 26, display: "flex", gap: 16 }}>

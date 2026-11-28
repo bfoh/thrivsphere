@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/JsonLd";
+import { guideArticle, ids, pageGraph } from "@/lib/structured-data";
 import { notFound } from "next/navigation";
 import { PageShell } from "@/components/PageShell";
 import { ProseBody } from "@/components/ProseBody";
@@ -20,8 +22,24 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
   const res = resources.find((r) => r.slug === slug);
   if (!res) notFound();
 
+  const path = `/resources/${res.slug}`;
+  const graph = pageGraph(
+    {
+      path,
+      name: res.title,
+      description: res.seoDescription,
+      trail: [
+        { name: "Resource Centre", path: "/resources" },
+        { name: res.title, path },
+      ],
+      extra: { mainEntity: { "@id": ids.article(path) } },
+    },
+    [guideArticle(res)],
+  );
+
   return (
     <PageShell eyebrow={res.category} title={res.title} intro={res.desc} watermark="Resource">
+      <JsonLd data={graph} />
       <div style={{ maxWidth: 720 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 22, fontSize: 13.5, color: "var(--navy-soft)" }}>
           <Link href="/resources" style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--teal-deep)", fontWeight: 700, textDecoration: "none" }}>
