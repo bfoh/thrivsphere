@@ -11,6 +11,9 @@
  * the new version is approved too.
  */
 
+/** The byline for a post with no named author. */
+export const TEAM_AUTHOR = "ThriveSphere team";
+
 import { brand, signposts } from "../data/site";
 
 export type BlogStatus =

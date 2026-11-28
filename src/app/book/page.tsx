@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
 import { CallbackForm } from "@/components/CallbackForm";
@@ -11,12 +12,7 @@ import { getCurrentActor } from "@/lib/session";
 import { getInitialConsultationPrice } from "@/lib/queries/catalogue";
 import { NOTICE_PERIOD } from "@/lib/allocation";
 
-export const metadata: Metadata = {
-  title: "Book Initial Wellbeing Consultation",
-  description:
-    "Book your Initial Wellbeing Consultation with ThriveSphere Wellbeing online, or request a callback. A 50-minute online consultation; flexible appointments, including evenings and weekends, subject to availability.",
-  alternates: { canonical: "/book" },
-};
+export const metadata: Metadata = coreMetadata("/book");
 
 /**
  * The two ways in (IT handover §19): book and pay online (Route A, the main

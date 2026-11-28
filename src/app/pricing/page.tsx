@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import { PageShell } from "@/components/PageShell";
 import { Icon } from "@/components/icons";
 import { brand, plans as planCopy } from "@/data/site";
@@ -8,12 +9,7 @@ import { getActivePlans } from "@/lib/queries/catalogue";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 import Link from "next/link";
 
-export const metadata: Metadata = {
-  title: "Pricing and Packages",
-  description:
-    "ThriveSphere Wellbeing prices: Initial Wellbeing Needs Review, individual 50-minute wellbeing support sessions, and optional four- and six-session packages.",
-  alternates: { canonical: "/pricing" },
-};
+export const metadata: Metadata = coreMetadata("/pricing");
 
 // Prices live in the database. The page is rebuilt at most every five minutes,
 // so a price change shows here without a redeploy.

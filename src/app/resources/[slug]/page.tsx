@@ -4,24 +4,15 @@ import { PageShell } from "@/components/PageShell";
 import { ProseBody } from "@/components/ProseBody";
 import { Icon } from "@/components/icons";
 import { resources } from "@/data/site";
+import { resourceMetadata } from "@/lib/seo";
 import Link from "next/link";
 
 export function generateStaticParams() {
   return resources.map((r) => ({ slug: r.slug }));
 }
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}): Promise<Metadata> {
-  const { slug } = await params;
-  const res = resources.find((r) => r.slug === slug);
-  return {
-    title: res ? res.title : "Resource",
-    description: res?.desc,
-    alternates: { canonical: `/resources/${slug}` },
-  };
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  return resourceMetadata((await params).slug);
 }
 
 export default async function ResourcePage({ params }: { params: Promise<{ slug: string }> }) {

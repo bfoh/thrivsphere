@@ -1,15 +1,11 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import { PageShell } from "@/components/PageShell";
 import { PillButton } from "@/components/PillButton";
 import { TeamProfile } from "@/components/TeamCard";
 import { bookCta, team } from "@/data/site";
 
-export const metadata: Metadata = {
-  title: "Meet Our Team",
-  description:
-    "Meet the ThriveSphere Wellbeing practitioners: experienced Registered Mental Health Nurses providing online wellbeing support.",
-  alternates: { canonical: "/team" },
-};
+export const metadata: Metadata = coreMetadata("/team");
 
 export default function TeamPage() {
   return (

@@ -4,7 +4,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
 import { blogComments, blogLikes, blogPostVersions, blogPosts, blogReviews, users } from "@/db/schema";
-import { readingTime, type BlogContent, type BlogStatus } from "@/lib/blog-rules";
+import { readingTime, TEAM_AUTHOR, type BlogContent, type BlogStatus } from "@/lib/blog-rules";
 
 /**
  * Reading the blog.
@@ -23,7 +23,7 @@ export type PublicPost = BlogContent & {
   reviewerName: string | null;
 };
 
-const TEAM = "ThriveSphere team";
+const TEAM = TEAM_AUTHOR;
 
 export function toContent(v: typeof blogPostVersions.$inferSelect): BlogContent {
   return {

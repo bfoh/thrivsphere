@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import { HomeDeck } from "@/components/HomeDeck";
 import { getPublishedServices } from "@/lib/queries/catalogue";
 import { brand, legal, team } from "@/data/site";
@@ -7,9 +8,7 @@ import { brand, legal, team } from "@/data/site";
 // straight away, so this is only a backstop.
 export const revalidate = 300;
 
-export const metadata: Metadata = {
-  alternates: { canonical: "/" },
-};
+export const metadata: Metadata = coreMetadata("/");
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://thrivsphere.org";
 

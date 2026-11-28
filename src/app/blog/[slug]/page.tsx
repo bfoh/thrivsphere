@@ -5,7 +5,8 @@ import { ArticleView } from "@/components/blog/ArticleView";
 import { brand } from "@/data/site";
 import { Engagement } from "@/components/blog/Engagement";
 import { getApprovedComments, getPublishedPost, type PublicPost } from "@/lib/queries/blog";
-import { isValidSlug } from "@/lib/blog-rules";
+import { isValidSlug, TEAM_AUTHOR } from "@/lib/blog-rules";
+import { pageMetadata } from "@/lib/seo";
 
 /**
  * One article. Only a post's published version is ever read, so a draft or a
@@ -29,24 +30,21 @@ async function load(slug: string) {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const post = await load(slug);
-  if (!post) return { title: "Article" };
-  const description = post.metaDescription || post.excerpt;
-  return {
+  if (!post) return { title: "Article not found", robots: { index: false, follow: false } };
+  return pageMetadata({
+    path: `/blog/${post.slug}`,
     title: post.title,
-    description,
-    alternates: { canonical: `/blog/${post.slug}` },
-    openGraph: {
-      type: "article",
-      url: `/blog/${post.slug}`,
-      title: post.title,
-      description,
+    description: post.metaDescription || post.excerpt,
+    type: "article",
+    // The preview picture is drawn by opengraph-image.tsx, cover photo included.
+    ownImage: true,
+    article: {
       publishedTime: post.firstPublishedAt.toISOString(),
       modifiedTime: post.publishedAt.toISOString(),
       section: post.category,
-      // The preview picture is drawn by opengraph-image.tsx, cover photo included.
+      ...(post.authorName === TEAM_AUTHOR ? {} : { authors: [post.authorName] }),
     },
-    twitter: { card: "summary_large_image", title: post.title, description },
-  };
+  });
 }
 
 function jsonLd(post: PublicPost) {

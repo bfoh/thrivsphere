@@ -488,7 +488,10 @@ export type Resource = {
   icon: string;
   category: string;
   title: string;
+  /** Shown under the title on the guide and on its card, as worded by the owner. */
   desc: string;
+  /** The search description: what the guide covers, in about 150 characters (`src/lib/seo.ts`). */
+  seoDescription: string;
   type: string;
   body: string[];
 };
@@ -500,6 +503,8 @@ export const resources: Resource[] = [
     category: "Guide",
     title: "Grounding techniques for anxious moments",
     desc: "A simple 5-4-3-2-1 practice to steady your nervous system when anxiety rises.",
+    seoDescription:
+      "Try the 5-4-3-2-1 grounding technique: a simple way to steady yourself when anxious feelings rise, using what you can see, feel, hear, smell and taste.",
     type: "Guide · 3 min read",
     body: [
       "When anxiety rises, our attention narrows and the body braces as if under threat. Grounding gently brings you back to the present, signalling to your nervous system that you are safe right now.",
@@ -521,6 +526,8 @@ export const resources: Resource[] = [
     category: "Awareness",
     title: "Recognising coercive control",
     desc: "Understand the subtle patterns of coercive control and where to find help.",
+    seoDescription:
+      "Recognise the signs of coercive control, a pattern of abuse that is a criminal offence in the UK, and find free, confidential help available 24 hours a day.",
     type: "Article · 5 min read",
     body: [
       "Coercive control is a pattern of behaviour used to dominate and isolate a person. It can be hard to name because it often builds slowly and hides behind care or concern.",
@@ -541,6 +548,8 @@ export const resources: Resource[] = [
     category: "Mindfulness",
     title: "10-minute calming breath practice",
     desc: "A guided practice to reduce stress and reconnect with the present.",
+    seoDescription:
+      "A simple 10-minute breathing practice to ease everyday stress: breathe in for 4, pause for 2, out for 6. Easy to follow sitting or lying down, at home or work.",
     type: "Practice · 10 min",
     body: [
       "Slow, steady breathing is one of the quickest ways to calm the body. This simple practice can be done sitting or lying down, whenever you have ten quiet minutes.",
@@ -561,6 +570,8 @@ export const resources: Resource[] = [
     category: "Confidence",
     title: "Rebuilding self-worth after abuse",
     desc: "Gentle, practical steps to reconnect with your value and strengths.",
+    seoDescription:
+      "Gentle, practical steps for rebuilding self-worth after abuse: notice small acts of courage, speak to yourself kindly and reconnect with your own strengths.",
     type: "Workbook · 6 min read",
     body: [
       "Abuse can chip away at how we see ourselves. Rebuilding self-worth is not about becoming someone new — it's about reconnecting with the person who was always there.",
@@ -579,6 +590,8 @@ export const resources: Resource[] = [
     category: "Relationships",
     title: "Setting healthy boundaries",
     desc: "How to recognise, communicate and protect your boundaries with care.",
+    seoDescription:
+      "How to notice, communicate and hold healthy personal boundaries with kindness, with simple phrases to use and what to do when people push back at first.",
     type: "Guide · 4 min read",
     body: [
       "Boundaries are the limits that keep relationships respectful and safe. They aren't walls to keep people out — they're the way we look after ourselves while staying connected.",
@@ -598,6 +611,8 @@ export const resources: Resource[] = [
     category: "Self-care",
     title: "Your weekly wellbeing planner",
     desc: "Build small, sustainable self-care habits, one week at a time.",
+    seoDescription:
+      "A simple weekly wellbeing planner with five prompts (move, rest, connect, nourish and joy) to help you build small, sustainable self-care habits.",
     type: "Printable · Template",
     body: [
       "Self-care works best in small, repeatable doses. Rather than an overwhelming overhaul, this planner helps you weave gentle habits into the week you already have.",

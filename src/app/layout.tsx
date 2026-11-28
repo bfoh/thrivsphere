@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Montserrat } from "next/font/google";
 import "./globals.css";
 import "./intro.css";
@@ -8,6 +8,7 @@ import { Analytics } from "@/components/Analytics";
 import { CursorFX } from "@/components/CursorFX";
 import { brand } from "@/data/site";
 import { IntroCurtain, INTRO_HEAD_SCRIPT } from "@/components/IntroCurtain";
+import { corePages, SITE_URL, TITLE_SUFFIX } from "@/lib/seo";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -16,8 +17,6 @@ const montserrat = Montserrat({
   variable: "--font-montserrat",
   display: "swap",
 });
-
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://thrivsphere.org";
 
 /**
  * Clerk copy overrides.
@@ -44,19 +43,17 @@ const clerkLocalization = {
 };
 
 /*
- * The homepage's search description, and the default for social cards. Kept
- * near 155 characters, about what Google shows before cutting it short.
+ * The defaults, for any page that sets none of its own: the homepage's title
+ * and description. Public pages set all of theirs through `pageMetadata` in
+ * src/lib/seo.ts.
  */
-const description =
-  "Professional, compassionate online wellbeing support for adults 18+ from experienced Registered Mental Health Nurses. Non-clinical; not an emergency service.";
-
-const fullTitle = `${brand.name} — ${brand.tagline}`;
+const { title: fullTitle, description } = corePages["/"];
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
     default: fullTitle,
-    template: `%s — ${brand.name}`,
+    template: `%s${TITLE_SUFFIX}`,
   },
   description,
   applicationName: brand.name,
@@ -76,13 +73,16 @@ export const metadata: Metadata = {
   // favicon/apple-icon auto-detected from app/icon.png, app/apple-icon.png, app/favicon.ico (the ThriveSphere logo)
 };
 
+/** The browser's address bar colour on phones: the brand navy. */
+export const viewport: Viewport = { themeColor: "#1f3a5f" };
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     // suppressHydrationWarning: the intro's head script sets data-intro on <html>
     // before React hydrates.
-    <html lang="en" className="h-full" suppressHydrationWarning>
+    <html lang="en-GB" className="h-full" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: INTRO_HEAD_SCRIPT }} />
       </head>

@@ -1,14 +1,10 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
 import { FaqList } from "@/components/FaqList";
 
-export const metadata: Metadata = {
-  title: "Frequently Asked Questions",
-  description:
-    "Answers to common questions about ThriveSphere Wellbeing: who can use the service, our practitioners, sessions, confidentiality and urgent support.",
-  alternates: { canonical: "/faq" },
-};
+export const metadata: Metadata = coreMetadata("/faq");
 
 export default function FaqPage() {
   return (

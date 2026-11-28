@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import { PageShell } from "@/components/PageShell";
 import { Icon } from "@/components/icons";
 import { bookCta, resources } from "@/data/site";
 import { SignpostList } from "@/components/SignpostList";
 import Link from "next/link";
 
-export const metadata: Metadata = {
-  title: "Resource Centre",
-  description: "A digital wellbeing library of guides, exercises, articles and self-help resources to support your journey.",
-  alternates: { canonical: "/resources" },
-};
+export const metadata: Metadata = coreMetadata("/resources");
 
 export default function ResourcesPage() {
   return (

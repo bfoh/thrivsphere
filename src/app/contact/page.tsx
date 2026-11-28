@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import { PageShell } from "@/components/PageShell";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 import { SignpostList } from "@/components/SignpostList";
@@ -8,12 +9,7 @@ import { WhatsAppLink } from "@/components/WhatsAppLink";
 import Link from "next/link";
 import { bookCta, brand, legal } from "@/data/site";
 
-export const metadata: Metadata = {
-  title: "Contact Us",
-  description:
-    "Get in touch with ThriveSphere Wellbeing in confidence, or find emergency and specialist support if you need help right now.",
-  alternates: { canonical: "/contact" },
-};
+export const metadata: Metadata = coreMetadata("/contact");
 
 export default function ContactPage() {
   return (

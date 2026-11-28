@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import Image from "next/image";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
@@ -6,11 +7,7 @@ import { Icon } from "@/components/icons";
 import { getPublishedPosts } from "@/lib/queries/blog";
 import { displayDate } from "@/lib/blog-rules";
 
-export const metadata: Metadata = {
-  title: "Blog",
-  description: "Wellbeing insights, gentle guidance and stories of resilience from the ThriveSphere community.",
-  alternates: { canonical: "/blog", types: { "application/rss+xml": "/blog/rss.xml" } },
-};
+export const metadata: Metadata = coreMetadata("/blog");
 
 /** Refreshed every five minutes, and straight away when a post is published or taken down. */
 export const revalidate = 300;

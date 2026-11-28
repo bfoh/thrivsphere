@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
 import { ScopeOfPractice } from "@/components/ScopeOfPractice";
@@ -6,12 +7,7 @@ import { TeamCard } from "@/components/TeamCard";
 import { Icon } from "@/components/icons";
 import { homeIntro, impact, legal, mission, team, values } from "@/data/site";
 
-export const metadata: Metadata = {
-  title: "About Us",
-  description:
-    "ThriveSphere Wellbeing provides professional, compassionate and personalised online wellbeing support, delivered by experienced Registered Mental Health Nurses.",
-  alternates: { canonical: "/about" },
-};
+export const metadata: Metadata = coreMetadata("/about");
 
 export default function AboutPage() {
   return (

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
 import { ScopeOfPractice } from "@/components/ScopeOfPractice";
@@ -9,12 +10,7 @@ import { bookCta, brand } from "@/data/site";
 import { servicePhotos } from "@/data/photos";
 import { getPublishedServices } from "@/lib/queries/catalogue";
 
-export const metadata: Metadata = {
-  title: "Our Services",
-  description:
-    "Wellbeing Needs Reviews, emotional wellbeing support, psychoeducation and coping skills, resilience and personal development, and workplace wellbeing — online, for adults aged 18 and above.",
-  alternates: { canonical: "/services" },
-};
+export const metadata: Metadata = coreMetadata("/services");
 
 // See src/app/page.tsx.
 export const revalidate = 300;

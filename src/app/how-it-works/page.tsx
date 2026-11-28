@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { coreMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
 import { PillButton } from "@/components/PillButton";
@@ -6,12 +7,7 @@ import { HowItWorksSteps } from "@/components/HowItWorksSteps";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 import { bookCta, brand } from "@/data/site";
 
-export const metadata: Metadata = {
-  title: "How It Works",
-  description:
-    "How ThriveSphere wellbeing support works: from your enquiry or booking and Initial Wellbeing Needs Review to ongoing support and progress reviews.",
-  alternates: { canonical: "/how-it-works" },
-};
+export const metadata: Metadata = coreMetadata("/how-it-works");
 
 export default function HowItWorksPage() {
   return (
