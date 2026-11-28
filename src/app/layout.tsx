@@ -69,6 +69,14 @@ export const metadata: Metadata = {
     description,
   },
   twitter: { card: "summary_large_image", title: brand.name, description },
+  /*
+   * Search Console and Bing Webmaster Tools ownership checks, from environment
+   * variables set in Vercel, if verification is done by tag rather than DNS.
+   */
+  verification: {
+    ...(process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : {}),
+    ...(process.env.BING_SITE_VERIFICATION ? { other: { "msvalidate.01": process.env.BING_SITE_VERIFICATION } } : {}),
+  },
   // No robots tag here: pages are indexable by default, and one set here would
   // contradict the noindex Next adds to the 404 page.
   // favicon/apple-icon auto-detected from app/icon.png, app/apple-icon.png, app/favicon.ico (the ThriveSphere logo)

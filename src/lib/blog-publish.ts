@@ -1,12 +1,14 @@
 import "server-only";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { and, desc, eq, lt, lte } from "drizzle-orm";
 import { getDb } from "@/db";
 import { blogComments, blogPostVersions, blogPosts, blogReviews } from "@/db/schema";
 import { contentHash } from "@/lib/blog-hash";
 import { canPublish } from "@/lib/blog-rules";
 import { toContent } from "@/lib/queries/blog";
+import { notifyIndexNow } from "@/lib/indexnow";
 
 /**
  * Putting a post on the website. Shared by "Publish now" and the hourly job
@@ -35,11 +37,16 @@ export async function verifyApproval(post: Post): Promise<{ ok: true } | { ok: f
   return { ok: true };
 }
 
+/**
+ * After a post goes live, changes or comes down: rebuild the public pages,
+ * then tell search engines (IndexNow) once the response has been sent.
+ */
 export function refreshPublicBlog(slug: string) {
   revalidatePath("/blog");
   revalidatePath(`/blog/${slug}`);
   revalidatePath("/blog/rss.xml");
   revalidatePath("/sitemap.xml");
+  after(() => notifyIndexNow([`/blog/${slug}`, "/blog"]));
 }
 
 /** Publish a post that has passed `verifyApproval`. Only moves a post whose approval hasn't changed meanwhile. */
