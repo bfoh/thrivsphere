@@ -27,7 +27,7 @@ test("the organisation carries its legal identity and both contact numbers", () 
   assert.equal(o.legalName, legal.companyName);
   assert.deepEqual(o.identifier, { "@type": "PropertyValue", propertyID: "Companies House company number", value: "11615975" });
   const contacts = o.contactPoint as Node[];
-  assert.equal(contacts[0].telephone, "+447533127647");
+  assert.equal(contacts[0].telephone, "+447402006863");
   assert.equal(contacts[1].telephone, "+447402006863");
   assert.equal(contacts[1].url, "https://wa.me/447402006863");
   assert.equal((o.address as Node).postalCode, "SN25 2SD");

@@ -233,8 +233,9 @@ the pages, so they always need a redeploy.
 - [ ] Confirm Stripe is in live mode, then make one real £30 purchase and
       refund it. The owner should get a "payment was refunded" email, and the
       session should leave the account.
-- [x] Business mobile 07533 127647 added for calls (Contact page),
-      confirmed as the business number on 21 November 2026.
+- [x] Business number for calls (Contact page): 07402 006863 since
+      28 November 2026, the same number as WhatsApp. It replaced 07533 127647,
+      which no longer appears on the site.
 - [x] Official WhatsApp number 07402 006863 (sent by the founder on
       28 November 2026) on the WhatsApp button, its card and the footer link.
       It is `brand.whatsapp` in `src/data/site.ts`.

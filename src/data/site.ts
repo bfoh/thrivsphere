@@ -9,12 +9,12 @@ export const brand = {
    */
   email: "patbarning@yahoo.co.uk",
   /**
-   * ThriveSphere's business mobile, for calls (checklist §9). Confirmed as the
-   * business number, not a personal one, and approved for the public site on
-   * 21 November 2026.
+   * ThriveSphere's business number for calls (checklist §9): the official
+   * number the founder sent on 28 November 2026, which replaced 07533 127647
+   * the same day. Calls and WhatsApp now share it.
    */
-  phone: "07533 127647",
-  phoneIntl: "+44 7533 127647",
+  phone: "07402 006863",
+  phoneIntl: "+44 7402 006863",
   /**
    * The official WhatsApp number, sent by the founder on 28 November 2026.
    * The WhatsApp button, its card and the footer link use it.
