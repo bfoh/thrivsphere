@@ -25,7 +25,7 @@ export function Support() {
         <div className="bleed-right">
           <Image
             src="/images/people/support-woman.png"
-            alt="A warm, reassuring ThriveSphere wellbeing practitioner"
+            alt="A smiling woman in a grey cardigan, seated and relaxed"
             width={643}
             height={737}
             sizes="(max-width: 900px) 1px, 50vw"

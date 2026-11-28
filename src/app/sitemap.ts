@@ -1,15 +1,19 @@
 import type { MetadataRoute } from "next";
 import { policyLinks, resources } from "@/data/site";
+import { policies as policyText } from "@/data/policies";
 import { getPublishedPosts } from "@/lib/queries/blog";
-
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://thrivsphere.org";
+import { SITE_URL } from "@/lib/seo";
 
 /** Rebuilt hourly, and straight away when a post is published or taken down. */
 export const revalidate = 3600;
 
+/**
+ * `lastModified` is given only where the date is real: when a post was last
+ * published and when a policy's current version took effect. Search engines
+ * learn to ignore a sitemap that claims every page changed in the last hour,
+ * so pages without a recorded date leave it out.
+ */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const lastModified = new Date();
-
   const core: MetadataRoute.Sitemap = [
     { url: SITE_URL, changeFrequency: "monthly", priority: 1 },
     { url: `${SITE_URL}/about`, changeFrequency: "monthly", priority: 0.9 },
@@ -42,9 +46,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Policies are low priority for search but should still be discoverable.
   const policies: MetadataRoute.Sitemap = policyLinks.map((p) => ({
     url: `${SITE_URL}${p.href}`,
+    lastModified: policyText[p.href.slice(1)]?.effectiveFrom,
     changeFrequency: "yearly" as const,
     priority: 0.3,
   }));
 
-  return [...core, ...content, ...articles, ...policies].map((entry) => ({ lastModified, ...entry }));
+  return [...core, ...content, ...articles, ...policies];
 }

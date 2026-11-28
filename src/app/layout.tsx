@@ -69,7 +69,8 @@ export const metadata: Metadata = {
     description,
   },
   twitter: { card: "summary_large_image", title: brand.name, description },
-  robots: { index: true, follow: true },
+  // No robots tag here: pages are indexable by default, and one set here would
+  // contradict the noindex Next adds to the 404 page.
   // favicon/apple-icon auto-detected from app/icon.png, app/apple-icon.png, app/favicon.ico (the ThriveSphere logo)
 };
 

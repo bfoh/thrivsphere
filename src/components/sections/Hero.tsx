@@ -17,10 +17,11 @@ export function Hero() {
         <div className="hero-bleed">
           <Image
             src="/images/people/hero-woman.png"
-            alt="A person smiling, supported by ThriveSphere Wellbeing"
+            alt="A smiling woman in a cream jumper, hands clasped, looking ahead with calm confidence"
             width={580}
             height={750}
-            priority
+            loading="eager"
+            fetchPriority="high"
             sizes="(max-width: 900px) 1px, 50vw"
             style={{ height: "100%", width: "auto", objectFit: "contain", objectPosition: "bottom", filter: "drop-shadow(-16px 22px 26px rgba(31,58,95,0.2))" }}
           />
@@ -51,9 +52,11 @@ export function Hero() {
           <div className="hero-mobile-visual">
             <Image
               src="/images/people/hero-woman.png"
-              alt="A person smiling, supported by ThriveSphere Wellbeing"
+              alt="A smiling woman in a cream jumper, hands clasped, looking ahead with calm confidence"
               width={580}
               height={750}
+              loading="eager"
+              fetchPriority="high"
               sizes="(max-width: 900px) 95vw, 1px"
             />
             <span className="hero-mobile-badge">

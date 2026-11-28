@@ -38,7 +38,7 @@ export default async function PricingPage() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 18 }} className="prog-grid">
         {plans.map((p) => (
           <div key={p.slug} className={`price-card${p.featured ? " featured" : ""}`}>
-            <h3 style={{ margin: "0 0 6px", fontSize: 19, color: "var(--navy)" }}>{p.name}</h3>
+            <h2 style={{ margin: "0 0 6px", fontSize: 19, color: "var(--navy)" }}>{p.name}</h2>
             <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: 6, margin: "10px 0" }}>
               <span style={{ fontSize: 34, fontWeight: 800, color: "var(--teal-deep)" }}>{displayPrice(p.amountPence)}</span>
               <span style={{ fontSize: 13.5, color: "var(--navy-soft)" }}>{p.unit}</span>
