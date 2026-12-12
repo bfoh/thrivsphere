@@ -367,7 +367,7 @@ export function appointmentMoved(startsAt: Date, minutes = SESSION_MINUTES): Ema
       body: `
         <p style="margin:0 0 14px;">Your appointment is now on:</p>${timeBlock(w, minutes)}
         <p style="margin:0;">When it's time, press the button and sign in. If you saved the old time to your
-        calendar, <a href="${siteUrl()}/portal/appointments" style="color:${TEAL};">get the new one from your account</a>.</p>`,
+        calendar, delete it there and <a href="${siteUrl()}/portal/appointments" style="color:${TEAL};">add the new one from your account</a>.</p>`,
       cta: { label: "Join meeting", href: joinUrl() },
       footerNote: JOIN_NOTE,
     }),
@@ -377,7 +377,7 @@ export function appointmentMoved(startsAt: Date, minutes = SESSION_MINUTES): Ema
       "",
       `When it's time, join here and sign in: ${joinUrl()}`,
       "",
-      "If you saved the old time to your calendar, get the new one from your account:",
+      "If you saved the old time to your calendar, delete it there and add the new one from your account:",
       `${siteUrl()}/portal/appointments`,
     ], { footer: "The link opens our sign-in page. Nobody can join from this email alone." }),
   };
@@ -592,7 +592,7 @@ export function videoAllowance(o: { percent: number; minutes: number; includedMi
   return allowance(`Video sessions: ${o.percent}% of this month's allowance used`, `${o.percent}% of this month's video allowance used`, [
     `ThrivMeet has used about ${o.percent}% of LiveKit's allowance for this month.`,
     `Time: about ${Math.round(o.minutes).toLocaleString("en-GB")} of ${o.includedMinutes.toLocaleString("en-GB")} minutes. Data: about ${o.gb.toFixed(1)} of ${o.includedGb} GB. These are our own estimates; LiveKit's website has the exact figures.`,
-    `From ${o.fallbackAt}%, new bookings use direct calls if those are on, or the practitioner's own meeting room if they have one. On the free plan calls stop working when the allowance is gone, and nothing is charged. It starts again on the 1st.`,
+    `From ${o.fallbackAt}%, new bookings use the practitioner's own meeting room if they have one. New calls use direct calls only if those are on and the service is set to Choose for me. On the free plan calls stop working when the allowance is gone, and nothing is charged. It starts again on the 1st.`,
   ]);
 }
 

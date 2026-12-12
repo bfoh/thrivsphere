@@ -157,7 +157,7 @@ export function MeetSettingsForm({ settings, setUp }: { settings: Settings; setU
           <FormField label="Email a warning at (%)" htmlFor="warnAt">
             <input id="warnAt" name="warnAt" defaultValue={settings.warnAt.join(", ")} style={field} />
           </FormField>
-          {number("fallbackAt", "Avoid a service from (%)", 50, 100, "New meetings use the other service, or the practitioner's own link, if they can. Calls already going on are left alone")}
+          {number("fallbackAt", "Avoid a service from (%)", 50, 100, "With Choose for me, new meetings use the other service. New LiveKit bookings use the practitioner's own link, if they have one. Calls already going on are left alone")}
         </div>
       </Group>
 

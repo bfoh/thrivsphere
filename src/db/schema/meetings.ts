@@ -234,7 +234,7 @@ export const meetingPeers = pgTable(
       .references(() => meetingParticipants.id, { onDelete: "cascade" }),
     /** New at every connection, so a message meant for an earlier one goes nowhere. */
     connection: uuid("connection").notNull(),
-    /** The name on their relay pass, so it can be cancelled. Useless without its password, which isn't kept. */
+    /** The names on their relay passes, with spaces between, so they can be cancelled. Useless without the passwords, which aren't kept. */
     relayUser: text("relay_user"),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),

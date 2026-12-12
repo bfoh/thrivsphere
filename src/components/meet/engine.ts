@@ -58,6 +58,8 @@ export type Events = {
   /** Trouble, which may mend itself; and mended. `theirs` when it is the other person who has gone quiet. */
   down(theirs: boolean): void;
   up(): void;
+  /** The other person has gone, so there is nothing left to mend. */
+  alone(): void;
   stopped(why: Stopped): void;
   arrived(id: string): void;
   /** The host muted this person, or asks them to switch something on. */

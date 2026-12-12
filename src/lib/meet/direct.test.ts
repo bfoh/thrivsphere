@@ -146,6 +146,25 @@ describe("a direct call", () => {
     await assert.rejects(ask(w.patience, host.connection), refused(409));
   });
 
+  it("records the whole of a call that runs over", async () => {
+    const { client } = await bothIn();
+    await w.service.report(w.id, w.as(w.cara), { sid: client.connection, joinMs: 900 });
+    later("15:10:00");
+    await w.service.report(w.id, w.as(w.cara), { sid: client.connection, receivedMb: 300 });
+    later("15:40:00");
+    await w.service.report(w.id, w.as(w.cara), { sid: client.connection, receivedMb: 400, left: true });
+    const [a] = await w.db.select().from(w.schema.meetingAttendance);
+    assert.equal(a.leftAt!.toISOString().slice(11, 16), "15:40");
+  });
+
+  it("cancels every relay pass someone holds, not just the last", async () => {
+    const { client, cara } = await bothIn();
+    for (let i = 0; i < 4; i++) await w.service.renewIce(w.id, w.as(w.cara), client.connection);
+    assert.deepEqual(w.relay.cancelled, ["relay-2", "relay-3"], "no more than three at once");
+    await w.service.remove(w.id, w.as(w.patience), cara);
+    assert.deepEqual(w.relay.cancelled, ["relay-2", "relay-3", "relay-4", "relay-5", "relay-6"]);
+  });
+
   it("frees a place when someone leaves, and records how long they stayed", async () => {
     const { host, client } = await bothIn();
     await w.service.report(w.id, w.as(w.cara), { sid: client.connection, joinMs: 900, route: "relay", browser: "safari phone" });
@@ -258,10 +277,58 @@ describe("moving to the other engine", () => {
     await assert.rejects(w.service.switchEngine(w.id, w.as(w.cara), 0), refused(409));
     assert.equal((await meeting()).engine, "direct");
   });
-  it("puts out anyone who turns up in the LiveKit room afterwards", async () => {
+  it("sends on anyone who turns up in the LiveKit room afterwards, and puts out only those removed", async () => {
     const { cara } = await bothIn();
-    await w.service.webhook({ id: "e1", event: "participant_joined", createdAt: w.clock.now, room: (await meeting()).roomName, participant: { identity: cara, sid: "PA_late", joinedAt: w.clock.now } });
+    const turnsUp = async (id: string) => w.service.webhook({ id, event: "participant_joined", createdAt: w.clock.now, room: (await meeting()).roomName, participant: { identity: cara, sid: `PA_${id}`, joinedAt: w.clock.now } });
+    await turnsUp("e1");
+    assert.deepEqual(w.rooms.log, ["close"], "their page asks where to go, and isn't told a host took them out");
+    assert.ok(!w.audits.some((a) => a.action === "permission_denied"));
+    await w.service.remove(w.id, w.as(w.patience), cara);
+    await turnsUp("e2");
     assert.ok(w.rooms.log.includes(`remove ${cara}`));
+  });
+  it("LiveKit closing its room doesn't end the record of the direct call", async () => {
+    await w.set({ engineMode: "livekit" });
+    const cara = await bothAdmitted();
+    onLiveKit(await pass(w.cara));
+    const room = (await meeting()).roomName;
+    await w.service.webhook({ id: "j", event: "participant_joined", createdAt: w.clock.now, room, participant: { identity: cara, sid: "PA_1", joinedAt: w.clock.now } });
+    await w.service.switchEngine(w.id, w.as(w.patience), 0);
+    const client = onDirect(await pass(w.cara));
+    await w.service.report(w.id, w.as(w.cara), { sid: client.connection, joinMs: 900 });
+    later("13:50:03");
+    await w.service.webhook({ id: "f", event: "room_finished", createdAt: w.clock.now, room });
+    const rows = await w.db.select().from(w.schema.meetingAttendance);
+    assert.deepEqual(rows.map((r) => [r.engine, !!r.leftAt]).sort(), [["direct", false], ["livekit", true]]);
+  });
+  it("offers a move only when it could be made", async () => {
+    await w.set({ engineMode: "livekit" });
+    await bothAdmitted();
+    onLiveKit(await pass(w.patience));
+    const canMove = async () => {
+      const s = await w.service.snapshot(w.id, w.as(w.patience));
+      return s.access === "ok" && s.engine!.canMove;
+    };
+    assert.equal(await canMove(), true);
+    await w.service.invite(w.id, w.as(w.patience), "Sam");
+    assert.equal(await canMove(), false, "a direct call can't take three");
+    await assert.rejects(w.service.switchEngine(w.id, w.as(w.patience), 0), refused(409));
+  });
+  it("still opens the door after one is switched off, if the other can carry it", async () => {
+    await w.set({ failover: false });
+    await bothIn();
+    await w.set({ directEnabled: false, engineMode: "livekit" });
+    const open = async () => {
+      const s = await w.service.snapshot(w.id, w.as(w.cara));
+      return s.access === "ok" && s.available;
+    };
+    assert.equal(await open(), true);
+    onLiveKit(await pass(w.cara));
+    await w.set({ directEnabled: true, livekitEnabled: false });
+    assert.equal(await open(), true);
+    await w.service.invite(w.id, w.as(w.patience), "Sam");
+    assert.equal(await open(), false, "three, and only direct calls left");
+    await assert.rejects(pass(w.cara), refused(503));
   });
   it("carries on with the other when an administrator switches one off", async () => {
     await bothIn();

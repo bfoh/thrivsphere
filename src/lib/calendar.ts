@@ -40,6 +40,7 @@ export function calendarFile(o: { id: string; startsAt: Date; endsAt: Date; chan
       "METHOD:PUBLISH",
       "BEGIN:VEVENT",
       // The same each time, so downloading it again changes the entry rather than adding another.
+      // A client who moves an appointment gets a new booking, so our email asks them to delete the old one.
       `UID:${o.id}@thrivsphere.org`,
       `SEQUENCE:${Math.floor(o.changedAt.getTime() / 1000)}`,
       `DTSTAMP:${stamp(o.changedAt)}`,

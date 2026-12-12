@@ -81,6 +81,8 @@ export class Call {
   private engine: Engine | null = null;
   /** The microphone and camera, whenever no engine has them. */
   private spare: Tracks = { audio: null, video: null };
+  /** Being handed to the connection just now, which can take seconds on a slow line. */
+  private placing: Tracks = { audio: null, video: null };
   /** Which move of the meeting this browser last had a pass for, and the latest our server has spoken of. */
   private version = -1;
   private seen = -1;
@@ -252,14 +254,20 @@ export class Call {
           this.settled(engine, sid);
           const tracks = this.spare;
           this.spare = { audio: null, video: null };
+          this.placing = tracks;
           const sent = await engine.put(tracks);
           if (!sent.audio) this.notify("Your microphone didn't connect. Press the microphone button to try again.", { tone: "warn" });
           if (!sent.video) this.notify("Your camera didn't connect. Press the camera button to try again.", { tone: "warn" });
           if (this.finished) return engine.close(), false;
-          // Pressed while there was nothing to press it for.
-          const mine = engine.mine();
-          if (this.want.mic !== mine.mic && (this.want.mic || tracks.audio)) await engine.setMic(this.want.mic).catch(() => {});
-          if (this.want.camera !== mine.camera && (this.want.camera || tracks.video)) await this.setCamera(this.want.camera).catch(() => {});
+          // Pressed while there was nothing to press it for. Looked at again
+          // after each change, as they may have pressed it once more meanwhile.
+          for (let n = 0; n < 4 && this.engine === engine; n++) {
+            const mine = engine.mine();
+            const { mic, camera } = this.want;
+            if (mic !== mine.mic && (mic || tracks.audio)) await engine.setMic(mic).catch(() => void (this.want.mic = false));
+            else if (camera !== mine.camera && (camera || tracks.video)) await this.setCamera(camera).catch(() => {});
+            else break;
+          }
           engine.receive(this.state.quality);
           this.look();
           return true;
@@ -279,6 +287,7 @@ export class Call {
       return false;
     } finally {
       this.connecting = false;
+      this.placing = { audio: null, video: null };
     }
   }
 
@@ -314,7 +323,8 @@ export class Call {
     if (back) void this.report();
   }
 
-  private mended() {
+  /** Nothing is wrong any more. `alone`: because there is nobody to be connected to, so nothing was restored. */
+  private mended(alone = false) {
     const was = this.downAt;
     this.downAt = 0;
     const { moving, phase, theirs } = this.state;
@@ -322,7 +332,7 @@ export class Call {
     this.set({ phase: "live", message: null, theirs: false, struggling: false, moving: false, stalled: false });
     const name = this.engine?.name ?? null;
     if (moving || (this.was && name !== this.was)) this.notify("You're connected, using our other video service.");
-    else if (was && !theirs && phase === "reconnecting") this.notify("Connection restored.", { ms: 4000 });
+    else if (was && !alone && !theirs && phase === "reconnecting") this.notify("Connection restored.", { ms: 4000 });
     this.was = name;
   }
 
@@ -338,6 +348,8 @@ export class Call {
       file: mine((f) => void this.arriving(f)),
       nudge: mine(() => this.onNudge()),
       down: mine((theirs) => {
+        // The time they were away was theirs. Finding each other again starts now.
+        if (this.state.theirs && !theirs) this.downAt = 0;
         this.downAt ||= performance.now();
         if (this.state.phase !== "joining") this.set({ phase: "reconnecting", theirs });
       }),
@@ -350,6 +362,9 @@ export class Call {
         }
         this.mended();
         this.onNudge();
+      }),
+      alone: mine(() => {
+        if (this.downAt && this.state.phase !== "joining") this.mended(true);
       }),
       stopped: mine((why: Stopped) => {
         if (why === "lost") {
@@ -443,10 +458,12 @@ export class Call {
     this.want.mic = on;
     if (this.state.ask === "mic") this.set({ ask: null });
     try {
-      const { audio } = this.spare;
-      // Between connections: it is put right as soon as there is one.
+      const { engine } = this;
+      // Between connections, or on its way into one: the microphone itself is
+      // switched, at once, and the connection is put right when it is there.
+      const audio = this.spare.audio ?? (engine?.track("mic") ? null : this.placing.audio);
       if (audio) await (on ? audio.unmute() : audio.mute());
-      else if (!this.connecting) await this.engine?.setMic(on);
+      else if (!this.connecting || engine?.track("mic")) await engine?.setMic(on);
     } catch (err) {
       this.want.mic = false;
       throw err;
@@ -462,7 +479,7 @@ export class Call {
     if (on && this.state.quality === "sound") this.setQuality("low", this.state.automatic);
     try {
       const { engine } = this;
-      const { video } = this.spare;
+      const video = this.spare.video ?? (engine?.track("camera") ? null : this.placing.video);
       if (video) await (on ? video.unmute() : video.mute());
       else if (on && engine && this.choices.background !== "none" && !engine.track("camera")) {
         // Blurred before anyone sees it: their room never shows, even for a moment.

@@ -40,6 +40,9 @@ export function relayedOnly(body: string): string | null {
   return body.replace(/\braddr \S+ rport \d+/g, "raddr 0.0.0.0 rport 0");
 }
 
+/** Relay passes one connection can have at a time: the one in use, and a newer one or two being tried. */
+const PASSES_HELD = 3;
+
 export class DirectRooms implements Rooms {
   constructor(
     private readonly db: Db,
@@ -52,8 +55,8 @@ export class DirectRooms implements Rooms {
   }
 
   /** Cancelling the relay pass is a second lock: they are already out. So it may fail. */
-  private async cancel(users: (string | null)[]) {
-    for (const user of users) {
+  private async cancel(held: (string | null)[]) {
+    for (const user of held.flatMap((h) => h?.split(" ") ?? [])) {
       if (user && this.relay) await this.relay.cancel(user).catch((err) => console.error("[meet] relay pass not cancelled", err instanceof Error ? err.name : "error"));
     }
   }
@@ -92,8 +95,29 @@ export class DirectRooms implements Rooms {
     await this.db.update(meetingPeers).set({ seenAt: this.now() }).where(eq(meetingPeers.connection, connection));
   }
 
-  async renew(connection: string, relayUser: string | null) {
-    await this.db.update(meetingPeers).set({ relayUser }).where(eq(meetingPeers.connection, connection));
+  /**
+   * Another pass for the same connection. The one before may still be carrying
+   * the call, so both are remembered and can both be cancelled; older ones go.
+   * False when the connection has closed meanwhile.
+   */
+  async renew(connection: string, user: string | null): Promise<boolean> {
+    const [peer] = await this.db
+      .update(meetingPeers)
+      .set({ relayUser: sql`concat_ws(' ', ${meetingPeers.relayUser}, ${user}::text)` })
+      .where(eq(meetingPeers.connection, connection))
+      .returning({ held: meetingPeers.relayUser });
+    if (!peer) {
+      await this.cancel([user]);
+      return false;
+    }
+    const names = peer.held?.split(" ") ?? [];
+    if (names.length > PASSES_HELD) {
+      const keep = names.slice(-PASSES_HELD).join(" ");
+      // Only if nobody has added another since; they will tidy up instead.
+      const [done] = await this.db.update(meetingPeers).set({ relayUser: keep }).where(and(eq(meetingPeers.connection, connection), eq(meetingPeers.relayUser, peer.held!))).returning({ place: meetingPeers.place });
+      if (done) await this.cancel(names.slice(0, -PASSES_HELD));
+    }
+    return true;
   }
 
   /** Says goodbye, if this is still their connection. */

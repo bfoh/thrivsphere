@@ -22,7 +22,7 @@ import {
 import { can, isStaff, type Actor } from "@/lib/authz";
 import { decryptSecret, encryptSecret } from "@/lib/crypto-core";
 import { DirectRooms, relayedOnly, type Incoming, type Outgoing } from "./direct";
-import { chooseEngine, enginesReady, moveProblem, otherEngine, HEALTHY, type Engine, type Health, type Ready } from "./engines";
+import { CAN, MOST_MOVES, chooseEngine, enginesReady, moveProblem, otherEngine, HEALTHY, type Engine, type Health, type Ready } from "./engines";
 import { hashSecret, isPublicId, newMediaKey, newPublicId, newRoomName, newSecret, stableUuid } from "./ids";
 import { roomPass, type LiveKitConfig, type Rooms } from "./livekit";
 import { passSeconds, type IceServer, type Relay } from "./turn";
@@ -430,7 +430,13 @@ export class MeetService {
     }
 
     const ready = this.ready(ctx);
-    const available = m.engine ? ready[m.engine] || (ctx.settings.failover && ready[otherEngine(m.engine)]) : ready.livekit || ready.direct;
+    // The same rule as `settle`. Counting people costs two questions on every
+    // poll, so it is done only when the answer turns on it.
+    let fits: Promise<boolean> | null = null;
+    const directFits = () => (fits ??= this.expected(ctx).then((n) => n <= CAN.direct.mostPeople));
+    const available = ready.livekit || (ready.direct && (m.engine === "direct" || (await directFits())));
+    const to = m.engine && otherEngine(m.engine);
+    const canMove = inside && !!to && ctx.settings.failover && ready[to] && role !== "guest" && m.engineVersion < MOST_MOVES && (to === "livekit" || (await directFits()));
     const snapshot: Extract<Snapshot, { access: "ok" }> = {
       access: "ok",
       kind: ctx.appointmentId ? "session" : "team",
@@ -445,7 +451,7 @@ export class MeetService {
       now: now.toISOString(),
       withName: role === "host" ? ctx.clientName : role === "participant" ? ctx.hostName : null,
       available,
-      engine: inside && m.engine ? { name: m.engine, version: m.engineVersion, canMove: ctx.settings.failover && ready[otherEngine(m.engine)] && role !== "guest" } : null,
+      engine: inside && m.engine ? { name: m.engine, version: m.engineVersion, canMove } : null,
       defaultQuality: ctx.settings.defaultQuality,
       media: ready.livekit && m.engine !== "direct" && this.deps.config ? this.deps.config.url.replace(/^ws/, "http") : null,
       moved: ctx.timing.appointmentStatus === "moved",
@@ -831,7 +837,7 @@ export class MeetService {
     const granted = await this.deps.relay.pass(lasts).catch(() => {
       throw new MeetError(503, "The video service isn't answering just now.");
     });
-    await this.direct.renew(connection, granted.user);
+    if (!(await this.direct.renew(connection, granted.user))) throw new MeetError(403, "You're no longer in this meeting.");
     return { ice: ctx.settings.relayOnly ? granted.servers.filter((s) => s.username) : granted.servers, lasts };
   }
 
@@ -1255,17 +1261,20 @@ export class MeetService {
     const now = this.now();
     const { sid, left, ...measured } = o;
     const engine: Engine = UUID.test(sid) ? "direct" : "livekit";
+    let phase = ctx.phase;
     if (engine === "direct") {
       // Our own ids, so one we never gave this person describes nothing.
-      const [known] = await this.db.select({ id: meetingAttendance.id }).from(meetingAttendance).where(and(eq(meetingAttendance.sid, sid), eq(meetingAttendance.participantId, viewer.row.id))).limit(1);
-      const [peer] = known ? [] : await this.db.select({ id: meetingPeers.connection }).from(meetingPeers).where(and(eq(meetingPeers.connection, sid), eq(meetingPeers.participantId, viewer.row.id))).limit(1);
+      const [peer] = await this.db.select({ id: meetingPeers.connection }).from(meetingPeers).where(and(eq(meetingPeers.connection, sid), eq(meetingPeers.participantId, viewer.row.id))).limit(1);
+      const [known] = peer ? [] : await this.db.select({ id: meetingAttendance.id }).from(meetingAttendance).where(and(eq(meetingAttendance.sid, sid), eq(meetingAttendance.participantId, viewer.row.id))).limit(1);
       if (!known && !peer) return;
+      // Running over doesn't end the call, so it doesn't end the record of it.
+      if (peer && phase === "over") phase = "open";
       // Their place is free as soon as they go, and the other person sees it.
       if (left) await this.direct.goodbye(sid);
     }
     // Someone who was never let in has no connection to describe. Once out
     // again, they may still finish the report on the one they had.
-    if (!mayEnterRoom(ctx.phase, { role: viewer.role, admission: viewer.row.admission })) {
+    if (!mayEnterRoom(phase, { role: viewer.role, admission: viewer.row.admission })) {
       const leftAt = sql`coalesce(${meetingAttendance.leftAt}, ${now.toISOString()}::timestamptz)`;
       await this.db.update(meetingAttendance).set({ ...measured, leftAt }).where(and(eq(meetingAttendance.sid, sid), eq(meetingAttendance.participantId, viewer.row.id)));
       return;
@@ -1315,16 +1324,21 @@ export class MeetService {
           .onConflictDoUpdate({ target: meetingAttendance.sid, set: { meetingId: ctx.meeting.id, participantId: person.id, joinedAt, ...(leftAt ? { leftAt } : {}) } });
         if (e.event === "participant_joined") {
           const role = this.person(ctx, person).role;
-          if (person.barred || ctx.meeting.engine === "direct" || !mayEnterRoom(ctx.phase, { role, admission: person.admission })) {
+          if (person.barred || !mayEnterRoom(ctx.phase, { role, admission: person.admission })) {
             await this.audit(ctx, null, "permission_denied", "put out someone whose pass no longer counted");
             await this.deps.rooms?.remove(ctx.meeting.roomName, person.id);
+          } else if (ctx.meeting.engine === "direct") {
+            // They were still connecting when the meeting moved. Nobody took
+            // them out, so the room closes and their page asks where to go.
+            await this.deps.rooms?.close(ctx.meeting.roomName);
           } else {
             await this.begin(ctx.meeting.id, e.createdAt);
           }
         }
       }
     } else if (e.event === "room_finished") {
-      await this.db.update(meetingAttendance).set({ leftAt: e.createdAt }).where(and(eq(meetingAttendance.meetingId, ctx.meeting.id), isNull(meetingAttendance.leftAt)));
+      // LiveKit's own room. A direct call the meeting has moved to goes on.
+      await this.db.update(meetingAttendance).set({ leftAt: e.createdAt }).where(and(eq(meetingAttendance.meetingId, ctx.meeting.id), eq(meetingAttendance.engine, "livekit"), isNull(meetingAttendance.leftAt)));
     }
     await this.db.insert(meetingWebhookEvents).values({ id: e.id, receivedAt: this.now() }).onConflictDoNothing();
     return "done";

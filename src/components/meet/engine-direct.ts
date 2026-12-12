@@ -18,13 +18,15 @@ import { SMALL, START, STEPS, nextPace, signalOf, type Pace } from "./pace";
 type DirectPass = Extract<Pass, { engine: "direct" }>;
 /** What each side says about itself. Only for showing: our server decides what is allowed. */
 type State = { mic: boolean; camera: boolean; held: boolean; screen: string | null };
-type Wants = "full" | "low" | "none";
+/** The camera picture the other person can use, and whether they can see a shared screen. */
+type Wants = { video: "full" | "low" | "none"; screen: boolean };
 
 const PART = 12_000;
 const FILE_PART = 16_384;
 const MOST_TEXT = 4_000_000;
 const MOST_FILE = 60_000_000;
 const RESTARTS = 3;
+const ALL: Wants = { video: "full", screen: true };
 const NOTHING: State = { mic: false, camera: false, held: false, screen: null };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,7 +47,8 @@ export class DirectEngine implements Engine {
   private after = 0;
   private changes = -1;
   private queue: Outgoing[] = [];
-  private busy = false;
+  /** The visit a question is out for. One left hanging by an earlier visit holds up nothing. */
+  private busy: DirectPass | null = null;
   private again = false;
   private misses = 0;
   private askTimer: ReturnType<typeof setTimeout> | null = null;
@@ -64,8 +67,8 @@ export class DirectEngine implements Engine {
   private pace: Pace = START;
   private applied = "";
   private quality: Quality = "full";
-  private theyWant: Wants = "full";
-  private iWant: Wants = "full";
+  private theyWant: Wants = ALL;
+  private iWant: Wants = ALL;
   private voice = { got: 0, lost: 0 };
   private signal: Signal = null;
   private via: "direct" | "relay" | undefined;
@@ -101,10 +104,11 @@ export class DirectEngine implements Engine {
     this.after = 0;
     this.changes = -1;
     this.queue = [];
+    this.again = false;
     this.misses = 0;
     this.restarts = 0;
     this.renewLater(pass.lasts);
-    const first = await post(this.id, "sync", { connection: pass.connection, after: 0, send: [] });
+    const first = await post(this.id, "sync", { connection: pass.connection, after: 0, send: [] }, { ms: 10_000 });
     if (this.closed) throw new Error("closed");
     if (first.state !== "ok") throw new ApiError(0, "Still trying to connect…");
     this.heard(first);
@@ -126,11 +130,11 @@ export class DirectEngine implements Engine {
     const { pass } = this;
     if (this.closed || !pass) return;
     // One at a time, so that messages keep their order.
-    if (this.busy) return void (this.again = true);
-    this.busy = true;
+    if (this.busy === pass) return void (this.again = true);
+    this.busy = pass;
     const send = this.queue.splice(0, 40);
     try {
-      const r = await post(this.id, "sync", { connection: pass.connection, after: this.after, send });
+      const r = await post(this.id, "sync", { connection: pass.connection, after: this.after, send }, { ms: 10_000 });
       if (this.closed || this.pass !== pass) return;
       this.misses = 0;
       if (r.state === "ok") this.heard(r);
@@ -144,10 +148,12 @@ export class DirectEngine implements Engine {
       this.misses = Math.min(this.misses + 1, 6);
       this.queue.unshift(...send.filter((m) => m.to === this.link?.their));
     } finally {
-      this.busy = false;
-      const now = this.again;
-      this.again = false;
-      if (this.pass === pass) this.askSoon(now && !this.misses ? 0 : undefined);
+      if (this.busy === pass) {
+        this.busy = null;
+        const now = this.again;
+        this.again = false;
+        if (this.pass === pass) this.askSoon(now && !this.misses ? 0 : undefined);
+      }
     }
   }
 
@@ -159,7 +165,9 @@ export class DirectEngine implements Engine {
     // they have gone, or been removed, the connection is closed here too.
     if (r.peer?.connection !== this.link?.their) {
       this.drop();
+      // Started again: still looking for each other, so any trouble isn't over.
       if (r.peer) this.meet(r.peer);
+      else this.on.alone();
       this.on.nudge();
     }
     const wasQuiet = this.quiet;
@@ -223,14 +231,12 @@ export class DirectEngine implements Engine {
     this.incoming = null;
     const screen = this.theirs.screen;
     this.theirs = NOTHING;
-    this.theyWant = "full";
+    this.theyWant = ALL;
     this.quiet = this.loud = false;
     this.signal = null;
     this.parts.clear();
     this.feeds.clear();
     this.waitingTexts = [];
-    // They went; our own connection is fine.
-    if (this.pass) this.on.up();
     this.isDown = false;
     if (screen) this.on.screenGone(screen);
     this.on.changed();
@@ -524,7 +530,7 @@ export class DirectEngine implements Engine {
         speaking: this.loud && theirs.mic,
         signal: link.connected ? this.signal : this.isDown ? 0 : null,
         mic: theirs.mic,
-        camera: here && theirs.camera && !theirs.held ? of("camera") : null,
+        camera: here && theirs.camera && !theirs.held && this.quality !== "sound" ? of("camera") : null,
         held: theirs.camera && theirs.held,
         screen: here && theirs.screen ? of("screen", theirs.screen) : null,
         sounds: link.receiver("mic") ? [of("mic"), of("screenSound")] : [],
@@ -591,7 +597,7 @@ export class DirectEngine implements Engine {
       }
       this.on.changed();
     } else if (m.t === "want") {
-      this.theyWant = m.video === "none" || m.video === "low" ? m.video : "full";
+      this.theyWant = { video: m.video === "none" || m.video === "low" ? m.video : "full", screen: m.screen !== false };
       void this.apply();
     } else if (m.t === "msg") {
       const topic = m.topic as Topic;
@@ -674,30 +680,33 @@ export class DirectEngine implements Engine {
     this.quality = q;
     this.wantNow();
     void this.apply();
+    this.on.changed();
   }
 
   private wantNow(always = false) {
     const pip = !!document.pictureInPictureElement || !!(window as { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window;
-    const want: Wants = this.quality === "sound" || (document.visibilityState === "hidden" && !pip) ? "none" : this.quality;
-    if (want === this.iWant && !always) return;
+    const hidden = document.visibilityState === "hidden" && !pip;
+    // Sound only gives up faces, not a worksheet being shown to them.
+    const want: Wants = { video: hidden || this.quality === "sound" ? "none" : this.quality, screen: !hidden };
+    if (want.video === this.iWant.video && want.screen === this.iWant.screen && !always) return;
     this.iWant = want;
-    this.say({ t: "want", video: want });
+    this.say({ t: "want", ...want });
   }
 
   /** The best picture worth sending just now. */
   private best(): number {
     if (this.quality === "low") return 3;
-    return this.theyWant === "low" || this.screen ? SMALL : 0;
+    return this.theyWant.video === "low" || this.screen ? SMALL : 0;
   }
 
   private async apply() {
     const { link } = this;
     if (!link?.connected) return;
-    const none = this.theyWant === "none";
+    const none = this.theyWant.video === "none";
     const step = STEPS[Math.max(this.pace.step, this.best())];
     const size = this.video?.mediaStreamTrack.getSettings();
     const short = Math.min(size?.width ?? 1280, size?.height ?? 720) || 720;
-    const key = JSON.stringify([none, step, short, this.mineNow()]);
+    const key = JSON.stringify([none, this.theyWant.screen, step, short, this.mineNow()]);
     if (key === this.applied) return;
     this.applied = key;
     const set = async (p: Place, values: RTCRtpEncodingParameters, rest: Partial<RTCRtpSendParameters> = {}) => {
@@ -711,7 +720,7 @@ export class DirectEngine implements Engine {
     // Voices first, always.
     await set("mic", { maxBitrate: 40_000, priority: "high", networkPriority: "high" });
     await set("camera", { active: !none && step.height > 0, ...(step.height ? { maxBitrate: step.kbps * 1000, maxFramerate: step.fps, scaleResolutionDownBy: Math.max(1, short / step.height) } : {}) }, { degradationPreference: "balanced" });
-    await set("screen", { active: !none, maxBitrate: 1_800_000, maxFramerate: 10 }, { degradationPreference: "maintain-resolution" });
+    await set("screen", { active: this.theyWant.screen, maxBitrate: 1_800_000, maxFramerate: 10 }, { degradationPreference: "maintain-resolution" });
   }
 
   private async measure() {
@@ -743,7 +752,7 @@ export class DirectEngine implements Engine {
     this.voice = { got, lost };
     const heardLoss = g + l > 10 ? l / (g + l) : 0;
 
-    const sendingPicture = this.mineNow().camera && this.theyWant !== "none";
+    const sendingPicture = this.mineNow().camera && this.theyWant.video !== "none";
     if (sendingPicture) {
       const was = STEPS[this.pace.step].height === 0;
       this.pace = nextPace(this.pace, reading, this.best());
