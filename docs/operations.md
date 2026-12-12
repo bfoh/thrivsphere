@@ -272,6 +272,8 @@ the pages, so they always need a redeploy.
       Kin). It only adds columns. Applied 21 November 2026.
 - [x] Apply migration `0019_lark_mail` (mail in the back office). It only adds
       tables. Applied 12 December 2026.
+- [x] Apply migration `0020_mail_address_books` (addresses to suggest in mail).
+      It only adds a table. Applied 12 December 2026.
 - [ ] Follow `docs/lark-mail.md` to connect Lark.
 - [ ] Patience checks the new *Your emergency contact* section of the Privacy
       Policy (1.5.0) and decides the §15.5 items: the lawful basis for holding
