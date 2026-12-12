@@ -22,6 +22,9 @@ export class FakeLark {
   /** Public mailboxes in the organisation. */
   shared = new Set<string>();
   /** Whether the app has been given mail:public_mailbox. */
+  /** Everyone in the business's Lark. */
+  staff: { id: string; name: string; email: string; address?: string; department?: string; invited?: boolean; left?: boolean; once?: string }[] = [];
+  mayManageStaff = true;
   mayManage = true;
   boxes = new Map<string, FakeMailbox>();
   /** access token -> who */
@@ -109,6 +112,14 @@ export class FakeLark {
       const who = this.access.get((request.headers.get("authorization") ?? "").replace("Bearer ", ""));
       return who ? Response.json({ code: 0, data: { name: who, open_id: `ou_${who}` } }) : Response.json({ code: 99991668 }, { status: 400 });
     }
+    if (url.pathname.startsWith("/open-apis/contact/v3/")) {
+      this.calls.push({ method: request.method, path: url.pathname.split("/contact/v3")[1], body: null });
+      const fault = this.faults.findIndex((f) => f.match(request.method, url.pathname.split("/contact/v3")[1]));
+      const [f] = fault >= 0 ? this.faults.splice(fault, 1) : [];
+      if (f && !f.after) return f.reply();
+      const reply = await this.contacts(request, url);
+      return f ? f.reply() : reply;
+    }
     if (!url.href.startsWith(LARK_BASE)) throw new Error(`unexpected request to ${url.hostname}`);
     const path = url.pathname.slice(new URL(LARK_BASE).pathname.length);
     const body = request.method === "GET" || request.method === "DELETE" ? null : await request.json().catch(() => null);
@@ -140,6 +151,40 @@ export class FakeLark {
     if (r.used) return fail(20073);
     r.used = true;
     return Response.json(this.issue(r.who));
+  }
+
+  /** The staff list, as the app. */
+  private contacts(request: Request, url: URL): Promise<Response> | Response {
+    const fail = (status: number, code: number) => Response.json({ code, msg: "no" }, { status });
+    const ok = (data: unknown = {}) => Response.json({ code: 0, msg: "success", data });
+    if (request.headers.get("authorization") !== `Bearer ${APP}`) return fail(400, 99991663);
+    if (!this.mayManageStaff) return fail(400, 99991672);
+    const path = url.pathname.split("/contact/v3")[1];
+    if (path === "/departments/0/children") return ok({ items: [{ open_department_id: "od-team" }], has_more: false });
+    if (path === "/users/find_by_department") {
+      const dept = url.searchParams.get("department_id");
+      const from = Number(url.searchParams.get("page_token") ?? 0);
+      const all = this.staff.filter((s) => (s.department ?? "0") === dept);
+      // Two at a time, so paging is always exercised.
+      return ok({ items: all.slice(from, from + 2).map((s) => ({ open_id: s.id, name: s.name, enterprise_email: s.address, status: { is_unjoin: s.invited ?? false, is_resigned: s.left ?? false } })), has_more: from + 2 < all.length, page_token: String(from + 2) });
+    }
+    return (async () => {
+      const b = (await request.json()) as Record<string, string>;
+      const taken = this.staff.some((s) => s.address === b.enterprise_email) || this.shared.has(b.enterprise_email);
+      if (request.method === "PATCH") {
+        const person = this.staff.find((s) => path === `/users/${s.id}`);
+        if (!person) return fail(400, 41012);
+        if (taken && person.address !== b.enterprise_email) return fail(400, 44024);
+        person.address = b.enterprise_email;
+        return ok();
+      }
+      const once = url.searchParams.get("client_token")!;
+      if (this.staff.some((s) => s.once === once)) return ok();
+      if (this.staff.some((s) => s.email === b.email)) return fail(400, 41002);
+      if (taken) return fail(400, 44024);
+      this.staff.push({ id: `ou_${b.enterprise_email}`, name: b.name, email: b.email, address: b.enterprise_email, invited: true, once });
+      return ok();
+    })();
   }
 
   /** Shared mailboxes, as the app. Off until the app has the permission, as in Lark. */

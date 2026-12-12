@@ -46,12 +46,20 @@ You need to be an administrator of the business's Lark organisation.
    create shared mailboxes and choose who is in them from Mail settings. It
    can't read email.
 
+   To let a founder give staff their own addresses from Mail settings, add two
+   more *tenant* permissions, `contact:contact` (add people) and
+   `contact:contact:readonly_as_app` (see who is there), and set the app's
+   **contacts range** to *all members*. `contact:contact` is a powerful one: it
+   allows adding, changing and removing anyone in the business's Lark. The
+   website only ever adds, but anyone who got hold of the App Secret could do
+   the rest. Leave both out if staff will be added in the Lark Admin Console.
+
    To add them all at once, use **Batch import/export scopes** on that page:
 
    ```json
    {
      "scopes": {
-       "tenant": ["mail:public_mailbox"],
+       "tenant": ["mail:public_mailbox", "contact:contact", "contact:contact:readonly_as_app"],
        "user": [
          "mail:user_mailbox:readonly",
          "mail:user_mailbox.message:readonly",
@@ -119,6 +127,20 @@ the change, the page says so and what to do by hand.
 If `info@` already exists as a person's own mailbox or as an alias, free the
 address first; it has to be a public mailbox.
 
+## Staff addresses
+
+**Mail settings → Staff email addresses**, founders only:
+
+- **Add a member of staff:** their name, an email address they already have, and
+  the new address. Lark emails them an invitation, and they choose their own
+  password. Then they follow step 4.
+- **Show everyone in Lark → Give an address:** for someone who is in Lark
+  without a business address.
+
+Both make a real address and are recorded in the audit log. Changing or removing
+an address or a person is only done in the Lark Admin Console. A Lark address
+doesn't let anyone into the back office; invite them under **Staff** for that.
+
 ## 4. Connect each person
 
 1. Sign in to the back office and open **Mail → Mail settings**.
@@ -127,7 +149,7 @@ address first; it has to be a public mailbox.
 3. Allow the permissions. You come back to Mail settings, which says
    "Connected as …".
 
-**A new member of staff:** give them a Lark account, add them to the app's
+**A new member of staff:** give them a Lark account (see *Staff addresses*), add them to the app's
 Availability, then steps 1–3. Tick them on any shared mailbox they need.
 
 **When someone leaves:** removing or blocking them under **Staff** ends their

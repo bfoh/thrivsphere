@@ -2,9 +2,10 @@ import { before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import type { Actor } from "@/lib/authz";
+import { can, type Actor } from "@/lib/authz";
 import { addSharedMailbox, createSharedMailbox, disconnect, joinInLark, leaveInLark, readSignatures, removeMailAccess, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd, signatureHtml, upkeep } from "./accounts";
 import { readBook, remember } from "./address-book";
+import { addStaffAddress, giveStaffAddress, staffAddresses } from "./staff-addresses";
 import { composeSchema, type ComposeInput } from "./compose";
 import { MailError } from "./errors";
 import { MAX_TOTAL_BYTES, PART_BYTES } from "./files";
@@ -693,5 +694,62 @@ describe("suggesting people written to before", () => {
     const r = await w.as(patience).search("personal", { text: "", person: "ann@example.org" });
     assert.deepEqual([r.messages.map((m) => m.id).sort(), r.nextPage], [["cc", "from", "to"], null]);
     await assert.rejects(w.as(patience).search("personal", { text: "", person: "ann@example.org", page: "nonsense" }), refused("invalid"));
+  });
+});
+
+describe("giving staff their own address", () => {
+  const add = (over: object = {}) => addStaffAddress(w.ctx, { name: " Sam  Reed ", email: "Sam@Home.example", localPart: " Sam ", ...over });
+  const people = () => [
+    { id: "ou_1", name: "Patience", email: "p@home.example", address: PATIENCE },
+    { id: "ou_2", name: "Amy", email: "amy@home.example" },
+    { id: "ou_3", name: "Zed", email: "z@home.example", address: "Zed@thrivsphere.org", department: "od-team", invited: true },
+    { id: "ou_4", name: "Gone", email: "g@home.example", address: "gone@thrivsphere.org", left: true },
+    { id: "ou_5", name: "Bea", email: "b@home.example" },
+  ];
+  const wrote = () => w.lark.calls.filter((c) => c.method !== "GET").length;
+
+  it("lists everyone, in every department, without leavers", async () => {
+    w.lark.staff = people();
+    assert.deepEqual(await staffAddresses(w.ctx), [
+      { id: "ou_2", name: "Amy", address: null, joined: true },
+      { id: "ou_5", name: "Bea", address: null, joined: true },
+      { id: "ou_1", name: "Patience", address: PATIENCE, joined: true },
+      { id: "ou_3", name: "Zed", address: "zed@thrivsphere.org", joined: false },
+    ]);
+  });
+  it("adds someone new, once even if Lark's answer is lost", async () => {
+    w.lark.staff = people();
+    w.lark.faults.push({ match: (m, p) => m === "POST" && p === "/users", reply: () => Promise.reject(new Error("dropped")), after: true });
+    assert.deepEqual(await add(), { address: "sam@thrivsphere.org", name: "Sam Reed", email: "sam@home.example" });
+    assert.equal(w.lark.staff.filter((s) => s.address === "sam@thrivsphere.org").length, 1);
+    await assert.rejects(add({ localPart: "sam2" }), refused("duplicate"));
+    await assert.rejects(add({ email: "other@home.example" }), refused("duplicate"));
+  });
+  it("asks Lark for nothing when the request is wrong or the address is taken here", async () => {
+    await shareInfo();
+    w.lark.calls = [];
+    for (const localPart of ["", "a@b", "a b", "a/../b", "x\r\ny"]) await assert.rejects(add({ localPart }), refused("invalid"));
+    for (const email of ["", "nope", "a@b.co\r\nBcc: x@y.z", "sam@thrivsphere.org"]) await assert.rejects(add({ email }), refused("invalid"));
+    await assert.rejects(add({ name: " " }), refused("invalid"));
+    for (const localPart of ["info", "patience"]) await assert.rejects(add({ localPart }), refused("duplicate"));
+    assert.equal(w.lark.calls.length, 0);
+  });
+  it("gives an address to someone without one, and never changes one", async () => {
+    w.lark.staff = people();
+    assert.deepEqual(await giveStaffAddress(w.ctx, { personId: "ou_2", localPart: "amy" }), { address: "amy@thrivsphere.org", name: "Amy" });
+    const before = wrote();
+    await assert.rejects(giveStaffAddress(w.ctx, { personId: "ou_1", localPart: "boss" }), refused("duplicate"));
+    await assert.rejects(giveStaffAddress(w.ctx, { personId: "ou_4", localPart: "back" }), refused("not_found"));
+    await assert.rejects(giveStaffAddress(w.ctx, { personId: "../public", localPart: "x" }), refused("not_found"));
+    assert.equal(wrote(), before);
+    assert.equal(w.lark.staff[0].address, PATIENCE);
+  });
+  it("names the permissions when the app doesn't have them", async () => {
+    w.lark.mayManageStaff = false;
+    for (const ask of [staffAddresses(w.ctx), add()]) await assert.rejects(ask, (err: MailError) => err.code === "not_configured" && /contact:contact and contact:contact:readonly_as_app/.test(err.message));
+  });
+  it("is the founder's alone", () => {
+    assert.ok(can(patience, "mail:manage"));
+    for (const role of ["practitioner", "admin", "client"] as const) assert.ok(!can({ ...patience, role }, "mail:manage"), role);
   });
 });

@@ -1418,6 +1418,32 @@
 .mail-shared fieldset + .mail-shared-actions {
   margin-top: 14px;
 }
+.mail-staff {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mail-staff li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--a-line);
+}
+.mail-staff li > div {
+  min-width: 0;
+}
+.mail-staff :is(strong, span) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.mail-staff li span {
+  font-size: var(--fs-sm);
+  color: var(--a-muted);
+}
 .mail-address {
   display: flex;
   align-items: center;

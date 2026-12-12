@@ -9,7 +9,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 
 const idle: MailActionState = { status: "idle", message: "" };
 
-function Result({ state }: { state: MailActionState }) {
+export function Result({ state }: { state: MailActionState }) {
   if (!state.message) return null;
   return (
     <p role={state.status === "error" ? "alert" : "status"} className={state.status === "error" ? "adm-error" : "adm-hint"}>

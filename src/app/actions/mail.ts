@@ -9,6 +9,7 @@ import { addSharedMailbox, createSharedMailbox, disconnect, joinInLark, leaveInL
 import { MailError } from "@/lib/mail/errors";
 import { isUuid, listMailboxes } from "@/lib/mail/mailboxes";
 import { mailContext, requireMailContext } from "@/lib/mail/server";
+import { addStaffAddress, giveStaffAddress, staffAddresses, type StaffAddress } from "@/lib/mail/staff-addresses";
 
 /** Mail settings. Reading and sending are routes under /api/admin/mail, because an email can be larger than an action accepts. */
 
@@ -22,7 +23,7 @@ async function run(capability: Capability, detail: string, work: (actor: Actor) 
     return { status: "ok", message };
   } catch (err) {
     if (err instanceof UnauthenticatedError) return { status: "error", message: "Your session has expired. Please sign in again." };
-    if (err instanceof ForbiddenError) return { status: "error", message: capability === "mail:manage" ? "Only the founder can manage shared mailboxes." : err.message };
+    if (err instanceof ForbiddenError) return { status: "error", message: capability === "mail:manage" ? "Only the founder can do this." : err.message };
     if (err instanceof MailError) return { status: "error", message: err.message };
     console.error("[mail] settings", err instanceof Error ? err.name : "error");
     return { status: "error", message: "Something went wrong. Please try again." };
@@ -90,6 +91,37 @@ export async function createShared(input: { localPart: string; name: string; use
     ]
       .filter(Boolean)
       .join(" ");
+  });
+}
+
+/** Everyone in Lark and their business address, for the founder. */
+export async function findStaffAddresses(): Promise<MailActionState & { people: StaffAddress[] }> {
+  let people: StaffAddress[] = [];
+  const state = await run("mail:manage", "looked at staff addresses in Lark", async () => {
+    people = await staffAddresses(requireMailContext());
+    return people.length > 0 ? "" : "Lark didn't list anyone.";
+  });
+  return { ...state, people };
+}
+
+/** Adds a real person to Lark, who is emailed an invitation. The page asks the founder to confirm first. */
+export async function addStaff(input: { name: string; email: string; localPart: string }): Promise<MailActionState> {
+  return run("mail:manage", "add a staff address requested", async (actor) => {
+    const { name, email, localPart } = input ?? {};
+    if (![name, email, localPart].every((v) => typeof v === "string" && v.length <= 254)) throw new MailError("invalid", "That request wasn't understood. Please refresh and try again.");
+    const added = await addStaffAddress(requireMailContext(), { name, email, localPart });
+    await recordAudit({ actorId: actor.userId, action: "create", entity: "mail_staff_addresses", detail: `${added.address} created in Lark for ${added.name}` });
+    return `${added.address} has been created for ${added.name}. Lark is sending an invitation to ${added.email}. They can use the address once they accept it.`;
+  });
+}
+
+export async function giveStaff(input: { personId: string; localPart: string }): Promise<MailActionState> {
+  return run("mail:manage", "give a staff address requested", async (actor) => {
+    const { personId, localPart } = input ?? {};
+    if (![personId, localPart].every((v) => typeof v === "string" && v.length <= 254)) throw new MailError("invalid", "That request wasn't understood. Please refresh and try again.");
+    const given = await giveStaffAddress(requireMailContext(), { personId, localPart });
+    await recordAudit({ actorId: actor.userId, action: "create", entity: "mail_staff_addresses", detail: `${given.address} given in Lark to ${given.name}` });
+    return `${given.name} now has ${given.address}. It can take a few minutes before email arrives.`;
   });
 }
 

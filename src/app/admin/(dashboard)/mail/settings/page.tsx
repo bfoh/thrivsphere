@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Badge, Card, Notice, Page, PageHeader } from "@/components/admin/ui";
 import { ConnectButton, DisconnectButton } from "@/components/admin/mail/ConnectButton";
 import { AddSharedMailbox, SharedMailboxCard } from "@/components/admin/mail/SharedMailboxes";
+import { StaffAddresses } from "@/components/admin/mail/StaffAddresses";
 import { SignatureForm } from "@/components/admin/mail/SignatureForm";
 import { getDb } from "@/db";
 import { can } from "@/lib/authz";
@@ -114,6 +115,12 @@ export default async function MailSettingsPage() {
             ))}
             {missing.length === 0 && (active ? <AddSharedMailbox staff={shared.staff} me={actor.userId} domain={larkConfig()?.mailDomain ?? ""} /> : <p className="adm-empty">Connect your own Lark account first, then add info@ or another shared mailbox here.</p>)}
           </div>
+        </Card>
+      )}
+
+      {founder && missing.length === 0 && (
+        <Card id="staff" title="Staff email addresses" subtitle="Only the founder sees this. Give a member of staff their own address. It's made in Lark, where they choose their own password.">
+          <StaffAddresses domain={larkConfig()?.mailDomain ?? ""} />
         </Card>
       )}
 

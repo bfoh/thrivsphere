@@ -40,8 +40,11 @@ The checklist asks for:
   Lark alone: `v=spf1 +include:spf.onlarksuite.com -all`. To cover the website's
   emails as well, change it to
   `v=spf1 include:spf.onlarksuite.com include:spf.brevo.com ~all`.
-- **DKIM:** check in the Lark Admin Console that the domain's DKIM record is
-  verified. It sits beside Brevo's; they use different names.
+- **DKIM:** off in Lark until an administrator turns it on, and without it email
+  is likelier to land in spam. Lark Admin Console → Product Settings → Mail →
+  Security and Anti-spam → DKIM Authentication → **Turn On**, add the TXT record
+  it shows in Vercel's DNS, then **Verify**. It sits beside Brevo's; they use
+  different names.
 - **DMARC:** keep the `_dmarc` record. Once mail has flowed cleanly for a few
   weeks, tighten `p=none` to `p=quarantine`.
 - **Keep:** the `brevo-code` TXT record and Brevo's DKIM records.

@@ -18,7 +18,7 @@ import { purgeUploads, type FileStore } from "./uploads";
 
 /** Connecting and disconnecting mailboxes, sharing them, and the daily upkeep. */
 
-type Ctx = { db: Db } & Deps;
+export type Ctx = { db: Db } & Deps;
 
 function client(ctx: Ctx, c: Connection, onCall?: () => void): LarkMail {
   return new LarkMail({ token: tokenSource(ctx.db, c, ctx), fetcher: ctx.fetcher, sleep: ctx.sleep, onCall });
@@ -134,7 +134,7 @@ export async function removeMailAccess(db: Db, userId: string, ctx?: Ctx | null)
 // ── Shared mailboxes (founder only; checked by the caller) ───────────────────
 
 /** Runs some work as the app, counting what it asks of Lark. */
-async function asApp<T>(ctx: Ctx, work: (admin: LarkAdmin, onCall: () => void) => Promise<T>): Promise<T> {
+export async function asApp<T>(ctx: Ctx, work: (admin: LarkAdmin, onCall: () => void) => Promise<T>): Promise<T> {
   let calls = 0;
   const onCall = () => void calls++;
   try {
@@ -161,9 +161,9 @@ export async function sharedMailboxesToAdd(ctx: Ctx, actor: Actor): Promise<stri
   return [...new Set(found)].filter((a) => a.endsWith(`@${ctx.config.mailDomain}`) && !known.has(a)).sort();
 }
 
-const tidyName = (raw: string) => {
+export const tidyName = (raw: string, missing = "Give the mailbox a name. People see it when you write to them.") => {
   const name = raw.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ").trim().slice(0, 80);
-  if (!name) throw new MailError("invalid", "Give the mailbox a name. People see it when you write to them.");
+  if (!name) throw new MailError("invalid", missing);
   return name;
 };
 
@@ -193,6 +193,13 @@ async function firstLook(ctx: Ctx, actor: Actor, address: string): Promise<void>
 /** The part before the @, as people write it on paper. */
 const LOCAL_PART = /^[a-z0-9](?:[a-z0-9]|[._-](?=[a-z0-9])){0,62}$/;
 
+/** A new address at the business's domain, from the part before the @. */
+export function addressAt(ctx: Ctx, localPart: string): string {
+  const local = lower(localPart);
+  if (!LOCAL_PART.test(local)) throw new MailError("invalid", "Type only the part before the @, using letters, numbers, dots or dashes.");
+  return `${local}@${ctx.config.mailDomain}`;
+}
+
 /**
  * Makes a new shared mailbox in Lark and sets it up here. Lark first: if that
  * fails nothing has changed, and if we fail after it, the mailbox is offered
@@ -203,11 +210,9 @@ export async function createSharedMailbox(
   actor: Actor,
   input: { localPart: string; name: string; userIds: string[] }
 ): Promise<{ id: string; address: string; people: { who: string; joined: LarkMembership }[] }> {
-  const { db, config } = ctx;
+  const { db } = ctx;
   const name = tidyName(input.name);
-  const local = lower(input.localPart);
-  if (!LOCAL_PART.test(local)) throw new MailError("invalid", "Type only the part before the @, using letters, numbers, dots or dashes.");
-  const address = `${local}@${config.mailDomain}`;
+  const address = addressAt(ctx, input.localPart);
   const userIds = [...new Set(input.userIds)];
   if (userIds.length === 0) throw new MailError("invalid", "Choose at least one person who can use it.");
   const people = await db.select({ id: users.id, displayName: users.displayName, email: users.email }).from(users).where(and(inArray(users.id, userIds), eq(users.status, "active"), inArray(users.role, STAFF_ROLES)));

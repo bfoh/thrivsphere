@@ -69,7 +69,7 @@ const ATTEMPTS = 3;
 
 type CallOptions = {
   base?: string;
-  method?: "GET" | "POST" | "PUT" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   query?: Record<string, string | number | boolean | null | undefined | string[]>;
   body?: unknown;
   /** Safe to repeat after a dropped connection. */
