@@ -123,12 +123,17 @@ export class LarkAdmin extends LarkCaller {
     const base = CONTACT_BASE;
     const below = await this.all<{ open_department_id?: string }>("/departments/0/children", { base, query: { page_size: 50, fetch_child: true } });
     const found = new Map<string, LarkPerson>();
+    let told = false;
     for (const id of ["0", ...below.flatMap((d) => d.open_department_id ?? [])]) {
       for (const p of await this.all<RawPerson>("/users/find_by_department", { base, query: { page_size: 50, department_id: id } })) {
+        told ||= p.status !== undefined || Boolean(p.enterprise_email);
         if (!p.open_id || p.status?.is_resigned || p.status?.is_exited) continue;
         found.set(p.open_id, { id: p.open_id, name: p.name?.trim() ?? "", address: p.enterprise_email?.trim().toLowerCase() || null, joined: !p.status?.is_unjoin });
       }
     }
+    // Lark leaves both out, without an error, when the app may see who is there but not
+    // their details. Everyone would look as if they had no address, and could be given a second.
+    if (found.size > 0 && !told) throw new MailError("not_configured", "Lark didn't say who already has an address. The Lark app also needs contact:contact:readonly_as_app, as a tenant permission. Add it in the Lark Developer Console and release a new version.");
     return [...found.values()];
   }
 

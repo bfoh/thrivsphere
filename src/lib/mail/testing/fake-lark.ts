@@ -25,6 +25,8 @@ export class FakeLark {
   /** Everyone in the business's Lark. */
   staff: { id: string; name: string; email: string; address?: string; department?: string; invited?: boolean; left?: boolean; once?: string }[] = [];
   mayManageStaff = true;
+  /** Without contact:contact:readonly_as_app, Lark says who is there but not their address or status. */
+  maySeeStaffDetails = true;
   mayManage = true;
   boxes = new Map<string, FakeMailbox>();
   /** access token -> who */
@@ -166,7 +168,7 @@ export class FakeLark {
       const from = Number(url.searchParams.get("page_token") ?? 0);
       const all = this.staff.filter((s) => (s.department ?? "0") === dept);
       // Two at a time, so paging is always exercised.
-      return ok({ items: all.slice(from, from + 2).map((s) => ({ open_id: s.id, name: s.name, enterprise_email: s.address, status: { is_unjoin: s.invited ?? false, is_resigned: s.left ?? false } })), has_more: from + 2 < all.length, page_token: String(from + 2) });
+      return ok({ items: all.slice(from, from + 2).map((s) => !this.maySeeStaffDetails ? { open_id: s.id, name: s.name } : ({ open_id: s.id, name: s.name, enterprise_email: s.address, status: { is_unjoin: s.invited ?? false, is_resigned: s.left ?? false } })), has_more: from + 2 < all.length, page_token: String(from + 2) });
     }
     return (async () => {
       const b = (await request.json()) as Record<string, string>;
