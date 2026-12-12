@@ -46,20 +46,22 @@ You need to be an administrator of the business's Lark organisation.
    create shared mailboxes and choose who is in them from Mail settings. It
    can't read email.
 
-   To let a founder give staff their own addresses from Mail settings, add two
-   more *tenant* permissions, `contact:contact` (add people) and
-   `contact:contact:readonly_as_app` (see who is there), and set the app's
-   **contacts range** to *all members*. `contact:contact` is a powerful one: it
+   To let a founder give staff their own addresses from Mail settings, add four
+   more *tenant* permissions: `contact:contact` (add people), and
+   `contact:user.base:readonly`, `contact:user.employee:readonly` and
+   `contact:department.organize:readonly` (see who is there and who already has
+   an address). Beside **Data access scope** press **Configure** and set
+   *Contacts* to *All members*. `contact:contact` is a powerful one: it
    allows adding, changing and removing anyone in the business's Lark. The
    website only ever adds, but anyone who got hold of the App Secret could do
-   the rest. Leave both out if staff will be added in the Lark Admin Console.
+   the rest. Leave them all out if staff will be added in the Lark Admin Console.
 
    To add them all at once, use **Batch import/export scopes** on that page:
 
    ```json
    {
      "scopes": {
-       "tenant": ["mail:public_mailbox", "contact:contact", "contact:contact:readonly_as_app"],
+       "tenant": ["mail:public_mailbox", "contact:contact", "contact:user.base:readonly", "contact:user.employee:readonly", "contact:department.organize:readonly"],
        "user": [
          "mail:user_mailbox:readonly",
          "mail:user_mailbox.message:readonly",

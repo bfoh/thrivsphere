@@ -11,7 +11,9 @@ import { LarkCaller } from "./lark-client";
  * staff list add a person, or an address to someone without one.
  */
 export const ADMIN_SCOPE = "mail:public_mailbox";
-export const STAFF_SCOPES = ["contact:contact", "contact:contact:readonly_as_app"];
+/** Names, addresses and departments: Lark shows each only with its own permission. */
+const STAFF_READ_SCOPES = ["contact:user.base:readonly", "contact:user.employee:readonly", "contact:department.organize:readonly"];
+export const STAFF_SCOPES = ["contact:contact", ...STAFF_READ_SCOPES];
 const CONTACT_BASE = "https://open.larksuite.com/open-apis/contact/v3";
 export const APP_TOKEN_URL = "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal";
 
@@ -29,7 +31,7 @@ const CODES: Record<number, [MailErrorCode, string]> = {
 const IN_USE = "That address is already used in Lark. Choose a different one.";
 const RANGE = "The Lark app can't see the whole staff list. In the Lark Developer Console, set its contacts range to all members, then release a new version.";
 const STAFF_CODES: Record<number, [MailErrorCode, string]> = {
-  99991672: ["not_configured", `The Lark app needs two more permissions to do this: ${STAFF_SCOPES.join(" and ")}, as tenant permissions. Add them in the Lark Developer Console and release a new version.`],
+  99991672: ["not_configured", `The Lark app needs these tenant permissions to do this: ${STAFF_SCOPES.join(", ")}. Add the missing ones in the Lark Developer Console and release a new version.`],
   40004: ["not_configured", RANGE],
   41050: ["not_configured", RANGE],
   41002: ["duplicate", "Someone in Lark already uses that personal email. If they need a business address, give them one from the list instead."],
@@ -133,7 +135,7 @@ export class LarkAdmin extends LarkCaller {
     }
     // Lark leaves both out, without an error, when the app may see who is there but not
     // their details. Everyone would look as if they had no address, and could be given a second.
-    if (found.size > 0 && !told) throw new MailError("not_configured", "Lark didn't say who already has an address. The Lark app also needs contact:contact:readonly_as_app, as a tenant permission. Add it in the Lark Developer Console and release a new version.");
+    if (found.size > 0 && !told) throw new MailError("not_configured", `Lark didn't say who already has an address. The Lark app also needs these tenant permissions: ${STAFF_READ_SCOPES.join(", ")}. Add the missing ones in the Lark Developer Console and release a new version.`);
     return [...found.values()];
   }
 

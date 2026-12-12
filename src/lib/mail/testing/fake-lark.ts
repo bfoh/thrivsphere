@@ -25,7 +25,7 @@ export class FakeLark {
   /** Everyone in the business's Lark. */
   staff: { id: string; name: string; email: string; address?: string; department?: string; invited?: boolean; left?: boolean; once?: string }[] = [];
   mayManageStaff = true;
-  /** Without contact:contact:readonly_as_app, Lark says who is there but not their address or status. */
+  /** Without contact:user.employee:readonly, Lark says who is there but not their address or status. */
   maySeeStaffDetails = true;
   mayManage = true;
   boxes = new Map<string, FakeMailbox>();

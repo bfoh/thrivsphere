@@ -747,7 +747,7 @@ describe("giving staff their own address", () => {
   it("stops when Lark hides who already has an address", async () => {
     w.lark.staff = people();
     w.lark.maySeeStaffDetails = false;
-    const hidden = (err: MailError) => err.code === "not_configured" && err.message.includes("contact:contact:readonly_as_app");
+    const hidden = (err: MailError) => err.code === "not_configured" && err.message.includes("contact:user.employee:readonly");
     await assert.rejects(staffAddresses(w.ctx), hidden);
     await assert.rejects(giveStaffAddress(w.ctx, { personId: "ou_1", localPart: "boss" }), hidden);
     assert.equal(wrote(), 0);
@@ -755,7 +755,7 @@ describe("giving staff their own address", () => {
   });
   it("names the permissions when the app doesn't have them", async () => {
     w.lark.mayManageStaff = false;
-    for (const ask of [staffAddresses(w.ctx), add()]) await assert.rejects(ask, (err: MailError) => err.code === "not_configured" && /contact:contact and contact:contact:readonly_as_app/.test(err.message));
+    for (const ask of [staffAddresses(w.ctx), add()]) await assert.rejects(ask, (err: MailError) => err.code === "not_configured" && /contact:contact, contact:user\.base:readonly, contact:user\.employee:readonly/.test(err.message));
   });
   it("is the founder's alone", () => {
     assert.ok(can(patience, "mail:manage"));
