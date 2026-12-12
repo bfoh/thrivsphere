@@ -1,19 +1,61 @@
-import { and, eq, gte, isNull, lt, or } from "drizzle-orm";
-import { meetingAttendance, meetingSettings, meetingUsageAlerts } from "@/db/schema";
-import { dueWarnings, summarise, usageMonth, type Usage } from "./usage";
+import { and, count, eq, gte, isNull, lt, or } from "drizzle-orm";
+import { meetingAttendance, meetingEngineChanges, meetingFailures, meetingSettings, meetingUsageAlerts } from "@/db/schema";
+import type { Health } from "./engines";
+import { directUse, dueWarnings, summarise, usageMonth, type DirectUse, type Usage } from "./usage";
 import { readSettings, type Db } from "./service";
 import type { Settings } from "./rules";
 
-export async function readUsage(db: Db, now: Date): Promise<{ settings: Settings; usage: Usage }> {
+/** LiveKit's allowance and Cloudflare's, each from the calls it carried. */
+export async function readUsage(db: Db, now: Date): Promise<{ settings: Settings; usage: Usage; direct: DirectUse }> {
   const month = usageMonth(now);
   const [settings, rows] = await Promise.all([
     readSettings(db),
     db
-      .select({ meetingId: meetingAttendance.meetingId, joinedAt: meetingAttendance.joinedAt, leftAt: meetingAttendance.leftAt, receivedMb: meetingAttendance.receivedMb })
+      .select({ meetingId: meetingAttendance.meetingId, joinedAt: meetingAttendance.joinedAt, leftAt: meetingAttendance.leftAt, receivedMb: meetingAttendance.receivedMb, engine: meetingAttendance.engine, route: meetingAttendance.route })
       .from(meetingAttendance)
       .where(and(gte(meetingAttendance.joinedAt, month.from), lt(meetingAttendance.joinedAt, month.to))),
   ]);
-  return { settings, usage: summarise(rows, settings, now) };
+  return { settings, usage: summarise(rows.filter((r) => r.engine === "livekit"), settings, now), direct: directUse(rows.filter((r) => r.engine === "direct"), settings, now) };
+}
+
+/** How both engines did in the last day, and how much of each allowance has gone. */
+export async function readHealth(db: Db, now: Date): Promise<Health> {
+  const since = new Date(now.getTime() - 86_400_000);
+  const [{ usage, direct }, worked, failed] = await Promise.all([
+    readUsage(db, now),
+    db.select({ engine: meetingAttendance.engine, n: count() }).from(meetingAttendance).where(gte(meetingAttendance.joinedAt, since)).groupBy(meetingAttendance.engine),
+    db.select({ engine: meetingFailures.engine, n: count() }).from(meetingFailures).where(gte(meetingFailures.createdAt, since)).groupBy(meetingFailures.engine),
+  ]);
+  const by = (rows: { engine: "livekit" | "direct"; n: number }[]) => ({ livekit: 0, direct: 0, ...Object.fromEntries(rows.map((r) => [r.engine, r.n])) });
+  return { livekitPercent: usage.percent, relayPercent: direct.percent, worked: by(worked), failed: by(failed) };
+}
+
+export type Quality = { calls: number; joinMs: number | null; firstAudioMs: number | null; firstVideoMs: number | null; rttMs: number | null; packetLoss: number | null; jitterMs: number | null; reconnects: number; freezes: number; failures: number };
+
+/** This month's connections, put together so that no one person or meeting can be picked out. */
+export async function readQuality(db: Db, now: Date): Promise<{ engines: Record<"livekit" | "direct", Quality>; browsers: { browser: string; failures: number }[]; moves: number }> {
+  const { from } = usageMonth(now);
+  const [rows, failures, moves] = await Promise.all([
+    db.select().from(meetingAttendance).where(gte(meetingAttendance.joinedAt, from)),
+    db.select().from(meetingFailures).where(gte(meetingFailures.createdAt, from)),
+    db.select({ n: count() }).from(meetingEngineChanges).where(and(gte(meetingEngineChanges.createdAt, from), gte(meetingEngineChanges.version, 1))),
+  ]);
+  const middle = (list: (number | null)[]) => {
+    const known = list.filter((n): n is number => n !== null).sort((a, b) => a - b);
+    return known.length ? known[Math.floor(known.length / 2)] : null;
+  };
+  const of = (engine: "livekit" | "direct"): Quality => {
+    const mine = rows.filter((r) => r.engine === engine);
+    const sum = (k: "reconnects" | "freezes") => mine.reduce((n, r) => n + (r[k] ?? 0), 0);
+    return {
+      calls: mine.length, joinMs: middle(mine.map((r) => r.joinMs)), firstAudioMs: middle(mine.map((r) => r.firstAudioMs)), firstVideoMs: middle(mine.map((r) => r.firstVideoMs)),
+      rttMs: middle(mine.map((r) => r.rttMs)), packetLoss: middle(mine.map((r) => r.packetLoss)), jitterMs: middle(mine.map((r) => r.jitterMs)),
+      reconnects: sum("reconnects"), freezes: sum("freezes"), failures: failures.filter((f) => f.engine === engine).length,
+    };
+  };
+  const browsers = new Map<string, number>();
+  for (const f of failures) if (f.browser) browsers.set(f.browser, (browsers.get(f.browser) ?? 0) + 1);
+  return { engines: { livekit: of("livekit"), direct: of("direct") }, browsers: [...browsers].map(([browser, n]) => ({ browser, failures: n })).sort((a, b) => b.failures - a.failures), moves: moves[0].n };
 }
 
 export async function saveSettings(db: Db, s: Settings, by: string, now: Date): Promise<void> {

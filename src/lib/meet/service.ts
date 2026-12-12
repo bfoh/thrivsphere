@@ -6,10 +6,13 @@ import {
   clients,
   meetingAttendance,
   meetingCheckins,
+  meetingEngineChanges,
+  meetingFailures,
   meetingFeedback,
   meetingInvitations,
   meetingNotes,
   meetingParticipants,
+  meetingPeers,
   meetings,
   meetingSettings,
   meetingWebhookEvents,
@@ -18,8 +21,11 @@ import {
 } from "@/db/schema";
 import { can, isStaff, type Actor } from "@/lib/authz";
 import { decryptSecret, encryptSecret } from "@/lib/crypto-core";
+import { DirectRooms, relayedOnly, type Incoming, type Outgoing } from "./direct";
+import { chooseEngine, enginesReady, moveProblem, otherEngine, HEALTHY, type Engine, type Health, type Ready } from "./engines";
 import { hashSecret, isPublicId, newMediaKey, newPublicId, newRoomName, newSecret, stableUuid } from "./ids";
 import { roomPass, type LiveKitConfig, type Rooms } from "./livekit";
+import { passSeconds, type IceServer, type Relay } from "./turn";
 import {
   DEFAULT_SETTINGS,
   WAITING_STALE_MS,
@@ -69,6 +75,10 @@ export type Deps = {
   /** Null when LiveKit isn't set up. */
   config: LiveKitConfig | null;
   rooms: Rooms | null;
+  /** Cloudflare's relay, for direct calls. Null when it isn't set up. */
+  relay?: Relay | null;
+  /** How both engines have been doing, for choosing between them. */
+  health?: (settings: Settings, now: Date) => Promise<Health>;
   now?: () => Date;
   audit?: (e: AuditEvent) => Promise<void>;
   /** Tell the practitioner that someone is waiting and they aren't there. */
@@ -135,8 +145,11 @@ export type Snapshot =
       now: string;
       /** For a client, their practitioner; for the practitioner, the client. */
       withName: string | null;
-      /** False when LiveKit isn't set up or has been switched off. */
+      /** False when neither engine is set up and switched on. */
       available: boolean;
+      /** Which engine carries this meeting, once it has begun. Admitted people only. */
+      engine: { name: Engine; version: number; canMove: boolean } | null;
+      defaultQuality: "full" | "low";
       /** The video service's address, so the page can time a round trip to it. */
       media: string | null;
       /** When the first person came in. Admitted people only. */
@@ -156,12 +169,42 @@ export type Snapshot =
         shareEnabled: boolean;
         hasCheckin: boolean;
         canReopen: boolean;
+        guestsAllowed: boolean;
         clientId: string | null;
         appointmentId: string | null;
         /** When their next session starts, so running over is a choice. */
         nextAt: string | null;
       };
     };
+
+/** What a browser needs to connect, for whichever engine the meeting is on. */
+export type Pass =
+  | { engine: "livekit"; version: number; identity: string; url: string; token: string; e2eeKey: string | null }
+  | {
+      engine: "direct";
+      version: number;
+      identity: string;
+      /** This visit. Messages for an earlier one are never delivered. */
+      connection: string;
+      /** The host's browser makes the first offer, and wins if both make one at once. */
+      lead: boolean;
+      ice: IceServer[];
+      /** Only relayed routes, so neither learns the other's internet address. */
+      relayOnly: boolean;
+      /** Seconds until the relay pass runs out. */
+      lasts: number;
+    };
+
+/** The answer to a direct call's regular question. */
+export type Sync =
+  | { state: "ok"; version: number; changes: number; peer: { id: string; connection: string; quiet: boolean } | null; signals: Incoming[]; dropped: boolean }
+  /** The meeting has moved to the other engine; this connection has gone; or they joined again somewhere else. */
+  | { state: "moved" | "gone" | "elsewhere" };
+
+export type Measured = {
+  joinMs?: number; reconnects?: number; reconnectMs?: number; packetLoss?: number; rttMs?: number; receivedMb?: number; sentMb?: number;
+  jitterMs?: number; firstAudioMs?: number; firstVideoMs?: number; freezes?: number; droppedFrames?: number; route?: "direct" | "relay"; browser?: string;
+};
 
 export const CHECKIN_LIMIT = 1000;
 export const NOTES_LIMIT = 20_000;
@@ -189,9 +232,10 @@ export async function ensureMeeting(db: Db, appointmentId: string, e2ee = true):
   const find = () => db.select({ id: meetings.id, publicId: meetings.publicId }).from(meetings).where(eq(meetings.appointmentId, appointmentId)).limit(1);
   const [existing] = await find();
   if (existing) return existing;
+  const { shareDefault, chatDefault } = await readSettings(db);
   const [made] = await db
     .insert(meetings)
-    .values({ publicId: newPublicId(), roomName: newRoomName(), appointmentId, e2ee, e2eeKeyEncrypted: encryptSecret(newMediaKey()) })
+    .values({ publicId: newPublicId(), roomName: newRoomName(), appointmentId, e2ee, e2eeKeyEncrypted: encryptSecret(newMediaKey()), shareEnabled: shareDefault, chatEnabled: chatDefault })
     .onConflictDoNothing({ target: meetings.appointmentId })
     .returning({ id: meetings.id, publicId: meetings.publicId });
   if (made) return made;
@@ -200,8 +244,10 @@ export async function ensureMeeting(db: Db, appointmentId: string, e2ee = true):
 
 export class MeetService {
   private readonly db: Db;
+  private readonly direct: DirectRooms;
   constructor(private readonly deps: Deps) {
     this.db = deps.db;
+    this.direct = new DirectRooms(deps.db, deps.relay ?? null, () => this.now());
   }
 
   private now() {
@@ -212,21 +258,35 @@ export class MeetService {
     return this.deps.audit?.({ actorId, action, entity: "meetings", entityId: ctx.meeting.id, subjectClientId: ctx.clientId, detail });
   }
 
+  /** The room this meeting is really in. */
+  private roomsOf(m: { engine: Engine | null; startedAt: Date | null }): Rooms | null {
+    return m.engine === "direct" ? this.direct : this.deps.rooms;
+  }
+
+  /** The engine as it is this moment: the meeting may have moved since `ctx` was read. */
+  private async engineNow(ctx: Context): Promise<{ engine: Engine | null; startedAt: Date | null }> {
+    const [m] = await this.db.select({ engine: meetings.engine, startedAt: meetings.startedAt }).from(meetings).where(eq(meetings.id, ctx.meeting.id)).limit(1);
+    return m ?? ctx.meeting;
+  }
+
   /** LiveKit being slow or away must not undo a decision already saved here. */
-  private async tryRoom(what: string, fn: (rooms: Rooms) => Promise<unknown>): Promise<void> {
-    if (!this.deps.rooms) return;
+  private async tryRoom(m: { engine: Engine | null; startedAt: Date | null }, what: string, fn: (rooms: Rooms) => Promise<unknown>): Promise<void> {
+    const rooms = this.roomsOf(m);
+    // Before anyone has come in there is nobody to tell, and no reason to wait for LiveKit.
+    if (!rooms || (what === "nudge" && !m.engine && !m.startedAt)) return;
     try {
-      await fn(this.deps.rooms);
+      await fn(rooms);
     } catch (err) {
       console.error(`[meet] ${what} failed`, err instanceof Error ? err.name : "error");
     }
   }
 
   /** For when the host has to know that it didn't happen. */
-  private async mustRoom(problem: string, fn: (rooms: Rooms) => Promise<unknown>): Promise<void> {
-    if (!this.deps.rooms) return;
+  private async mustRoom(m: { engine: Engine | null; startedAt: Date | null }, problem: string, fn: (rooms: Rooms) => Promise<unknown>): Promise<void> {
+    const rooms = this.roomsOf(m);
+    if (!rooms) return;
     try {
-      await fn(this.deps.rooms);
+      await fn(rooms);
     } catch (err) {
       console.error("[meet] room change failed", err instanceof Error ? err.name : "error");
       throw new MeetError(502, problem);
@@ -338,8 +398,8 @@ export class MeetService {
     return { ctx, viewer };
   }
 
-  private get available() {
-    return !!this.deps.config && !!this.deps.rooms;
+  private ready(ctx: Context): Ready {
+    return enginesReady(ctx.settings, { livekit: !!this.deps.config && !!this.deps.rooms, direct: !!this.deps.relay });
   }
 
   private backup(ctx: Context): string | null {
@@ -369,7 +429,8 @@ export class MeetService {
       await this.db.update(meetingParticipants).set({ seenAt: now }).where(eq(meetingParticipants.id, row.id));
     }
 
-    const available = this.available && ctx.settings.enabled;
+    const ready = this.ready(ctx);
+    const available = m.engine ? ready[m.engine] || (ctx.settings.failover && ready[otherEngine(m.engine)]) : ready.livekit || ready.direct;
     const snapshot: Extract<Snapshot, { access: "ok" }> = {
       access: "ok",
       kind: ctx.appointmentId ? "session" : "team",
@@ -384,7 +445,9 @@ export class MeetService {
       now: now.toISOString(),
       withName: role === "host" ? ctx.clientName : role === "participant" ? ctx.hostName : null,
       available,
-      media: available && this.deps.config ? this.deps.config.url.replace(/^ws/, "http") : null,
+      engine: inside && m.engine ? { name: m.engine, version: m.engineVersion, canMove: ctx.settings.failover && ready[otherEngine(m.engine)] && role !== "guest" } : null,
+      defaultQuality: ctx.settings.defaultQuality,
+      media: ready.livekit && m.engine !== "direct" && this.deps.config ? this.deps.config.url.replace(/^ws/, "http") : null,
       moved: ctx.timing.appointmentStatus === "moved",
       startedAt: inside ? (m.startedAt?.toISOString() ?? null) : null,
       backup: !available && phase === "open" && (role === "host" || role === "participant") ? this.backup(ctx) : null,
@@ -412,6 +475,7 @@ export class MeetService {
           shareEnabled: m.shareEnabled,
           hasCheckin: role === "host" && !!checkin,
           canReopen: role === "host" && this.canReopen(ctx),
+          guestsAllowed: ctx.settings.guestsAllowed,
           clientId: role === "host" ? ctx.clientId : null,
           appointmentId: role === "host" ? ctx.appointmentId : null,
           nextAt: next?.toISOString() ?? null,
@@ -522,7 +586,7 @@ export class MeetService {
     if (!fresh || !row) throw NOT_FOUND();
     if (row.admission === "waiting") {
       await this.db.update(meetings).set({ status: "waiting", updatedAt: now }).where(and(eq(meetings.id, ctx.meeting.id), eq(meetings.status, "scheduled")));
-      await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+      await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
       await this.noticeWaiting(ctx, now);
     }
     if (decision.to === "waiting" && decision.countsAsRequest) await this.audit(ctx, viewer.userId, "create", "asked to join the meeting");
@@ -552,19 +616,119 @@ export class MeetService {
    * The only place either is given out. Asked for fresh at every connection,
    * so someone removed, or whose appointment was cancelled, gets nothing.
    */
-  async credentials(publicId: string, caller: Caller) {
+  async credentials(publicId: string, caller: Caller): Promise<Pass> {
     const { ctx, viewer } = await this.enterAs(publicId, caller);
     if (ctx.phase !== "open") throw new MeetError(409, CLOSED[ctx.phase]);
     if (!viewer.row || !mayEnterRoom(ctx.phase, { role: viewer.role, admission: viewer.row.admission })) {
       await this.audit(ctx, viewer.userId, "permission_denied", "asked for a room pass without being admitted");
       throw new MeetError(403, "Please wait to be let in.");
     }
-    if (!this.deps.config || !this.deps.rooms || !ctx.settings.enabled) throw new MeetError(503, "ThrivMeet isn't available just now.");
+    const settled = await this.settle(ctx);
+    if (settled.meeting.engine === "direct") {
+      const pass = await this.directPass(settled, publicId, caller);
+      // Someone else has the second place, and a direct call has only two. The
+      // host let this person in, so everyone moves to where there is room.
+      if (pass) return pass;
+      await this.move(settled, "livekit", "group");
+      return this.credentials(publicId, caller);
+    }
+    return this.livekitPass(settled, publicId, caller);
+  }
+
+  private unavailable() {
+    return new MeetError(503, "ThrivMeet isn't available just now.");
+  }
+
+  /** Everyone who is in, waiting, or holding an invitation. */
+  private async expected(ctx: Context): Promise<number> {
+    const [people, [{ n }]] = await Promise.all([
+      this.people(ctx),
+      this.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(meetingInvitations)
+        .where(and(eq(meetingInvitations.meetingId, ctx.meeting.id), isNull(meetingInvitations.revokedAt), isNull(meetingInvitations.claimedAt), gt(meetingInvitations.expiresAt, this.now()))),
+    ]);
+    const others = people.filter((p) => p.userId !== ctx.hostId && p.userId !== ctx.clientUserId && (p.admission === "admitted" || isWaitingNow(p, this.now())));
+    return (ctx.appointmentId ? 2 : 1) + others.length + n;
+  }
+
+  /**
+   * Choose the engine, once, and write it down.
+   *
+   * Two people arriving together both get whichever was written first, so they
+   * can't end up in different places. After that it only changes by `move`.
+   */
+  private async settle(ctx: Context): Promise<Context> {
+    const ready = this.ready(ctx);
+    if (ctx.meeting.engine) {
+      if (ready[ctx.meeting.engine]) return ctx;
+      // Switched off since it began. Carry on with the other, if it can.
+      const to = otherEngine(ctx.meeting.engine);
+      if (!ready[to] || (to === "direct" && (await this.expected(ctx)) > 2)) throw this.unavailable();
+      await this.move(ctx, to, "connection");
+      return (await this.load(eq(meetings.id, ctx.meeting.id))) ?? ctx;
+    }
+    const now = this.now();
+    const health = ctx.settings.engineMode === "automatic" && this.deps.health ? await this.deps.health(ctx.settings, now).catch(() => HEALTHY) : HEALTHY;
+    const choice = chooseEngine({ mode: ctx.settings.engineMode, ready, people: await this.expected(ctx), kind: ctx.appointmentId ? "session" : "team", health, fallbackAt: ctx.settings.fallbackAt });
+    if (!choice) throw this.unavailable();
+    await this.db.update(meetings).set({ engine: choice.engine, updatedAt: now }).where(and(eq(meetings.id, ctx.meeting.id), isNull(meetings.engine)));
+    const fresh = await this.load(eq(meetings.id, ctx.meeting.id));
+    if (!fresh?.meeting.engine) throw this.unavailable();
+    if (fresh.meeting.engine === choice.engine && fresh.meeting.engineVersion === 0) {
+      await this.db.insert(meetingEngineChanges).values({ meetingId: ctx.meeting.id, version: 0, from: null, to: choice.engine, reason: choice.reason, createdAt: now }).onConflictDoNothing();
+    }
+    return fresh;
+  }
+
+  /** Move everyone to the other engine. False when someone else has just done it. */
+  private async move(ctx: Context, to: Engine, reason: "connection" | "group"): Promise<boolean> {
+    if (!this.ready(ctx)[to]) throw new MeetError(409, to === "livekit" ? "This call is for two people, and the other video service isn't available just now." : "The other video service isn't available just now.");
+    const now = this.now();
+    const from = ctx.meeting.engine;
+    const [moved] = await this.db
+      .update(meetings)
+      .set({ engine: to, engineVersion: sql`${meetings.engineVersion} + 1`, updatedAt: now })
+      .where(and(eq(meetings.id, ctx.meeting.id), eq(meetings.engineVersion, ctx.meeting.engineVersion), isNull(meetings.endedAt)))
+      .returning({ version: meetings.engineVersion });
+    if (!moved) return false;
+    await this.db.insert(meetingEngineChanges).values({ meetingId: ctx.meeting.id, version: moved.version, from, to, reason, createdAt: now }).onConflictDoNothing();
+    // Closing the old room is what sends anyone still in it to the new one.
+    await this.tryRoom(ctx.meeting, "close", (r) => r.close(ctx.meeting.roomName));
+    return true;
+  }
+
+  /**
+   * Someone's call won't connect, so try the other engine.
+   *
+   * `version` is the one they were on: if the other person pressed it first,
+   * the meeting has already moved and there is nothing to do. Access, waiting
+   * and permissions are untouched, and both people are checked again on the way
+   * in.
+   */
+  async switchEngine(publicId: string, caller: Caller, version: number): Promise<Snapshot> {
+    const { ctx, viewer } = await this.enterAs(publicId, caller);
+    if (ctx.phase !== "open") throw new MeetError(409, CLOSED[ctx.phase]);
+    if (viewer.role === "guest" || !viewer.row || !mayEnterRoom(ctx.phase, { role: viewer.role, admission: viewer.row.admission })) throw new MeetError(403, "Please wait to be let in.");
+    if (ctx.meeting.engine && ctx.meeting.engineVersion === version) {
+      const moves = await this.db.select({ at: meetingEngineChanges.createdAt }).from(meetingEngineChanges).where(and(eq(meetingEngineChanges.meetingId, ctx.meeting.id), gt(meetingEngineChanges.version, 0))).orderBy(asc(meetingEngineChanges.version));
+      const to = otherEngine(ctx.meeting.engine);
+      const problem = moveProblem({ failover: ctx.settings.failover, to, ready: this.ready(ctx), people: await this.expected(ctx), moves: moves.length, lastMove: moves.at(-1)?.at ?? null, now: this.now() });
+      if (problem) {
+        throw new MeetError(409, { off: "There's no other video service to try.", unavailable: "The other video service isn't available just now.", too_many_people: "The other video service is for two people only.", too_often: "We've just tried the other video service. Please give it a moment." }[problem]);
+      }
+      if (await this.move(ctx, to, "connection")) await this.audit(ctx, viewer.userId, "update", `moved the meeting to ${to === "direct" ? "a direct call" : "LiveKit"}`);
+    }
+    return this.snapshot(publicId, caller);
+  }
+
+  private async livekitPass(ctx: Context, publicId: string, caller: Caller): Promise<Pass> {
+    const { config, rooms } = this.deps;
+    if (!config || !rooms) throw this.unavailable();
     const key = decryptSecret(ctx.meeting.e2eeKeyEncrypted);
     if (ctx.meeting.e2ee && !key) throw new MeetError(503, "This meeting can't be opened securely. Please use the backup room.");
-
     try {
-      await this.deps.rooms.open(ctx.meeting.roomName);
+      await rooms.open(ctx.meeting.roomName, ctx.settings.maxPeople);
     } catch (err) {
       console.error("[meet] room could not be opened", err instanceof Error ? err.name : "error");
       throw new MeetError(503, "The video service isn't answering just now.");
@@ -573,10 +737,110 @@ export class MeetService {
     // pass is made from how things stand now, then checked once more: removing
     // someone cancels every pass made before it, and this catches any made after.
     const { ctx: now, viewer: as } = await this.stillIn(publicId, caller);
-    const token = await roomPass(this.deps.config, { room: now.meeting.roomName, identity: as.row.id, role: as.role, allowed: allowed({ ...as.row, role: as.role }, now.meeting) });
-    await this.stillIn(publicId, caller);
+    const token = await roomPass(config, { room: now.meeting.roomName, identity: as.row.id, role: as.role, allowed: allowed({ ...as.row, role: as.role }, now.meeting) });
+    const { ctx: last } = await this.stillIn(publicId, caller);
+    if (last.meeting.engine !== "livekit") throw new MeetError(503, "Moving to the other video service…");
     await this.audit(ctx, as.userId, "view", `joined as ${as.role}`);
-    return { url: this.deps.config.url, token, identity: as.row.id, e2eeKey: ctx.meeting.e2ee ? key : null };
+    return { engine: "livekit", version: last.meeting.engineVersion, url: config.url, token, identity: as.row.id, e2eeKey: ctx.meeting.e2ee ? key : null };
+  }
+
+  /** Null when both places are taken by other people. */
+  private async directPass(ctx: Context, publicId: string, caller: Caller): Promise<Pass | null> {
+    const { relay } = this.deps;
+    if (!relay) throw this.unavailable();
+    const lasts = passSeconds(meetingWindow(ctx.timing, ctx.settings).closesAt, this.now());
+    let granted;
+    try {
+      granted = await relay.pass(lasts);
+    } catch (err) {
+      console.error("[meet] no relay pass", err instanceof Error ? err.message.slice(0, 40) : "error");
+      throw new MeetError(503, "The video service isn't answering just now.");
+    }
+    const { ctx: now, viewer: as } = await this.stillIn(publicId, caller);
+    if (now.meeting.engine !== "direct") throw new MeetError(503, "Moving to the other video service…");
+    const host = as.role === "host";
+    const place = await this.direct.take({ meetingId: ctx.meeting.id, participantId: as.row.id, host, relayUser: granted.user });
+    if (!place) {
+      if (granted.user) await relay.cancel(granted.user).catch(() => {});
+      return null;
+    }
+    try {
+      const { ctx: last } = await this.stillIn(publicId, caller);
+      if (last.meeting.engine !== "direct") throw new MeetError(503, "Moving to the other video service…");
+      // Tell whoever is there that someone has come.
+      await this.direct.nudge(ctx.meeting.roomName);
+      await this.audit(ctx, as.userId, "view", `joined as ${as.role}`);
+      const { relayOnly } = ctx.settings;
+      const ice = relayOnly ? granted.servers.filter((s) => s.username) : granted.servers;
+      return { engine: "direct", version: last.meeting.engineVersion, identity: as.row.id, connection: place.connection, lead: host, ice, relayOnly, lasts };
+    } catch (err) {
+      await this.direct.goodbye(place.connection);
+      throw err;
+    }
+  }
+
+  /**
+   * A direct call's regular question: is the other person there, is there
+   * anything for me, and here is something for them.
+   *
+   * Checked from scratch each time, like everything else. Someone removed gets
+   * nothing more, and their messages go nowhere.
+   */
+  async sync(publicId: string, caller: Caller, o: { connection: string; after: number; send: Outgoing[] }): Promise<Sync> {
+    const { ctx, viewer } = await this.enterAs(publicId, caller);
+    // Running over time doesn't cut off a call already going on.
+    const phase = ctx.phase === "over" ? "open" : ctx.phase;
+    if (!viewer.row || !mayEnterRoom(phase, { role: viewer.role, admission: viewer.row.admission })) {
+      if (ctx.phase === "open" || ctx.phase === "over") throw new MeetError(403, "You're no longer in this meeting.");
+      throw new MeetError(409, CLOSED[ctx.phase]);
+    }
+    if (ctx.meeting.engine !== "direct") return { state: "moved" };
+    const peers = await this.direct.peers(ctx.meeting.id);
+    const mine = peers.find((p) => p.participantId === viewer.row!.id);
+    if (!mine) return { state: "gone" };
+    if (mine.connection !== o.connection) return { state: "elsewhere" };
+
+    const now = this.now();
+    const other = peers.find((p) => p !== mine) ?? null;
+    // Anything for a connection that has been replaced is out of date.
+    const fit = o.send.flatMap((m) => {
+      if (m.to !== other?.connection) return [];
+      const body = ctx.settings.relayOnly ? relayedOnly(m.body) : m.body;
+      return body === null ? [] : [{ ...m, body }];
+    });
+    const sent = await this.direct.send(ctx.meeting.id, mine.connection, fit);
+    if (now.getTime() - mine.seenAt.getTime() > 3000) await this.direct.seen(mine.connection);
+    return {
+      state: "ok",
+      version: ctx.meeting.engineVersion,
+      changes: ctx.meeting.changes,
+      peer: other && { id: other.participantId, connection: other.connection, quiet: now.getTime() - other.seenAt.getTime() > 12_000 },
+      signals: await this.direct.collect(mine.connection, o.after),
+      dropped: !sent,
+    };
+  }
+
+  /** A fresh relay pass, for a call that outlasts its first. */
+  async renewIce(publicId: string, caller: Caller, connection: string): Promise<{ ice: IceServer[]; lasts: number }> {
+    const { ctx, viewer } = await this.enterAs(publicId, caller);
+    const phase = ctx.phase === "over" ? "open" : ctx.phase;
+    const peers = ctx.meeting.engine === "direct" ? await this.direct.peers(ctx.meeting.id) : [];
+    const mine = peers.find((p) => p.participantId === viewer.row?.id && p.connection === connection);
+    if (!mine || !this.deps.relay || !mayEnterRoom(phase, { role: viewer.role, admission: viewer.row!.admission })) throw new MeetError(403, "You're no longer in this meeting.");
+    const lasts = passSeconds(meetingWindow(ctx.timing, ctx.settings).closesAt, this.now());
+    const granted = await this.deps.relay.pass(lasts).catch(() => {
+      throw new MeetError(503, "The video service isn't answering just now.");
+    });
+    await this.direct.renew(connection, granted.user);
+    return { ice: ctx.settings.relayOnly ? granted.servers.filter((s) => s.username) : granted.servers, lasts };
+  }
+
+  /** A connection that never worked, or was lost. Their own browser says so, so it is capped per meeting. */
+  async trouble(publicId: string, caller: Caller, o: { stage: "join" | "lost"; browser?: string }): Promise<void> {
+    const { ctx, viewer } = await this.enterAs(publicId, caller);
+    if (!viewer.row || !ctx.meeting.engine || !mayEnterRoom(ctx.phase, { role: viewer.role, admission: viewer.row.admission })) return;
+    const [{ n }] = await this.db.select({ n: sql<number>`count(*)::int` }).from(meetingFailures).where(eq(meetingFailures.meetingId, ctx.meeting.id));
+    if (n < 10) await this.db.insert(meetingFailures).values({ meetingId: ctx.meeting.id, engine: ctx.meeting.engine, stage: o.stage, browser: o.browser ?? null, createdAt: this.now() });
   }
 
   private async stillIn(publicId: string, caller: Caller) {
@@ -601,7 +865,7 @@ export class MeetService {
     if (!viewer.row) return;
     if (viewer.row.admission === "waiting") {
       await this.db.update(meetingParticipants).set({ admission: "left" }).where(and(eq(meetingParticipants.id, viewer.row.id), eq(meetingParticipants.admission, "waiting")));
-      await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+      await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
     } else if (viewer.row.handRaisedAt) {
       await this.db.update(meetingParticipants).set({ handRaisedAt: null }).where(eq(meetingParticipants.id, viewer.row.id));
     }
@@ -615,8 +879,8 @@ export class MeetService {
 
   private async setHand(ctx: Context, participantId: string, up: boolean) {
     await this.db.update(meetingParticipants).set({ handRaisedAt: up ? this.now() : null }).where(eq(meetingParticipants.id, participantId));
-    await this.tryRoom("hand", (r) => r.mark(ctx.meeting.roomName, participantId, { hand: up ? "1" : "" }));
-    await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+    await this.tryRoom(ctx.meeting, "hand", (r) => r.mark(ctx.meeting.roomName, participantId, { hand: up ? "1" : "" }));
+    await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
   }
 
   /* -------------------------------------------------------------- guests */
@@ -688,9 +952,13 @@ export class MeetService {
     if (person.admission === "admitted") return;
     // Letting in someone who has gone would leave the door open for later.
     if (!isWaitingNow(person, this.now())) throw new MeetError(409, "They've left the waiting room.");
+    if (ctx.meeting.engine === "direct" && !this.ready(ctx).livekit) {
+      const inside = (await this.people(ctx)).filter((p) => p.admission === "admitted" && p.userId !== ctx.hostId);
+      if (inside.length > 0) throw new MeetError(409, "This call is for two people, so nobody else can join just now.");
+    }
     if (await this.decide(id, "waiting", "admitted", userId)) {
       await this.audit(ctx, userId, "update", `admitted a ${person.role}`);
-      await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+      await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
     }
   }
 
@@ -710,22 +978,22 @@ export class MeetService {
       if (person.role === "cohost") await this.db.update(meetingParticipants).set({ role: "guest" }).where(eq(meetingParticipants.id, id));
       await this.audit(ctx, userId, "update", `removed a ${person.role}`);
     }
-    await this.mustRoom("They can't come back in, but the video service didn't confirm that they've left. Try removing them again.", (r) => r.remove(ctx.meeting.roomName, id));
-    await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+    await this.mustRoom(await this.engineNow(ctx), "They can't come back in, but the video service didn't confirm that they've left. Try removing them again.", (r) => r.remove(ctx.meeting.roomName, id));
+    await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
   }
 
   /** Silence someone. There is deliberately no way to do the opposite. */
   async mute(publicId: string, caller: Caller, id: string, source: "mic" | "camera"): Promise<void> {
     const { ctx, viewer } = await this.asHost(publicId, caller, "mute");
     await this.target(ctx, viewer, id);
-    await this.mustRoom("They couldn't be muted just now. Please try again.", (r) => r.mute(ctx.meeting.roomName, id, source));
+    await this.mustRoom(ctx.meeting, "They couldn't be muted just now. Please try again.", (r) => r.mute(ctx.meeting.roomName, id, source));
   }
 
   /** Their own screen asks them; only they can switch it on. */
   async askUnmute(publicId: string, caller: Caller, id: string, source: "mic" | "camera"): Promise<void> {
     const { ctx, viewer } = await this.asHost(publicId, caller, "ask_unmute");
     await this.target(ctx, viewer, id);
-    await this.tryRoom("ask", (r) => r.mark(ctx.meeting.roomName, id, { ask: `${source}:${this.now().getTime()}` }));
+    await this.tryRoom(ctx.meeting, "ask", (r) => r.mark(ctx.meeting.roomName, id, { ask: `${source}:${this.now().getTime()}` }));
   }
 
   async lowerHand(publicId: string, caller: Caller, id: string): Promise<void> {
@@ -765,23 +1033,24 @@ export class MeetService {
         .filter((p) => !isHostRole(p.role) && told.get(p.id) !== `${p.share} ${p.chat}`);
       if (behind.length === 0) break;
       for (const p of behind) {
-        await this.mustRoom("That's saved, but it may not have reached everyone yet. Please try again.", (r) => r.allow(ctx.meeting.roomName, p.id, { share: p.share, chat: p.chat }));
+        await this.mustRoom(ctx.meeting, "That's saved, but it may not have reached everyone yet. Please try again.", (r) => r.allow(ctx.meeting.roomName, p.id, { share: p.share, chat: p.chat }));
         told.set(p.id, `${p.share} ${p.chat}`);
       }
     }
-    await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+    await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
   }
 
   async lock(publicId: string, caller: Caller, locked: boolean): Promise<void> {
     const { ctx, userId } = await this.asHost(publicId, caller, "lock");
     await this.db.update(meetings).set({ locked, updatedAt: this.now() }).where(eq(meetings.id, ctx.meeting.id));
     await this.audit(ctx, userId, "update", locked ? "locked the meeting" : "unlocked the meeting");
-    await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+    await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
   }
 
   /** The secret is returned once, to be put after # in the link, and never stored. */
   async invite(publicId: string, caller: Caller, name: string): Promise<{ id: string; token: string }> {
     const { ctx, userId } = await this.asHost(publicId, caller, "invite");
+    if (!ctx.settings.guestsAllowed) throw new MeetError(403, "Guests have been switched off for all meetings.");
     const label = cleanLabel(name);
     if (!label) throw new MeetError(400, "Give the guest a name, so you know who is asking to come in.");
     const [{ n }] = await this.db
@@ -814,9 +1083,9 @@ export class MeetService {
       .returning({ id: meetingParticipants.id });
     await this.audit(ctx, userId, "update", "withdrew a guest invitation");
     for (const p of inside) {
-      await this.mustRoom("The invitation is withdrawn and they can't come back in, but the video service didn't confirm that they've left. If you can still see them, end the meeting.", (r) => r.remove(ctx.meeting.roomName, p.id));
+      await this.mustRoom(await this.engineNow(ctx), "The invitation is withdrawn and they can't come back in, but the video service didn't confirm that they've left. If you can still see them, end the meeting.", (r) => r.remove(ctx.meeting.roomName, p.id));
     }
-    await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+    await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
   }
 
   /** Only ever a colleague who is signed in: never a client or a guest with a link. */
@@ -827,7 +1096,7 @@ export class MeetService {
     if (person.admission !== "admitted") throw new MeetError(409, "Let them in first.");
     await this.db.update(meetingParticipants).set({ role: on ? "cohost" : "guest" }).where(eq(meetingParticipants.id, id));
     await this.audit(ctx, userId, "update", on ? "made a colleague co-host" : "ended a colleague's co-hosting");
-    await this.tryRoom("cohost", async (r) => {
+    await this.tryRoom(ctx.meeting, "cohost", async (r) => {
       await r.allow(ctx.meeting.roomName, id, allowed({ ...person, role: on ? "cohost" : "guest" }, ctx.meeting));
       await r.mark(ctx.meeting.roomName, id, { role: on ? "cohost" : "guest" });
       await r.nudge(ctx.meeting.roomName);
@@ -844,7 +1113,7 @@ export class MeetService {
       .returning({ id: meetings.id });
     if (!row) throw new MeetError(409, "An hour is the most that can be added.");
     await this.audit(ctx, userId, "update", `added ${minutes} minutes`);
-    await this.tryRoom("nudge", (r) => r.nudge(ctx.meeting.roomName));
+    await this.tryRoom(ctx.meeting, "nudge", (r) => r.nudge(ctx.meeting.roomName));
   }
 
   async end(publicId: string, caller: Caller): Promise<void> {
@@ -852,7 +1121,7 @@ export class MeetService {
     await this.finish(ctx, "completed", userId);
     await this.audit(ctx, userId, "update", "ended the meeting for everyone");
     // `finish` carries on if LiveKit is away. Someone pressing End needs to know.
-    await this.mustRoom("Nobody can come back in, but the video service didn't confirm that the room is empty. Try ending it again.", (r) => r.close(ctx.meeting.roomName));
+    await this.mustRoom(await this.engineNow(ctx), "Nobody can come back in, but the video service didn't confirm that the room is empty. Try ending it again.", (r) => r.close(ctx.meeting.roomName));
   }
 
   /** Ended by mistake: opens again, but everyone has to be let in again. */
@@ -878,7 +1147,7 @@ export class MeetService {
       .update(meetingParticipants)
       .set({ admission: "left", handRaisedAt: null })
       .where(and(eq(meetingParticipants.meetingId, ctx.meeting.id), inArray(meetingParticipants.admission, ["admitted", "waiting"])));
-    await this.tryRoom("close", (r) => r.close(ctx.meeting.roomName));
+    await this.tryRoom(await this.engineNow(ctx), "close", (r) => r.close(ctx.meeting.roomName));
   }
 
   /* ------------------------------------------------------- consultation */
@@ -980,11 +1249,20 @@ export class MeetService {
   /* ------------------------------------------------- what really happened */
 
   /** A browser's own measurements. It can only ever describe its own connection. */
-  async report(publicId: string, caller: Caller, o: { sid: string; left?: boolean; joinMs?: number; reconnects?: number; reconnectMs?: number; packetLoss?: number; rttMs?: number; receivedMb?: number; sentMb?: number }) {
+  async report(publicId: string, caller: Caller, o: { sid: string; left?: boolean } & Measured) {
     const { ctx, viewer } = await this.enterAs(publicId, caller);
     if (!viewer.row) return;
     const now = this.now();
     const { sid, left, ...measured } = o;
+    const engine: Engine = UUID.test(sid) ? "direct" : "livekit";
+    if (engine === "direct") {
+      // Our own ids, so one we never gave this person describes nothing.
+      const [known] = await this.db.select({ id: meetingAttendance.id }).from(meetingAttendance).where(and(eq(meetingAttendance.sid, sid), eq(meetingAttendance.participantId, viewer.row.id))).limit(1);
+      const [peer] = known ? [] : await this.db.select({ id: meetingPeers.connection }).from(meetingPeers).where(and(eq(meetingPeers.connection, sid), eq(meetingPeers.participantId, viewer.row.id))).limit(1);
+      if (!known && !peer) return;
+      // Their place is free as soon as they go, and the other person sees it.
+      if (left) await this.direct.goodbye(sid);
+    }
     // Someone who was never let in has no connection to describe. Once out
     // again, they may still finish the report on the one they had.
     if (!mayEnterRoom(ctx.phase, { role: viewer.role, admission: viewer.row.admission })) {
@@ -994,7 +1272,7 @@ export class MeetService {
     }
     await this.db
       .insert(meetingAttendance)
-      .values({ meetingId: ctx.meeting.id, participantId: viewer.row.id, sid, joinedAt: now, leftAt: left ? now : null, ...measured })
+      .values({ meetingId: ctx.meeting.id, participantId: viewer.row.id, sid, engine, joinedAt: now, leftAt: left ? now : null, ...measured })
       .onConflictDoUpdate({
         target: meetingAttendance.sid,
         set: { ...measured, ...(left ? { leftAt: sql`coalesce(${meetingAttendance.leftAt}, ${now.toISOString()}::timestamptz)` } : {}) },
@@ -1037,7 +1315,7 @@ export class MeetService {
           .onConflictDoUpdate({ target: meetingAttendance.sid, set: { meetingId: ctx.meeting.id, participantId: person.id, joinedAt, ...(leftAt ? { leftAt } : {}) } });
         if (e.event === "participant_joined") {
           const role = this.person(ctx, person).role;
-          if (person.barred || !mayEnterRoom(ctx.phase, { role, admission: person.admission })) {
+          if (person.barred || ctx.meeting.engine === "direct" || !mayEnterRoom(ctx.phase, { role, admission: person.admission })) {
             await this.audit(ctx, null, "permission_denied", "put out someone whose pass no longer counted");
             await this.deps.rooms?.remove(ctx.meeting.roomName, person.id);
           } else {
@@ -1064,7 +1342,7 @@ export class MeetService {
       // Moved back to ThrivMeet later, it should open again, so only a real
       // ending is written down.
       const moved = ctx.timing.appointmentStatus === "moved";
-      if (moved) await this.tryRoom("close", (r) => r.close(ctx.meeting.roomName));
+      if (moved) await this.tryRoom(ctx.meeting, "close", (r) => r.close(ctx.meeting.roomName));
       else await this.finish(ctx, ctx.phase === "cancelled" ? "cancelled" : "completed", null);
       return;
     }
@@ -1074,7 +1352,7 @@ export class MeetService {
       .set({ role: "guest", admission: "removed" })
       .where(and(eq(meetingParticipants.meetingId, ctx.meeting.id), eq(meetingParticipants.role, "host"), ne(meetingParticipants.userId, ctx.hostId)))
       .returning({ id: meetingParticipants.id });
-    for (const p of former) await this.tryRoom("remove", (r) => r.remove(ctx.meeting.roomName, p.id));
+    for (const p of former) await this.tryRoom(ctx.meeting, "remove", (r) => r.remove(ctx.meeting.roomName, p.id));
   }
 
   /** Someone's account was blocked or closed, or they left the team: out of every meeting, now. */
@@ -1091,8 +1369,8 @@ export class MeetService {
       )
       .returning({ id: meetingParticipants.id, meetingId: meetingParticipants.meetingId });
     for (const p of inside) {
-      const [m] = await this.db.select({ roomName: meetings.roomName }).from(meetings).where(eq(meetings.id, p.meetingId)).limit(1);
-      if (m) await this.tryRoom("remove", (r) => r.remove(m.roomName, p.id));
+      const [m] = await this.db.select({ roomName: meetings.roomName, engine: meetings.engine, startedAt: meetings.startedAt }).from(meetings).where(eq(meetings.id, p.meetingId)).limit(1);
+      if (m) await this.tryRoom(m, "remove", (r) => r.remove(m.roomName, p.id));
     }
   }
 
@@ -1121,11 +1399,17 @@ export class MeetService {
       await this.db.update(meetingAttendance).set({ leftAt: now }).where(and(eq(meetingAttendance.meetingId, id), isNull(meetingAttendance.leftAt)));
       closed++;
     }
-    const ended = await this.db.select({ roomName: meetings.roomName }).from(meetings).where(gt(meetings.endedAt, new Date(now.getTime() - 3 * 3_600_000))).limit(100);
+    // A direct call has nobody in the middle to say when someone left, if their
+    // browser closed without a word. The last time it spoke to us is when.
+    const silent = await this.db.delete(meetingPeers).where(lt(meetingPeers.seenAt, new Date(now.getTime() - 120_000))).returning({ connection: meetingPeers.connection, seenAt: meetingPeers.seenAt });
+    for (const p of silent) await this.db.update(meetingAttendance).set({ leftAt: p.seenAt }).where(and(eq(meetingAttendance.sid, p.connection), isNull(meetingAttendance.leftAt)));
+    const ended = await this.db.select({ roomName: meetings.roomName, engine: meetings.engine, startedAt: meetings.startedAt }).from(meetings).where(gt(meetings.endedAt, new Date(now.getTime() - 3 * 3_600_000))).limit(100);
     for (const m of ended) {
       if (Date.now() > until) break;
-      await this.tryRoom("close", (r) => r.close(m.roomName));
+      await this.tryRoom(m, "close", (r) => r.close(m.roomName));
     }
+    await this.direct.tidy();
+    await this.db.delete(meetingFailures).where(lt(meetingFailures.createdAt, new Date(now.getTime() - 90 * 86_400_000)));
     await this.db.delete(meetingWebhookEvents).where(lt(meetingWebhookEvents.receivedAt, new Date(now.getTime() - 7 * 86_400_000)));
     return { closed };
   }
@@ -1151,7 +1435,7 @@ export class MeetService {
   }
 
   /** A call for the team, with no client: supervision, a chat, or trying ThrivMeet out. */
-  async createTeamCall(actor: Actor, o: { startsAt: Date; minutes: number }): Promise<{ publicId: string }> {
+  async createTeamCall(actor: Actor, o: { startsAt: Date; minutes: number; engine?: Engine | null }): Promise<{ publicId: string }> {
     if (!isStaff(actor)) throw new MeetError(403, "Only staff can start a team call.");
     if (![30, 60, 90, 120].includes(o.minutes)) throw new MeetError(400, "Choose how long the call is for.");
     const [row] = await this.db
@@ -1163,6 +1447,8 @@ export class MeetService {
         startsAt: o.startsAt,
         endsAt: new Date(o.startsAt.getTime() + o.minutes * 60_000),
         e2eeKeyEncrypted: encryptSecret(newMediaKey()),
+        // An administrator trying one out. Everyone else gets whatever is set.
+        engine: can(actor, "meet:manage") ? (o.engine ?? null) : null,
       })
       .returning({ publicId: meetings.publicId });
     return row;

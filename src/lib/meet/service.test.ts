@@ -6,7 +6,7 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto-core";
 import { liveKitConfig, readWebhook } from "./livekit";
 import { MeetError, MeetService, ensureMeeting } from "./service";
 import { readUsage } from "./usage-store";
-import { config, meetWorld, signedWebhook } from "./testing/setup";
+import { config, meetWorld, onLiveKit, signedWebhook } from "./testing/setup";
 
 type W = Awaited<ReturnType<typeof meetWorld>>;
 let w: W;
@@ -73,7 +73,7 @@ describe("getting in", () => {
 
   it("gives a pass once admitted: one room, one minute, no power over it", async () => {
     const id = await bothIn();
-    const c = await w.service.credentials(w.id, w.as(w.cara));
+    const c = onLiveKit(await w.service.credentials(w.id, w.as(w.cara)));
     const claims = await new TokenVerifier(config.apiKey, config.apiSecret).verify(c.token);
     const [m] = await w.db.select().from(w.schema.meetings).where(eq(w.schema.meetings.id, w.meetingId));
     assert.equal(claims.sub, id);
@@ -139,7 +139,7 @@ describe("getting in", () => {
     await assert.rejects(w.service.admit(w.id, w.as(w.patience), danRow), refused(404), "another meeting's person");
     await assert.rejects(w.service.admit(publicId, w.as(w.patience), danRow), refused(404), "even the founder, uninvited");
     await w.service.admit(publicId, w.as(w.lucy), danRow);
-    const [a, b] = await Promise.all([w.service.credentials(w.id, w.as(w.cara)), w.service.credentials(publicId, w.as(w.dan))]);
+    const [a, b] = (await Promise.all([w.service.credentials(w.id, w.as(w.cara)), w.service.credentials(publicId, w.as(w.dan))])).map(onLiveKit);
     const v = new TokenVerifier(config.apiKey, config.apiSecret);
     assert.notEqual((await v.verify(a.token)).video?.room, (await v.verify(b.token)).video?.room);
     assert.notEqual(a.e2eeKey, b.e2eeKey);
@@ -292,12 +292,12 @@ describe("host controls", () => {
     await w.service.permit(w.id, w.as(w.patience), { share: false, chat: false });
     assert.deepEqual(w.rooms.permissions.get(id), { share: false, chat: false });
     const v = new TokenVerifier(config.apiKey, config.apiSecret);
-    const c = await v.verify((await w.service.credentials(w.id, w.as(w.cara))).token);
+    const c = await v.verify(onLiveKit(await w.service.credentials(w.id, w.as(w.cara))).token);
     assert.equal(c.video?.canPublishData, false);
     assert.deepEqual(c.video?.canPublishSources, ["camera", "microphone"] as unknown as TrackSource[]);
     await w.service.permit(w.id, w.as(w.patience), { id, share: true });
     assert.deepEqual(w.rooms.permissions.get(id), { share: true, chat: false });
-    const host = await v.verify((await w.service.credentials(w.id, w.as(w.patience))).token);
+    const host = await v.verify(onLiveKit(await w.service.credentials(w.id, w.as(w.patience))).token);
     assert.equal(host.video?.canPublishData, true);
   });
 

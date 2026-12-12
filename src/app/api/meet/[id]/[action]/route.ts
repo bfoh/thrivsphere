@@ -48,6 +48,15 @@ export async function POST(request: Request, { params }: RouteContext<"/api/meet
         return ok(await meet.enter(id, caller));
       case "pass":
         return ok(await meet.credentials(id, caller));
+      case "sync":
+        return ok(await meet.sync(id, caller, data("sync")));
+      case "ice":
+        return ok(await meet.renewIce(id, caller, data("ice").connection));
+      case "move":
+        return ok(await meet.switchEngine(id, caller, data("move").version));
+      case "trouble":
+        await meet.trouble(id, caller, data("trouble"));
+        return ok();
       case "backup":
         return ok(await meet.backupRoom(id, caller));
       case "leave":

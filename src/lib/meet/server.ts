@@ -11,13 +11,18 @@ import { clientWaiting } from "@/lib/email-templates";
 import { getCurrentActor } from "@/lib/session";
 import { liveKitConfig, liveKitRooms } from "./livekit";
 import { MeetService, ensureMeeting, type Caller } from "./service";
-import { readUsage } from "./usage-store";
+import { enginesReady } from "./engines";
+import { cloudflareRelay, turnConfig } from "./turn";
+import { readHealth, readUsage } from "./usage-store";
 
 /** The service, wired to the real database, LiveKit and email. */
 export function meetService(): MeetService {
   const config = liveKitConfig();
+  const turn = turnConfig();
   return new MeetService({
     db: getDb(),
+    relay: turn && cloudflareRelay(turn),
+    health: (_, now) => readHealth(getDb(), now),
     config,
     rooms: config ? liveKitRooms(config) : null,
     audit: recordAudit,
@@ -39,9 +44,9 @@ export async function currentCaller(publicId: string): Promise<Caller> {
   return { actor, guestSecret: jar.get(guestCookie(publicId))?.value ?? null };
 }
 
-/** Whether ThrivMeet can be offered for bookings at all: LiveKit is set up and it is switched on. */
+/** Whether ThrivMeet can be offered for bookings at all: at least one engine is set up. */
 export function thrivMeetConfigured(): boolean {
-  return liveKitConfig() !== null;
+  return liveKitConfig() !== null || turnConfig() !== null;
 }
 
 /**
@@ -52,9 +57,14 @@ export function thrivMeetConfigured(): boolean {
  */
 export async function thrivMeetForNewBooking(hasOwnRoom: boolean): Promise<boolean> {
   if (!thrivMeetConfigured()) return false;
-  const { settings, usage } = await readUsage(getDb(), new Date());
-  if (!settings.enabled) return false;
-  return !hasOwnRoom || usage.percent < settings.fallbackAt;
+  const { settings, usage, direct } = await readUsage(getDb(), new Date());
+  const ready = enginesReady(settings, { livekit: liveKitConfig() !== null, direct: turnConfig() !== null });
+  if (!ready.livekit && !ready.direct) return false;
+  if (!hasOwnRoom) return true;
+  // Room on either engine will do, as long as new sessions may really use it.
+  const livekit = ready.livekit && usage.percent < settings.fallbackAt;
+  const other = ready.direct && direct.percent < settings.fallbackAt && (settings.engineMode !== "livekit" || !ready.livekit);
+  return livekit || other;
 }
 
 /** Make an appointment's meeting now. Never throws: a booking stands without it, and opening the link makes it. */

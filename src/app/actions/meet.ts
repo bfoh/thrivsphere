@@ -8,6 +8,7 @@ import { ForbiddenError, UnauthenticatedError } from "@/lib/authz";
 import { requireCapability } from "@/lib/guard";
 import type { MeetFormState } from "@/lib/meet/admin-state";
 import { meetService, thrivMeetConfigured } from "@/lib/meet/server";
+import { turnConfig } from "@/lib/meet/turn";
 import { saveSettings } from "@/lib/meet/usage-store";
 import { zonedTimeToUtc } from "@/lib/time";
 
@@ -38,7 +39,8 @@ export async function startTeamCall(_prev: MeetFormState, formData: FormData): P
       if (Number.isNaN(startsAt.getTime()) || startsAt < now) return { status: "error", message: "Choose a time that hasn't passed." };
       if (startsAt.getTime() > now.getTime() + 90 * 86_400_000) return { status: "error", message: "Choose a time in the next 90 days." };
     }
-    const { publicId } = await meetService().createTeamCall(actor, { startsAt, minutes: Number(str(formData, "minutes")) });
+    const engine = str(formData, "engine");
+    const { publicId } = await meetService().createTeamCall(actor, { startsAt, minutes: Number(str(formData, "minutes")), engine: engine === "livekit" || engine === "direct" ? engine : null });
     revalidatePath("/admin/meet");
     return { status: "ok", message: "Your call is ready.", path: `/meet/${publicId}` };
   } catch (err) {
@@ -47,12 +49,25 @@ export async function startTeamCall(_prev: MeetFormState, formData: FormData): P
 }
 
 const whole = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
+const tick = z.enum(["on", "x"]).transform((v) => v === "on");
 const SETTINGS = z.object({
+  enabled: tick,
   earlyMinutes: whole(0, 60),
   graceMinutes: whole(0, 60),
   includedMinutes: whole(1, 10_000_000),
   includedGb: whole(1, 1_000_000),
+  relayIncludedGb: whole(1, 1_000_000),
   fallbackAt: whole(50, 100),
+  livekitEnabled: tick,
+  directEnabled: tick,
+  engineMode: z.enum(["livekit", "direct", "automatic"]),
+  failover: tick,
+  relayOnly: tick,
+  defaultQuality: z.enum(["full", "low"]),
+  maxPeople: whole(2, 100),
+  guestsAllowed: tick,
+  shareDefault: tick,
+  chatDefault: tick,
 });
 
 export async function saveMeetSettings(_prev: MeetFormState, formData: FormData): Promise<MeetFormState> {
@@ -60,11 +75,19 @@ export async function saveMeetSettings(_prev: MeetFormState, formData: FormData)
     const actor = await requireCapability("meet:manage", { entity: "meeting_settings", action: "update", detail: "changed ThrivMeet settings" });
     const parsed = SETTINGS.safeParse(Object.fromEntries(Object.keys(SETTINGS.shape).map((k) => [k, str(formData, k) || "x"])));
     if (!parsed.success) return { status: "error", message: "Please use whole numbers within the limits shown." };
+    const next = parsed.data;
     const warnAt = [...new Set(str(formData, "warnAt").split(/[\s,%]+/).filter(Boolean).map(Number))].sort((a, b) => a - b);
     if (warnAt.length > 8 || warnAt.some((n) => !Number.isInteger(n) || n < 1 || n > 100)) return { status: "error", message: "Warnings are percentages from 1 to 100, such as 50, 75, 90, 95." };
-    const enabled = formData.get("enabled") === "on";
-    await saveSettings(getDb(), { ...parsed.data, warnAt, enabled }, actor.userId, new Date());
-    await recordAudit({ actorId: actor.userId, action: "update", entity: "meeting_settings", detail: `ThrivMeet ${enabled ? "on" : "off"}, opens ${parsed.data.earlyMinutes} min early, ${parsed.data.graceMinutes} min grace` });
+    if (next.engineMode === "direct" && !next.directEnabled) return { status: "error", message: "Turn direct calls on before choosing them for every meeting." };
+    if (next.engineMode === "livekit" && !next.livekitEnabled) return { status: "error", message: "Turn LiveKit on before choosing it for every meeting." };
+    if (next.directEnabled && !turnConfig()) return { status: "error", message: "Direct calls need the two Cloudflare settings first. See docs/thrivmeet.md." };
+    await saveSettings(getDb(), { ...next, warnAt }, actor.userId, new Date());
+    await recordAudit({
+      actorId: actor.userId,
+      action: "update",
+      entity: "meeting_settings",
+      detail: `ThrivMeet ${next.enabled ? "on" : "off"}, opens ${next.earlyMinutes} min early, ${next.graceMinutes} min grace; engine ${next.engineMode}, direct ${next.directEnabled ? "on" : "off"}, LiveKit ${next.livekitEnabled ? "on" : "off"}, moving between them ${next.failover ? "on" : "off"}, relay only ${next.relayOnly ? "on" : "off"}`,
+    });
     revalidatePath("/admin/meet");
     return { status: "ok", message: "Saved." };
   } catch (err) {

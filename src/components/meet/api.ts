@@ -1,5 +1,6 @@
 import type { Requests, RequestName } from "@/lib/meet/http";
-import type { Checkin, Snapshot } from "@/lib/meet/service";
+import type { IceServer } from "@/lib/meet/turn";
+import type { Checkin, Pass, Snapshot, Sync } from "@/lib/meet/service";
 
 /** A refusal from our server, in words that can be shown. status 0 means we never reached it. */
 export class ApiError extends Error {
@@ -12,12 +13,16 @@ export class ApiError extends Error {
 }
 
 export type OkSnapshot = Extract<Snapshot, { access: "ok" }>;
-export type Pass = { url: string; token: string; identity: string; e2eeKey: string | null };
+export type { Pass, Sync };
 
 type Replies = {
   claim: { ok: true };
   enter: Snapshot;
   pass: Pass;
+  sync: Sync;
+  ice: { ice: IceServer[]; lasts: number };
+  move: Snapshot;
+  trouble: { ok: true };
   backup: { link: string | null };
   leave: { ok: true };
   hand: { ok: true };

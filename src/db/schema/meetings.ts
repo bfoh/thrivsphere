@@ -1,4 +1,5 @@
 import {
+  bigserial,
   boolean,
   index,
   integer,
@@ -7,6 +8,7 @@ import {
   pgTable,
   primaryKey,
   real,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -33,6 +35,15 @@ export const meetingStatus = pgEnum("meeting_status", [
   "cancelled",
   "expired",
 ]);
+
+/**
+ * What carries the sound and picture.
+ *
+ * - livekit: LiveKit's servers. Any number of people.
+ * - direct: straight between two browsers, through Cloudflare's relay when
+ *   needed. Two people only. Nothing of LiveKit's is used.
+ */
+export const meetingEngine = pgEnum("meeting_engine", ["livekit", "direct"]);
 
 /**
  * One meeting per appointment, or a team call with no client.
@@ -67,6 +78,13 @@ export const meetings = pgTable(
     e2ee: boolean("e2ee").notNull().default(true),
     /** Encrypted with APP_ENCRYPTION_KEY. Given only to admitted people. */
     e2eeKeyEncrypted: text("e2ee_key_encrypted").notNull(),
+
+    /** Chosen by our server when the first person comes in, then the same for everyone. */
+    engine: meetingEngine("engine"),
+    /** Goes up each time the meeting moves to the other engine, so nobody is left behind on the old one. */
+    engineVersion: integer("engine_version").notNull().default(0),
+    /** Goes up when something about the meeting changed. Direct calls only: LiveKit tells its own. */
+    changes: integer("changes").notNull().default(0),
 
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -164,8 +182,11 @@ export const meetingAttendance = pgTable(
     participantId: uuid("participant_id")
       .notNull()
       .references(() => meetingParticipants.id, { onDelete: "cascade" }),
-    /** LiveKit's id for this connection. */
+    /** The connection's id: LiveKit's, or ours for a direct call. */
     sid: text("sid").notNull(),
+    engine: meetingEngine("engine").notNull().default("livekit"),
+    /** Direct calls only: "direct", or "relay" when Cloudflare carried it. */
+    route: text("route"),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull(),
     leftAt: timestamp("left_at", { withTimezone: true }),
     /** Measured in the browser. Null when it never reported. */
@@ -177,12 +198,104 @@ export const meetingAttendance = pgTable(
     /** Megabytes received and sent, for the estimate of data used. */
     receivedMb: real("received_mb"),
     sentMb: real("sent_mb"),
+    jitterMs: integer("jitter_ms"),
+    /** From pressing Join until the other person was first heard, and seen. */
+    firstAudioMs: integer("first_audio_ms"),
+    firstVideoMs: integer("first_video_ms"),
+    freezes: integer("freezes"),
+    droppedFrames: integer("dropped_frames"),
+    /** "chrome", "safari"… and whether it was a phone. Never the full browser string. */
+    browser: text("browser"),
   },
   (t) => [
     uniqueIndex("meeting_attendance_sid_unique").on(t.sid),
     index("meeting_attendance_meeting_idx").on(t.meetingId),
     index("meeting_attendance_joined_idx").on(t.joinedAt),
   ]
+);
+
+/**
+ * Direct calls: who is in, and on which connection.
+ *
+ * A meeting has two places, 0 for the host and 1 for the other person. The
+ * database allows one row for each, so a third can never get in however many
+ * ask at once. Removing someone deletes their row: from then on nothing is
+ * passed to or from them.
+ */
+export const meetingPeers = pgTable(
+  "meeting_peers",
+  {
+    meetingId: uuid("meeting_id")
+      .notNull()
+      .references(() => meetings.id, { onDelete: "cascade" }),
+    place: smallint("place").notNull(),
+    participantId: uuid("participant_id")
+      .notNull()
+      .references(() => meetingParticipants.id, { onDelete: "cascade" }),
+    /** New at every connection, so a message meant for an earlier one goes nowhere. */
+    connection: uuid("connection").notNull(),
+    /** The name on their relay pass, so it can be cancelled. Useless without its password, which isn't kept. */
+    relayUser: text("relay_user"),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.place] }), uniqueIndex("meeting_peers_participant_unique").on(t.participantId), uniqueIndex("meeting_peers_connection_unique").on(t.connection)]
+);
+
+/**
+ * Direct calls: the messages two browsers swap to find each other.
+ *
+ * They can contain network addresses, so they are encrypted, deleted as soon as
+ * they are collected, and cleared within minutes if they never are.
+ */
+export const meetingSignals = pgTable(
+  "meeting_signals",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    meetingId: uuid("meeting_id")
+      .notNull()
+      .references(() => meetings.id, { onDelete: "cascade" }),
+    toConnection: uuid("to_connection").notNull(),
+    /** Null when it is from our own server. */
+    fromConnection: uuid("from_connection"),
+    kind: text("kind").notNull(),
+    bodyEncrypted: text("body_encrypted").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("meeting_signals_to_idx").on(t.toConnection, t.id), index("meeting_signals_created_idx").on(t.createdAt)]
+);
+
+/** Each move from one engine to the other, and why. One row per version, so two can't happen at once. */
+export const meetingEngineChanges = pgTable(
+  "meeting_engine_changes",
+  {
+    meetingId: uuid("meeting_id")
+      .notNull()
+      .references(() => meetings.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    from: meetingEngine("from_engine"),
+    to: meetingEngine("to_engine").notNull(),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.version] })]
+);
+
+/** A connection that never worked, or couldn't be got back. No addresses, and no names. */
+export const meetingFailures = pgTable(
+  "meeting_failures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    meetingId: uuid("meeting_id")
+      .notNull()
+      .references(() => meetings.id, { onDelete: "cascade" }),
+    engine: meetingEngine("engine").notNull(),
+    /** "join": never connected. "lost": connected, then couldn't get back. */
+    stage: text("stage").notNull(),
+    browser: text("browser"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("meeting_failures_created_idx").on(t.createdAt)]
 );
 
 /** Webhooks already dealt with, so a repeat changes nothing. Cleared after a week. */
@@ -287,6 +400,24 @@ export const meetingSettings = pgTable("meeting_settings", {
   warnAt: jsonb("warn_at").$type<number[]>().notNull().default([50, 75, 90, 95]),
   /** From this percentage new bookings use the practitioner's own room. */
   fallbackAt: integer("fallback_at").notNull().default(95),
+
+  /** Which engines may be used at all. Direct stays off until it has been tried. */
+  livekitEnabled: boolean("livekit_enabled").notNull().default(true),
+  directEnabled: boolean("direct_enabled").notNull().default(false),
+  /** "livekit", "direct" or "automatic". */
+  engineMode: text("engine_mode").$type<"livekit" | "direct" | "automatic">().notNull().default("livekit"),
+  /** Whether a failing call may move to the other engine. */
+  failover: boolean("failover").notNull().default(false),
+  /** Direct calls always go through the relay, so neither person can learn the other's internet address. */
+  relayOnly: boolean("relay_only").notNull().default(true),
+  /** Cloudflare's free monthly allowance. */
+  relayIncludedGb: integer("relay_included_gb").notNull().default(1000),
+  defaultQuality: text("default_quality").$type<"full" | "low">().notNull().default("full"),
+  maxPeople: integer("max_people").notNull().default(20),
+  guestsAllowed: boolean("guests_allowed").notNull().default(true),
+  /** How new meetings start. The host can change either during a call. */
+  shareDefault: boolean("share_default").notNull().default(true),
+  chatDefault: boolean("chat_default").notNull().default(true),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

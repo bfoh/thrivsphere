@@ -63,7 +63,7 @@ export type LiveParticipant = { identity: string; sid: string; joinedAt: Date | 
 
 /** What the service needs from a room. Tests use a pretend one. */
 export interface Rooms {
-  open(room: string): Promise<void>;
+  open(room: string, mostPeople?: number): Promise<void>;
   close(room: string): Promise<void>;
   remove(room: string, identity: string): Promise<void>;
   mute(room: string, identity: string, source: "mic" | "camera"): Promise<boolean>;
@@ -93,9 +93,9 @@ export function liveKitRooms(config: LiveKitConfig): Rooms {
     }
   };
   return {
-    async open(room) {
+    async open(room, mostPeople = 20) {
       // Harmless when it already exists. Closes itself a minute after the last person goes.
-      await client.createRoom({ name: room, emptyTimeout: 300, departureTimeout: 60, maxParticipants: 20 });
+      await client.createRoom({ name: room, emptyTimeout: 300, departureTimeout: 60, maxParticipants: mostPeople });
     },
     async close(room) {
       await unlessGone(client.deleteRoom(room));

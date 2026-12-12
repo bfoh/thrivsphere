@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SIGNAL_KINDS } from "./direct";
 import { MeetError } from "./service";
 
 /** The answer for anything that went wrong: our own words, or none. Never the error itself. */
@@ -10,6 +11,8 @@ export function failure(err: unknown): Response {
 
 const id = z.string().uuid();
 const source = z.enum(["mic", "camera"]);
+/** A family and whether it's a phone, so that a fault with one browser shows. */
+const browser = z.string().regex(/^(chrome|safari|firefox|edge|samsung|other)( phone)?$/);
 const measure = (max: number) => z.number().finite().min(0).max(max).optional();
 
 /** Every request the meeting page can make, and exactly what each may carry. */
@@ -22,8 +25,17 @@ export const REQUESTS = {
   hand: z.object({ up: z.boolean() }),
   checkin: z.object({ privateSpace: z.enum(["yes", "partly", "no"]).nullable(), text: z.string().max(1000) }),
   feedback: z.object({ rating: z.number().int().min(1).max(5), issues: z.array(z.enum(["sound", "picture", "joining", "dropped", "screen", "other"])).max(6), comment: z.string().max(500) }),
+  /** A direct call's regular question, with anything for the other browser. */
+  sync: z.object({
+    connection: id,
+    after: z.number().int().min(0),
+    send: z.array(z.object({ to: id, kind: z.enum(SIGNAL_KINDS), body: z.string().max(60_000) })).max(40),
+  }),
+  ice: z.object({ connection: id }),
+  move: z.object({ version: z.number().int().min(0) }),
+  trouble: z.object({ stage: z.enum(["join", "lost"]), browser: browser.optional() }),
   report: z.object({
-    sid: z.string().regex(/^PA_[A-Za-z0-9]{4,40}$/),
+    sid: z.union([z.string().regex(/^PA_[A-Za-z0-9]{4,40}$/), id]),
     left: z.boolean().optional(),
     joinMs: measure(600_000).transform((n) => (n === undefined ? n : Math.round(n))),
     reconnects: measure(10_000).transform((n) => (n === undefined ? n : Math.round(n))),
@@ -32,6 +44,13 @@ export const REQUESTS = {
     rttMs: measure(60_000).transform((n) => (n === undefined ? n : Math.round(n))),
     receivedMb: measure(50_000),
     sentMb: measure(50_000),
+    jitterMs: measure(60_000).transform((n) => (n === undefined ? n : Math.round(n))),
+    firstAudioMs: measure(86_400_000).transform((n) => (n === undefined ? n : Math.round(n))),
+    firstVideoMs: measure(86_400_000).transform((n) => (n === undefined ? n : Math.round(n))),
+    freezes: measure(1_000_000).transform((n) => (n === undefined ? n : Math.round(n))),
+    droppedFrames: measure(100_000_000).transform((n) => (n === undefined ? n : Math.round(n))),
+    route: z.enum(["direct", "relay"]).optional(),
+    browser: browser.optional(),
   }),
   notes: z.object({ text: z.string().max(20_000), version: z.number().int().min(0) }),
   file: z.object({ version: z.number().int().min(0), agreedActions: z.string().max(2000) }),
@@ -58,4 +77,4 @@ export type Requests = { [K in RequestName]: z.input<(typeof REQUESTS)[K]> };
 export const isRequest = (s: string): s is RequestName => Object.hasOwn(REQUESTS, s);
 
 /** How often one address may make each request in a minute, for one meeting. */
-export const PER_MINUTE: Partial<Record<RequestName, number>> = { claim: 10, enter: 30, pass: 30, backup: 10, feedback: 10, checkin: 20, file: 10, notes: 90, hand: 40, host: 120, report: 60 };
+export const PER_MINUTE: Partial<Record<RequestName, number>> = { claim: 10, enter: 30, pass: 30, backup: 10, feedback: 10, checkin: 20, file: 10, notes: 90, hand: 40, host: 120, report: 60, sync: 400, ice: 20, move: 10, trouble: 10 };

@@ -17,9 +17,23 @@ export type Settings = {
   includedGb: number;
   warnAt: number[];
   fallbackAt: number;
+  livekitEnabled: boolean;
+  directEnabled: boolean;
+  engineMode: "livekit" | "direct" | "automatic";
+  failover: boolean;
+  relayOnly: boolean;
+  relayIncludedGb: number;
+  defaultQuality: "full" | "low";
+  maxPeople: number;
+  guestsAllowed: boolean;
+  shareDefault: boolean;
+  chatDefault: boolean;
 };
 
-/** LiveKit's free Build plan, checked 12 December 2026: 5,000 minutes and 50 GB a month. */
+/**
+ * LiveKit's free Build plan: 5,000 minutes and 50 GB a month. Cloudflare's
+ * relay: 1,000 GB a month free. Both checked 12 December 2026.
+ */
 export const DEFAULT_SETTINGS: Settings = {
   enabled: true,
   earlyMinutes: 15,
@@ -28,6 +42,17 @@ export const DEFAULT_SETTINGS: Settings = {
   includedGb: 50,
   warnAt: [50, 75, 90, 95],
   fallbackAt: 95,
+  livekitEnabled: true,
+  directEnabled: false,
+  engineMode: "livekit",
+  failover: false,
+  relayOnly: true,
+  relayIncludedGb: 1000,
+  defaultQuality: "full",
+  maxPeople: 20,
+  guestsAllowed: true,
+  shareDefault: true,
+  chatDefault: true,
 };
 
 const MINUTE = 60_000;

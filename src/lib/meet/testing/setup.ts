@@ -5,7 +5,9 @@ import type { Actor, Role } from "@/lib/authz";
 import { testDb } from "@/lib/mail/testing/setup";
 import type { LiveKitConfig, Rooms } from "../livekit";
 import type { Allowed } from "../rules";
-import { MeetService, ensureMeeting, type AuditEvent, type Caller } from "../service";
+import { MeetService, ensureMeeting, type AuditEvent, type Caller, type Pass } from "../service";
+import type { Settings } from "../rules";
+import type { Relay } from "../turn";
 
 export const config: LiveKitConfig = { url: "wss://test.livekit.cloud", apiKey: "devkey", apiSecret: "a-test-secret-of-at-least-32-characters" };
 
@@ -31,16 +33,44 @@ export class FakeRooms implements Rooms {
   async live() { return { rooms: this.rooms.size, people: 0 }; }
 }
 
-export async function meetWorld() {
+/** Hands out numbered passes. Used only by the tests. */
+export class FakeRelay implements Relay {
+  made: string[] = [];
+  cancelled: string[] = [];
+  down = false;
+  async pass() {
+    if (this.down) throw new Error("the relay is away");
+    const user = `relay-${this.made.length + 1}`;
+    this.made.push(user);
+    return { user, servers: [{ urls: ["stun:stun.example:3478"] }, { urls: ["turn:turn.example:3478?transport=udp"], username: user, credential: "secret" }] };
+  }
+  async cancel(user: string) {
+    this.cancelled.push(user);
+  }
+}
+
+export function onLiveKit(p: Pass) {
+  if (p.engine !== "livekit") throw new Error("not on LiveKit");
+  return p;
+}
+export function onDirect(p: Pass) {
+  if (p.engine !== "direct") throw new Error("not a direct call");
+  return p;
+}
+
+export async function meetWorld(settings: Partial<Settings> = {}) {
   process.env.APP_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString("base64");
   const db = await testDb();
   await db.execute(sql`truncate table meeting_webhook_events, meeting_usage_alerts, meeting_settings`);
+  if (Object.keys(settings).length) await db.insert(schema.meetingSettings).values({ id: 1, ...settings });
+  const set = (change: Partial<Settings>) => db.insert(schema.meetingSettings).values({ id: 1, ...change }).onConflictDoUpdate({ target: schema.meetingSettings.id, set: change });
+  const relay = new FakeRelay();
   const clock = { now: new Date("2026-12-14T13:50:00Z") };
   const rooms = new FakeRooms();
   const audits: AuditEvent[] = [];
   const notices: string[] = [];
   const service = new MeetService({
-    db, config, rooms, now: () => clock.now,
+    db, config, rooms, relay, now: () => clock.now,
     audit: async (e) => void audits.push(e),
     notifyWaiting: async ({ hostId }) => void notices.push(hostId),
   });
@@ -80,7 +110,7 @@ export async function meetWorld() {
     if (s.access !== "ok" || !s.host) throw new Error("not the host");
     return { ...s, host: s.host };
   };
-  return { db, schema, clock, rooms, audits, notices, service, user, client, book, as, patience, lucy, cara, dan, appointment, id, meetingId, me, host };
+  return { db, schema, clock, rooms, relay, set, audits, notices, service, user, client, book, as, patience, lucy, cara, dan, appointment, id, meetingId, me, host };
 }
 
 /** A webhook as LiveKit signs it: a token holding the hash of the body. */

@@ -106,3 +106,41 @@ export function nextPlanCost(minutes: number, gb: number): number {
 export function dueWarnings(percent: number, warnAt: number[], sent: number[]): number[] {
   return [...new Set(warnAt)].filter((w) => percent >= w && !sent.includes(w)).sort((a, b) => a - b);
 }
+
+/** Cloudflare's price for relayed data past the free allowance, checked 12 December 2026. Used only to estimate. */
+export const RELAY_PER_GB = 0.05;
+
+export type DirectUse = {
+  meetings: number;
+  /** Per person, like LiveKit's, so the two can be compared. Nobody charges for these. */
+  minutes: number;
+  direct: number;
+  relayed: number;
+  /** What the relay sent out, which is the part Cloudflare counts. Our estimate. */
+  relayGb: number;
+  directGb: number;
+  percent: number;
+  projectedRelayGb: number;
+};
+
+/** What direct calls used. Cloudflare counts only what its relay sends, which is what each relayed browser received. */
+export function directUse(rows: (Stretch & { route?: string | null })[], s: Pick<Settings, "relayIncludedGb">, now: Date): DirectUse {
+  let [minutes, relayMb, directMb, direct, relayed] = [0, 0, 0, 0, 0];
+  for (const r of rows) {
+    const mins = stretchMinutes(r, now);
+    minutes += mins;
+    const mb = r.receivedMb === null ? mins * ASSUMED_MB_PER_MINUTE : Math.min(r.receivedMb, mins * MOST_MB_PER_MINUTE);
+    if (r.route === "direct") {
+      direct++;
+      directMb += mb;
+    } else {
+      // Not knowing counts as relayed: better to expect too much than too little.
+      if (r.route === "relay") relayed++;
+      relayMb += mb;
+    }
+  }
+  const month = usageMonth(now);
+  const pace = month.days / Math.max(1, (now.getTime() - month.from.getTime()) / 86_400_000);
+  const relayGb = relayMb / 1000;
+  return { meetings: new Set(rows.map((r) => r.meetingId)).size, minutes, direct, relayed, relayGb, directGb: directMb / 1000, percent: s.relayIncludedGb > 0 ? (relayGb / s.relayIncludedGb) * 100 : 0, projectedRelayGb: relayGb * pace };
+}
