@@ -1,5 +1,6 @@
 import { and, count, eq, gte, inArray, lt, or } from "drizzle-orm";
 import type { Actor } from "@/lib/authz";
+import { hide, readBook, remember, together, type Contact } from "./address-book";
 import { mailDrafts, mailSends } from "@/db/schema/mail";
 import { buildEmail, checkCompose, encodeEmail, quoteHtml, threadHeaders, type ComposeInput, type OutgoingFile } from "./compose";
 import { webhookConfig, type LarkConfig } from "./config";
@@ -34,6 +35,9 @@ export type ServiceDeps = {
 /** How often the unread total is checked when nothing has told us of a change. */
 const SYNC_LIVE_MS = 45 * 60_000;
 const SYNC_QUIET_MS = 15 * 60_000;
+/** How often Sent is read for people to suggest, and how far back the first time (20 emails a page). */
+const PEOPLE_MS = 24 * 3_600_000;
+const PEOPLE_PAGES = 15;
 /** One answer from the server stays under the host's 4.5 MB limit. */
 const THREAD_BUDGET = 3_000_000;
 const BODY_LIMIT = 2_000_000;
@@ -133,8 +137,67 @@ export class MailService {
 
   async search(key: string, q: SearchQuery): Promise<ListPage> {
     const { box, lark } = await this.box(key);
+    if (q.person) return this.searchPerson(box, lark, { ...q, person: q.person });
     const r = await lark.search(box.larkId, searchBody(q, this.now()), q.page);
     return this.page(box, lark, r.ids, r.pageToken, r.notice);
+  }
+
+  /** Lark filters by one place at a time, so From, To and Cc are asked for separately and put together. */
+  private async searchPerson(box: Mailbox, lark: LarkMail, q: SearchQuery & { person: string }): Promise<ListPage> {
+    const places = ["from", "to", "cc"] as const;
+    const from = q.page ? readPages(q.page, places.length) : places.map(() => "");
+    const found = await Promise.all(
+      places.map(async (place, i) => {
+        const at = from[i];
+        if (at === null) return { ids: [], pageToken: null, notice: null };
+        return lark.search(box.larkId, searchBody({ ...q, text: "", from: undefined, to: undefined }, this.now(), { [place]: [q.person] }), at || undefined);
+      })
+    );
+    const next = found.map((f) => f.pageToken);
+    const ids = [...new Set(found.flatMap((f) => f.ids))];
+    return this.page(box, lark, ids, next.some(Boolean) ? Buffer.from(JSON.stringify(next)).toString("base64url") : null, found.find((f) => f.notice)?.notice ?? null);
+  }
+
+  // ── People to suggest ────────────────────────────────────────────────────
+
+  /** Everyone written to from the mailboxes this person can open. */
+  async people(): Promise<{ people: Person[] }> {
+    const { db } = this.deps;
+    const { connection, mailboxes } = await listMailboxes(db, this.actor);
+    if (connection?.status !== "active") return { people: [] };
+    const mayAsk = backgroundAllowed(await usageThisMonth(db, this.now()));
+    const books = await Promise.all(mailboxes.map((m) => this.contacts(m.key, m.address, mayAsk)));
+    return { people: together(books, new Set(mailboxes.map((m) => m.address))) };
+  }
+
+  /** Sending from here adds people as it goes. Once a day Sent is read too, for email sent from the Lark app. */
+  private async contacts(key: string, address: string, mayAsk: boolean): Promise<Contact[]> {
+    const { db } = this.deps;
+    const now = this.now();
+    const book = await readBook(db, address);
+    if (!mayAsk || (book.loadedAt && now.getTime() - book.loadedAt.getTime() < PEOPLE_MS)) return book.contacts;
+    try {
+      const { box, lark } = await this.box(key);
+      const since = book.loadedAt ? book.loadedAt.getTime() - 3_600_000 : 0;
+      const written: Contact[] = [];
+      let page: string | null = null;
+      for (let i = 0; i < PEOPLE_PAGES; i++) {
+        const ids = await lark.messageIds(box.larkId, { folder: "SENT", pageToken: page ?? undefined });
+        const sent = await lark.messages(box.larkId, ids.items);
+        for (const m of sent) for (const p of [...people(m.to), ...people(m.cc), ...people(m.bcc)]) written.push({ ...p, at: dateOf(m)?.getTime() ?? 0 });
+        page = ids.pageToken;
+        if (!page || sent.some((m) => (dateOf(m)?.getTime() ?? since) < since)) break;
+      }
+      return (await remember(db, address, written, now)).contacts;
+    } catch (err) {
+      console.warn("[mail] suggestions not refreshed", err instanceof MailError ? `${err.code} ${err.larkCode ?? ""}` : "error");
+      return book.contacts;
+    }
+  }
+
+  async forgetPerson(person: string): Promise<void> {
+    const { mailboxes } = await listMailboxes(this.deps.db, this.actor);
+    for (const m of mailboxes) await hide(this.deps.db, m.address, person, this.now().getTime());
   }
 
   private async page(box: Mailbox, lark: LarkMail, ids: string[], nextPage: string | null, notice: string | null): Promise<ListPage> {
@@ -457,7 +520,7 @@ export class MailService {
   async send(key: string, input: ComposeInput & { sendId: string }): Promise<{ alreadySent: boolean }> {
     const { db, files, config } = this.deps;
     const { box, lark } = await this.box(key);
-    checkCompose(input, true);
+    const checked = checkCompose(input, true);
     const now = this.now();
     const me = this.actor.userId;
 
@@ -510,6 +573,7 @@ export class MailService {
     const tidy = [
       input.draftId ? lark.deleteDraft(box.larkId, input.draftId).then(() => db.delete(mailDrafts).where(and(eq(mailDrafts.address, box.address), eq(mailDrafts.draftId, input.draftId!)))) : null,
       removeUploads(db, files, me, input.uploads),
+      remember(db, box.address, [...checked.to, ...checked.cc, ...checked.bcc].map((p) => ({ ...p, at: now.getTime() }))),
       this.activity(box, input.kind === "new" ? "sent" : input.kind === "forward" ? "forwarded" : "replied", threadId, messageId),
       this.audit(box, "create", `${input.kind === "new" ? "sent an email" : input.kind === "forward" ? "forwarded an email" : "replied"} from a shared mailbox`),
     ];
@@ -646,6 +710,8 @@ export const imageType = (b: Uint8Array): string | null => SIGNATURES.find(([, t
 // ── Search ───────────────────────────────────────────────────────────────────
 
 export type SearchQuery = {
+  /** Every email to, from or copied to this address. Used instead of `text`, `from` and `to`. */
+  person?: string;
   text: string;
   from?: string;
   to?: string;
@@ -660,8 +726,17 @@ export type SearchQuery = {
 
 const SEARCH_FOLDERS: Record<string, string> = { INBOX: "inbox", SENT: "sent", DRAFT: "draft", TRASH: "trash", SPAM: "spam", ARCHIVED: "archive", SCHEDULED: "scheduled", [STARRED]: "flagged" };
 
-export function searchBody(q: SearchQuery, now: Date) {
-  const filter: Record<string, unknown> = {};
+/** Where each part of a search for one person had got to. Null: that part is finished. */
+function readPages(token: string, parts: number): (string | null)[] {
+  try {
+    const at: unknown = JSON.parse(Buffer.from(token, "base64url").toString("utf8"));
+    if (Array.isArray(at) && at.length === parts && at.every((t) => t === null || typeof t === "string")) return at as (string | null)[];
+  } catch {}
+  throw new MailError("invalid", "That search has changed. Please search again.");
+}
+
+export function searchBody(q: SearchQuery, now: Date, also: Record<string, string[]> = {}) {
+  const filter: Record<string, unknown> = { ...also };
   if (q.from) filter.from = [q.from];
   if (q.to) filter.to = [q.to];
   if (q.subject) filter.subject = q.subject;

@@ -1,3 +1,4 @@
+import { isAddress } from "./recipients";
 import { z } from "zod";
 import { MailError } from "./errors";
 import { MAIL_ACTIONS } from "./types";
@@ -27,7 +28,11 @@ const day = z
   .optional();
 
 /** Sent in the body, not the address, so what someone looked for isn't left in logs. */
+export const personBody = z.object({ address: z.string().trim().toLowerCase().max(254).refine(isAddress) });
+
 export const searchBody = z.object({
+  /** Every email to or from this address. */
+  person: z.string().trim().toLowerCase().max(254).refine(isAddress).optional(),
   text: z.string().trim().max(200).default(""),
   from: words(200),
   to: words(200),

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Actor } from "@/lib/authz";
 import { addSharedMailbox, createSharedMailbox, disconnect, joinInLark, leaveInLark, readSignatures, removeMailAccess, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd, signatureHtml, upkeep } from "./accounts";
+import { readBook, remember } from "./address-book";
 import { composeSchema, type ComposeInput } from "./compose";
 import { MailError } from "./errors";
 import { MAX_TOTAL_BYTES, PART_BYTES } from "./files";
@@ -612,5 +613,85 @@ describe("looking after shared mailboxes from here", () => {
     await removeMailAccess(w.db, patience.userId, w.ctx);
     assert.equal(await findConnection(w.db, patience.userId), null);
     assert.equal((await w.db.select().from(w.schema.mailMailboxAccess)).length, 0);
+  });
+});
+
+describe("suggesting people written to before", () => {
+  const ann = { mail_address: "Ann@Example.org", name: "Ann Lee" };
+  const wrote = (box: string, to: { mail_address: string; name?: string }[], at: string, over: object = {}) =>
+    w.lark.addMessage(box, { folder_id: "SENT", message_state: 2, label_ids: [], head_from: { mail_address: box }, to, internal_date: String(Date.parse(at)), ...over });
+  const people = async (who = patience) => (await w.as(who).people()).people;
+
+  it("finds everyone in Sent, most recent first, and not who only wrote to us", async () => {
+    await w.connect(patience, PATIENCE);
+    for (let i = 0; i < 25; i++) wrote(PATIENCE, [{ mail_address: `p${i}@example.org` }], "2026-11-01T10:00:00Z");
+    wrote(PATIENCE, [ann], "2026-11-05T10:00:00Z", { cc: [{ mail_address: "cc@example.org" }, { mail_address: PATIENCE }], bcc: [{ mail_address: "bcc@example.org" }] });
+    w.lark.addMessage(PATIENCE, { head_from: { mail_address: "stranger@example.org" } });
+    const list = await people();
+    assert.deepEqual(list[0], { address: "ann@example.org", name: "Ann Lee" });
+    assert.equal(list.length, 28);
+    assert.ok(!list.some((p) => [PATIENCE, "stranger@example.org"].includes(p.address)));
+  });
+  it("asks Lark once a day, and learns from each email sent here at once", async () => {
+    await w.connect(patience, PATIENCE);
+    wrote(PATIENCE, [ann], "2026-11-05T10:00:00Z");
+    await people();
+    w.lark.calls = [];
+    await w.as(patience).send("personal", sending({ to: "New Person <new@example.org>", bcc: "quiet@example.org" }));
+    w.lark.calls = [];
+    assert.deepEqual((await people()).map((p) => p.address).sort(), ["ann@example.org", "new@example.org", "quiet@example.org"]);
+    assert.equal(w.lark.calls.length, 0);
+    w.clock.now = new Date(w.clock.now.getTime() + 25 * 3_600_000);
+    wrote(PATIENCE, [{ mail_address: "fromlark@example.org" }], w.clock.now.toISOString());
+    assert.equal((await people())[0].address, "fromlark@example.org");
+    assert.ok(w.lark.calls.length <= 2);
+  });
+  it("shows only people from mailboxes you can open, and stops when access ends", async () => {
+    const id = await shareInfo();
+    wrote(PATIENCE, [{ mail_address: "private@example.org" }], "2026-11-05T10:00:00Z");
+    wrote(INFO, [{ mail_address: "client@example.org" }], "2026-11-05T10:00:00Z");
+    assert.deepEqual((await people()).map((p) => p.address).sort(), ["client@example.org", "private@example.org"]);
+    assert.deepEqual(await people(lucy), []);
+    await setSharedAccess(w.db, patience, { mailboxId: id, userId: lucy.userId, allowed: true });
+    assert.deepEqual((await people(lucy)).map((p) => p.address), ["client@example.org"]);
+    await setSharedAccess(w.db, patience, { mailboxId: id, userId: lucy.userId, allowed: false });
+    assert.deepEqual(await people(lucy), []);
+    assert.deepEqual(await people({ ...patience, status: "suspended" }), []);
+  });
+  it("keeps the list encrypted, and deletes it with the mailbox", async () => {
+    const id = await shareInfo();
+    for (const box of [PATIENCE, INFO]) wrote(box, [ann], "2026-11-05T10:00:00Z");
+    await people();
+    const rows = await w.db.select().from(w.schema.mailAddressBooks);
+    assert.equal(rows.length, 2);
+    assert.ok(!/ann|lee|example/i.test(rows.map((r) => r.contacts).join()));
+    await removeSharedMailbox(w.db, id);
+    await disconnect(w.ctx, patience.userId);
+    assert.equal((await w.db.select().from(w.schema.mailAddressBooks)).length, 0);
+  });
+  it("forgets someone until they're written to again", async () => {
+    await w.connect(patience, PATIENCE);
+    wrote(PATIENCE, [ann], "2026-11-05T10:00:00Z");
+    await people();
+    await w.as(patience).forgetPerson("ann@example.org");
+    assert.deepEqual(await people(), []);
+    w.clock.now = new Date(w.clock.now.getTime() + 25 * 3_600_000);
+    assert.deepEqual(await people(), []);
+    await w.as(patience).send("personal", sending({ to: "ann@example.org" }));
+    assert.deepEqual(await people(), [{ address: "ann@example.org", name: "Ann Lee" }]);
+  });
+  it("loses nobody when two people send at once", async () => {
+    await Promise.all(["a", "b", "c"].map((n) => remember(w.db, INFO, [{ address: `${n}@example.org`, name: "", at: 1 }])));
+    assert.equal((await readBook(w.db, INFO)).contacts.length, 3);
+  });
+  it("finds every email to, from or copied to someone", async () => {
+    await w.connect(patience, PATIENCE);
+    wrote(PATIENCE, [ann], "2026-11-05T10:00:00Z", { message_id: "to" });
+    wrote(PATIENCE, [{ mail_address: "x@example.org" }], "2026-11-05T10:00:00Z", { message_id: "cc", cc: [ann] });
+    w.lark.addMessage(PATIENCE, { message_id: "from", head_from: ann });
+    w.lark.addMessage(PATIENCE, { message_id: "other", head_from: { mail_address: "x@example.org" } });
+    const r = await w.as(patience).search("personal", { text: "", person: "ann@example.org" });
+    assert.deepEqual([r.messages.map((m) => m.id).sort(), r.nextPage], [["cc", "from", "to"], null]);
+    await assert.rejects(w.as(patience).search("personal", { text: "", person: "ann@example.org", page: "nonsense" }), refused("invalid"));
   });
 });

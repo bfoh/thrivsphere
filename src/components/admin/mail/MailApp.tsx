@@ -17,6 +17,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { MailIcon } from "./MailIcon";
 import { ListSkeleton, ListToolbar, MailRows, SORTS, rowKey } from "./MailList";
 import { MailReader, ReaderSkeleton } from "./MailReader";
+import { PeopleInput, usePeople } from "./PeopleInput";
 import { MailSidebar, customFolders, folderLabel } from "./MailSidebar";
 import { announceUnread } from "./useUnreadMail";
 
@@ -24,10 +25,10 @@ const POLL_MS = 45_000;
 const MAX_WINDOWS = 3;
 const ASK_OVER = 10;
 
-type Search = { text: string; from: string; to: string; subject: string; folder: string; after: string; before: string; hasAttachment: boolean; unread: boolean };
-const NO_SEARCH: Search = { text: "", from: "", to: "", subject: "", folder: "", after: "", before: "", hasAttachment: false, unread: false };
+type Search = { text: string; /** Someone chosen from the suggestions; `text` then only shows who. */ person: string; from: string; to: string; subject: string; folder: string; after: string; before: string; hasAttachment: boolean; unread: boolean };
+const NO_SEARCH: Search = { text: "", person: "", from: "", to: "", subject: "", folder: "", after: "", before: "", hasAttachment: false, unread: false };
 const searchBody = (s: Search, page?: string) => ({
-  ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== "" && v !== false)),
+  ...Object.fromEntries(Object.entries(s).filter(([k, v]) => v !== "" && v !== false && !(k === "text" && s.person))),
   ...(page ? { page } : {}),
 });
 
@@ -59,6 +60,7 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
 
   const [foldersWidth, setFoldersWidth] = React.useState(panes.folders);
   const [listWidth, setListWidth] = React.useState(panes.list);
+  const people = usePeople();
   const [unread, setUnread] = React.useState(initialUnread);
   const [folders, setFolders] = React.useState<Record<string, FolderView[]>>({});
   const [onlyUnread, setOnlyUnread] = React.useState(false);
@@ -396,6 +398,7 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
   };
   const sent = (where: string, compose: Compose, alreadySent: boolean) => {
     closeWindow(compose.id);
+    people.load(true);
     say(alreadySent ? "This email had already been sent." : "Email sent.");
     if (where !== box) return;
     if (folder === "SENT" || folder === "DRAFT") refresh();
@@ -421,12 +424,19 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
     if (openThread) go({}, true);
     setSearch(asked ? { ...draftSearch } : null);
   };
+  const searchFor = (person: string) => {
+    const next = { ...NO_SEARCH, text: person, person };
+    setDraftSearch(next);
+    setFilters(false);
+    if (openThread) go({}, true);
+    setSearch(next);
+  };
   const clearSearch = () => {
     setSearch(null);
     setDraftSearch(NO_SEARCH);
   };
 
-  const title = search ? "Search results" : folderLabel(folder, folders[box]);
+  const title = search ? "Results" : folderLabel(folder, folders[box]);
   const allPicked = rows.length > 0 && rows.every((r) => selected.has(rowKey(r)));
   const subject = reading?.thread?.messages[0]?.subject ?? "";
   const set = <K extends keyof Search>(k: K, v: Search[K]) => setDraftSearch((s) => ({ ...s, [k]: v }));
@@ -459,7 +469,7 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
           </button>
           <span className="mail-search-box">
             <NavIcon name="search" size={16} />
-            <input type="search" value={draftSearch.text} maxLength={200} placeholder={mailbox.shared ? `Search ${mailbox.address.split("@")[0]}@` : "Search mail"} aria-label="Search mail" autoComplete="off" onChange={(e) => set("text", e.target.value)} />
+            <PeopleInput people={people} onChoose={(p) => searchFor(p.address)} type="search" value={draftSearch.text} maxLength={200} placeholder={mailbox.shared ? `Search ${mailbox.address.split("@")[0]}@` : "Search mail"} aria-label="Search mail" onChange={(v) => setDraftSearch((s) => ({ ...s, text: v, person: "" }))} />
             <button type="button" className="mail-icon-btn" aria-label="Search options" title="Search options" aria-expanded={filters} onClick={() => setFilters(!filters)}>
               <MailIcon name="filter" size={16} />
             </button>
@@ -469,7 +479,11 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
               {(["from", "to", "subject"] as const).map((k) => (
                 <label key={k}>
                   {k[0].toUpperCase() + k.slice(1)}
-                  <input type="text" value={draftSearch[k]} maxLength={200} autoComplete="off" onChange={(e) => set(k, e.target.value)} />
+                  {k === "subject" ? (
+                    <input type="text" value={draftSearch[k]} maxLength={200} autoComplete="off" onChange={(e) => set(k, e.target.value)} />
+                  ) : (
+                    <PeopleInput people={people} type="text" value={draftSearch[k]} maxLength={200} onChange={(v) => set(k, v)} />
+                  )}
                 </label>
               ))}
               <label>
@@ -661,6 +675,7 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
             key={compose.id}
             compose={compose}
             identities={identities}
+            people={people}
             minimised={minimised}
             onMinimise={(m) => setWindows((w) => w.map((x) => (x.compose.id === compose.id ? { ...x, minimised: m } : x)))}
             onClose={() => closeWindow(compose.id)}

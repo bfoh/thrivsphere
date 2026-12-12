@@ -9,6 +9,7 @@ import { boxPath, mailApi, problemText, removeUpload, uploadFile } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { isBlank, safeFragment } from "./editor-dom";
 import { MailIcon } from "./MailIcon";
+import { PeopleInput, type People } from "./PeopleInput";
 import { RichText, type RichTextHandle } from "./RichText";
 
 /** An email being written. Several can be open at once, each in its own window. */
@@ -45,6 +46,7 @@ const TITLES: Record<MailKind, string> = { new: "New email", reply: "Reply", rep
 export function Composer({
   compose,
   identities,
+  people,
   minimised,
   onMinimise,
   onClose,
@@ -54,6 +56,7 @@ export function Composer({
 }: {
   compose: Compose;
   identities: Identity[];
+  people: People;
   minimised: boolean;
   onMinimise: (minimised: boolean) => void;
   onClose: () => void;
@@ -326,19 +329,21 @@ export function Composer({
     return (
       <div className="mail-field">
         <label htmlFor={`${ids}-${name}`}>{name}</label>
-        <input
+        <PeopleInput
+          several
+          people={people}
+          others={[to, cc, bcc]}
           id={`${ids}-${name}`}
           type="text"
           inputMode="email"
-          autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
           value={value}
           disabled={sending}
           aria-invalid={problem !== "" && invalid.length > 0}
           autoFocus={name === "To" && !value && compose.kind !== "reply" && compose.kind !== "reply_all"}
-          onChange={(e) => {
-            set(e.target.value);
+          onChange={(v) => {
+            set(v);
             setProblem("");
             touched();
           }}

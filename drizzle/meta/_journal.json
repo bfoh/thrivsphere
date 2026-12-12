@@ -141,6 +141,13 @@
       "when": 1797077184353,
       "tag": "0019_lark_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797086456925,
+      "tag": "0020_mail_address_books",
+      "breakpoints": true
     }
   ]
 }

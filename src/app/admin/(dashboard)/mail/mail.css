@@ -266,6 +266,70 @@
   font: inherit;
   font-size: var(--fs-base);
 }
+/* Suggestions hang from the whole field, so they line up with it. */
+.mail-search-box,
+.mail-field,
+.mail-filters label {
+  position: relative;
+}
+.mail-people {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.adm .mail-people > input {
+  width: 100%;
+}
+.mail-people > ul {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 12;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--a-line);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-surface);
+  box-shadow: 0 12px 32px rgb(31 58 95 / 16%);
+}
+.mail-people > ul[hidden] {
+  display: none;
+}
+.mail-people li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.mail-people li[aria-selected="true"] {
+  background: var(--a-accent-soft);
+}
+.mail-people li > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mail-people li :is(strong, span > span) {
+  display: block;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mail-people li strong {
+  color: var(--a-text);
+}
+.mail-people li span > span {
+  color: var(--a-muted);
+}
+.mail-people li .mail-icon-btn {
+  flex: 0 0 auto;
+}
 .mail-filters {
   position: absolute;
   inset: calc(100% - 2px) 12px auto;

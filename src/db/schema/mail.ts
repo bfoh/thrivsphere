@@ -5,8 +5,9 @@ import { users } from "./identity";
  * Staff email, read and sent through Lark Mail. See docs/lark-mail.md.
  *
  * Lark holds the mail. Nothing here stores a subject, an address someone
- * wrote to, or a word of a message: only who is connected, who may open which
- * shared mailbox, counts, and who did what.
+ * wrote to in the clear, or a word of a message: only who is connected, who may
+ * open which shared mailbox, counts, who did what, and an encrypted list of
+ * addresses to suggest.
  */
 
 export const mailConnectionStatus = pgEnum("mail_connection_status", ["active", "needs_reconnect"]);
@@ -84,6 +85,16 @@ export const mailMailboxState = pgTable("mail_mailbox_state", {
   lastEventAt: timestamp("last_event_at", { withTimezone: true }),
   /** When we last asked Lark to send events for this mailbox. */
   subscribedAt: timestamp("subscribed_at", { withTimezone: true }),
+});
+
+/** Who each mailbox has written to, to suggest as someone types. One encrypted list of addresses and names. */
+export const mailAddressBooks = pgTable("mail_address_books", {
+  address: text("address").primaryKey(),
+  /** Encrypted with MAIL_ENCRYPTION_KEY and tied to this mailbox. */
+  contacts: text("contacts").notNull(),
+  /** When Sent was last read for new ones. */
+  loadedAt: timestamp("loaded_at", { withTimezone: true }),
+  version: integer("version").notNull().default(1),
 });
 
 /** The signature a person uses on one mailbox. `mailbox` is "personal" or a shared mailbox's id. */

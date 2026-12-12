@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull, lt, ne, notInArray, or } from "drizzle-o
 import type { Actor } from "@/lib/authz";
 import { STAFF_ROLES } from "@/lib/authz";
 import { users } from "@/db/schema/identity";
-import { mailConnections, mailDrafts, mailMailboxAccess, mailMailboxState, mailSharedMailboxes, mailSignatures } from "@/db/schema/mail";
+import { mailAddressBooks, mailConnections, mailDrafts, mailMailboxAccess, mailMailboxState, mailSharedMailboxes, mailSignatures } from "@/db/schema/mail";
 import { webhookConfig } from "./config";
 import { open } from "./encryption";
 import { MailError } from "./errors";
@@ -112,6 +112,7 @@ async function forget(db: Db, c: { userId: string; address: string }): Promise<v
   await db.delete(mailConnections).where(eq(mailConnections.userId, c.userId));
   await db.delete(mailMailboxState).where(eq(mailMailboxState.address, c.address));
   await db.delete(mailDrafts).where(eq(mailDrafts.address, c.address));
+  await db.delete(mailAddressBooks).where(eq(mailAddressBooks.address, c.address));
 }
 
 /**
@@ -304,6 +305,7 @@ export async function removeSharedMailbox(db: Db, mailboxId: string): Promise<st
   if (!box) return null;
   await db.delete(mailMailboxState).where(eq(mailMailboxState.address, box.address));
   await db.delete(mailDrafts).where(eq(mailDrafts.address, box.address));
+  await db.delete(mailAddressBooks).where(eq(mailAddressBooks.address, box.address));
   await db.delete(mailSignatures).where(eq(mailSignatures.mailbox, box.id));
   return box.address;
 }

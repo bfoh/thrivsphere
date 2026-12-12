@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { AUTHORIZE_URL, REVOKE_URL, TOKEN_URL } from "../lark-oauth";
 import { APP_TOKEN_URL } from "../lark-admin";
-import { LARK_BASE, PERSON_BASE, type LarkMessage } from "../lark-client";
+import { LARK_BASE, PERSON_BASE, type LarkAddress, type LarkMessage } from "../lark-client";
 
 /**
  * A stand-in for Lark, for automated tests only. It follows Lark's published
@@ -246,7 +246,9 @@ export class FakeLark {
     }
     if (rest === "/search") {
       const text = ((b.query as string | undefined) ?? "").toLowerCase();
-      const hits = box.messages.filter((x) => (x.subject ?? "").toLowerCase().includes(text));
+      const filter = (b.filter ?? {}) as { from?: string[]; to?: string[]; cc?: string[] };
+      const named = (list: (LarkAddress | undefined)[] | undefined, want: string[] | undefined) => !want || (list ?? []).some((a) => a && want.some((w) => `${a.name ?? ""} ${a.mail_address}`.toLowerCase().includes(w.toLowerCase())));
+      const hits = box.messages.filter((x) => (x.subject ?? "").toLowerCase().includes(text) && named([x.head_from], filter.from) && named(x.to, filter.to) && named(x.cc, filter.cc));
       return ok({ items: hits.map((x) => ({ id: `card-${x.message_id}`, meta_data: { message_biz_id: x.message_id, title: x.subject } })), total: hits.length, has_more: false });
     }
     if (rest === "/drafts" && request.method === "POST") {

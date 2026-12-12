@@ -38,6 +38,7 @@ export const needsReconnect = (err: unknown) => err instanceof MailProblem && (e
 
 const BASE = "/api/admin/mail";
 export const boxPath = (box: string, rest: string) => `${BASE}/${encodeURIComponent(box)}/${rest}`;
+export const peoplePath = `${BASE}/people`;
 export const statusPath = `${BASE}/status`;
 
 export const attachmentPath = (box: string, messageId: string, a: { id: string; token: string }, view: boolean) =>

@@ -18,7 +18,7 @@ let ready: Promise<PGlite> | null = null;
 /** A real Postgres in memory, built by running this project's own migrations in order. Emptied each time. */
 export async function testDb(): Promise<Db> {
   const pg = await (ready ??= build());
-  await pg.exec("truncate table users, mail_shared_mailboxes, mail_mailbox_state, mail_drafts, mail_api_usage cascade");
+  await pg.exec("truncate table users, mail_shared_mailboxes, mail_mailbox_state, mail_drafts, mail_address_books, mail_api_usage cascade");
   return drizzle(pg, { schema }) as unknown as Db;
 }
 

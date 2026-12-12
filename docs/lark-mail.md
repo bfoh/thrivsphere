@@ -173,6 +173,11 @@ Use a private address of your own for the outside end.
 
 ## Things to know
 
+- **Suggested addresses** are people emailed before from any mailbox you can
+  open. They're learnt as you send, and once a day from Sent, for email sent in
+  the Lark app; the first time goes back through the latest 300. The × beside
+  one stops it being suggested until it's written to again. Picking someone in
+  the search box finds email to, from or copied to them.
 - Sending takes at most 25 MB of files in one email.
 - Trash is as far as this goes. Deleting for good is done in the Lark app.
   Drafts are the exception: a discarded draft is gone.
@@ -190,6 +195,9 @@ Use a private address of your own for the outside end.
   app, and only for a founder.
 - Incoming email is cleaned and shown in a frame that can't run scripts. Pictures
   from the web are hidden, and come through our server when asked for.
+- The addresses suggested are kept encrypted, one list per mailbox, and deleted
+  when the mailbox is disconnected or removed. Nobody is shown people from a
+  colleague's own mailbox.
 - Email text isn't kept in our database. The log says what was done in the shared
   mailbox and by whom, without subjects or addresses.
 
