@@ -1,4 +1,5 @@
 import * as React from "react";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { UserButton } from "@clerk/nextjs";
 import { eq } from "drizzle-orm";
@@ -7,6 +8,7 @@ import { users } from "@/db/schema";
 import { getCurrentActor } from "@/lib/session";
 import { can, isStaff } from "@/lib/authz";
 import { navGroupsFor } from "@/lib/admin-nav";
+import { PANES_COOKIE, readPanes } from "@/lib/admin-panes";
 import { roleLabel } from "@/lib/staff-rules";
 import { navCounts } from "@/lib/queries/nav-counts";
 import { AdminShell, type ShellGroup } from "@/components/admin/AdminShell";
@@ -30,6 +32,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!actor) redirect("/admin/login");
   if (!isStaff(actor)) redirect("/portal");
 
+  const panes = readPanes((await cookies()).get(PANES_COOKIE)?.value);
   const [[me], counts] = await Promise.all([
     getDb().select({ displayName: users.displayName, email: users.email }).from(users).where(eq(users.id, actor.userId)).limit(1),
     navCounts(actor),
@@ -54,6 +57,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       roleLabel={roleLabel(actor.role)}
       canSearchClients={can(actor, "client:read:any")}
       userMenu={<UserButton />}
+      panes={{ menu: panes.menu, menuClosed: panes.menuClosed }}
     >
       {children}
     </AdminShell>

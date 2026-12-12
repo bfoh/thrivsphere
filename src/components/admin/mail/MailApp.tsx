@@ -3,11 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import type { Panes } from "@/lib/admin-panes";
 import { applyAction, inboxUnread, sortRows, toRows, type Row, type SortOrder } from "@/lib/mail/list-rules";
 import type { MailboxSummary } from "@/lib/mail/mailboxes";
 import { formatPerson, forwardSubject, replyRecipients, replySubject } from "@/lib/mail/recipients";
 import { STARRED, type DraftView, type FolderView, type ListPage, type MailAction, type MailKind, type MessageSummary, type MessageView, type StatusView, type ThreadView } from "@/lib/mail/types";
 import { NavIcon } from "../NavIcon";
+import { PaneHandle } from "../PaneHandle";
 import { Notice } from "../ui";
 import { MailProblem, boxPath, mailApi, needsReconnect, problemText, statusPath } from "./api";
 import { Composer, type Compose, type Identity } from "./Composer";
@@ -47,7 +49,7 @@ type Toast = { id: number; text: string; tone?: "danger"; undo?: () => void };
  * comes from our own endpoints, which decide again each time what this person
  * may see; the mailbox list here only decides what is offered.
  */
-export function MailApp({ mailboxes, identities, initialUnread }: { mailboxes: MailboxSummary[]; identities: Identity[]; initialUnread: Record<string, number> }) {
+export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailboxes: MailboxSummary[]; identities: Identity[]; initialUnread: Record<string, number>; panes: Panes }) {
   const params = useSearchParams();
   const box = mailboxes.find((m) => m.key === params.get("box"))?.key ?? mailboxes[0].key;
   const mailbox = mailboxes.find((m) => m.key === box)!;
@@ -55,6 +57,8 @@ export function MailApp({ mailboxes, identities, initialUnread }: { mailboxes: M
   const openThread = params.get("thread");
   const openMessage = params.get("message");
 
+  const [foldersWidth, setFoldersWidth] = React.useState(panes.folders);
+  const [listWidth, setListWidth] = React.useState(panes.list);
   const [unread, setUnread] = React.useState(initialUnread);
   const [folders, setFolders] = React.useState<Record<string, FolderView[]>>({});
   const [onlyUnread, setOnlyUnread] = React.useState(false);
@@ -428,9 +432,10 @@ export function MailApp({ mailboxes, identities, initialUnread }: { mailboxes: M
   const set = <K extends keyof Search>(k: K, v: Search[K]) => setDraftSearch((s) => ({ ...s, [k]: v }));
 
   return (
-    <div className="mail" data-view={threadKey ? "reader" : "list"} data-side={side}>
+    <div className="mail" data-view={threadKey ? "reader" : "list"} data-side={side} style={{ "--pane-folders": `${foldersWidth}px`, "--pane-list": `${listWidth}px` } as React.CSSProperties}>
       <button type="button" className="mail-side-scrim no-print" aria-hidden="true" tabIndex={-1} onClick={() => setSide(false)} />
       <div className="mail-side-wrap no-print" id="mail-folders" onKeyDown={(e) => e.key === "Escape" && setSide(false)}>
+        <div className="mail-side-scroll">
         <MailSidebar
           mailboxes={mailboxes}
           unread={unread}
@@ -443,6 +448,8 @@ export function MailApp({ mailboxes, identities, initialUnread }: { mailboxes: M
             openWindow(blank({}));
           }}
         />
+        </div>
+        <PaneHandle name="folders" label="Folders width" width={foldersWidth} onWidth={setFoldersWidth} />
       </div>
 
       <section className="mail-list no-print" aria-label={title}>
@@ -585,6 +592,7 @@ export function MailApp({ mailboxes, identities, initialUnread }: { mailboxes: M
             </>
           )}
         </div>
+        <PaneHandle name="list" label="Email list width" width={listWidth} onWidth={setListWidth} />
       </section>
 
       <section className="mail-pane" aria-label="Email">

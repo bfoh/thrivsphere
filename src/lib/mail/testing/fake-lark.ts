@@ -57,7 +57,8 @@ export class FakeLark {
       attachments: [],
       body_html: html === undefined ? undefined : b64(html),
       body_plain_text: b64(text ?? "Hello there"),
-      body_preview: b64((text ?? "Hello there").slice(0, 100)),
+      // Plain words, unlike the bodies.
+      body_preview: (text ?? "Hello there").slice(0, 100),
       ...rest,
     };
     this.box(address).messages.push(full);

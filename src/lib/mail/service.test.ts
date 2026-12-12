@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Actor } from "@/lib/authz";
-import { addSharedMailbox, disconnect, removeMailAccess, removeSharedMailbox, setSharedAccess, sharedMailboxesToAdd, upkeep } from "./accounts";
+import { addSharedMailbox, disconnect, readSignatures, removeMailAccess, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd, signatureHtml, upkeep } from "./accounts";
 import { composeSchema, type ComposeInput } from "./compose";
 import { MailError } from "./errors";
 import { MAX_TOTAL_BYTES, PART_BYTES } from "./files";
@@ -139,6 +139,21 @@ describe("reading", () => {
     assert.equal(second.messages.length, 5);
     assert.equal(second.nextPage, null);
     assert.equal(new Set([...first.messages, ...second.messages].map((m) => m.id)).size, 25);
+  });
+  it("shows the line under a subject as Lark sends it: plain words, whatever they look like", async () => {
+    const said = ["Test", "Hello, can I book?", "ThankYouVeryMuch", "https://example.org/a"];
+    said.forEach((text, i) => w.lark.addMessage(PATIENCE, { message_id: `p${i}`, text }));
+    // As the documentation has it.
+    w.lark.addMessage(PATIENCE, { message_id: "coded", body_preview: Buffer.from("Dear Patience, café at 3?").toString("base64url") });
+    const shown = new Map((await w.as(patience).list("personal", { folder: "INBOX", unread: false })).messages.map((m) => [m.id, m.preview]));
+    assert.deepEqual(said.map((_, i) => shown.get(`p${i}`)), said);
+    assert.equal(shown.get("coded"), "Dear Patience, café at 3?");
+  });
+  it("lists each folder with its own folders under it", async () => {
+    const folder = (id: string, name: string, parent?: string) => ({ id, name, type: 2, parent });
+    w.lark.box(PATIENCE).folders.push(folder("a", "Patience"), folder("b", "Lucy"), folder("b1", "Inbox", "b"), folder("a1", "Inbox", "a"), folder("a2", "Sent", "a"), folder("a11", "Old", "a1"));
+    const shown = (await w.as(patience).folders("personal")).filter((f) => !f.system);
+    assert.deepEqual(shown.map((f) => [f.id, f.depth]), [["a", 0], ["a1", 1], ["a11", 2], ["a2", 1], ["b", 0], ["b1", 1]]);
   });
   it("opens a conversation, oldest first, cleaned, with pictures held back", async () => {
     w.lark.addMessage(PATIENCE, { message_id: "a", thread_id: "t", html: "<p>First</p>" });
@@ -495,5 +510,28 @@ describe("staying inside Lark's free plan", () => {
   it("waits and tries again when Lark is busy or drops out", async () => {
     w.lark.faults.push({ match: () => true, reply: () => Response.json({ code: 99991400 }, { status: 400 }) }, { match: () => true, reply: () => Promise.reject(new TypeError("network")) });
     assert.ok((await w.as(patience).folders("personal")).length > 0);
+  });
+});
+
+describe("signatures", () => {
+  it("start as the standard one, and keep what each person chose", async () => {
+    await w.connect(patience, PATIENCE);
+    const boxes = [{ key: "personal", shared: false, address: PATIENCE, name: "Patience Barning" }];
+    const read = async () => (await readSignatures(w.db, patience.userId, boxes)).personal;
+    const base = { name: "", position: "", phone: "", html: "", onReplies: true };
+    assert.deepEqual(await read(), { ...base, kind: "card", name: "Patience Barning" });
+
+    await saveSignature(w.db, patience.userId, "personal", { ...base, kind: "card", name: " Patience\nB ", position: "Founder", phone: "07700 900123", onReplies: false });
+    assert.deepEqual(await read(), { ...base, kind: "card", name: "Patience B", position: "Founder", phone: "07700 900123", onReplies: false });
+    assert.match(signatureHtml(await read(), PATIENCE), /07700 900123/);
+    await assert.rejects(saveSignature(w.db, patience.userId, "personal", { ...base, kind: "card", phone: "call me" }), /phone number/);
+
+    await saveSignature(w.db, patience.userId, "personal", { ...base, kind: "own", html: 'card:{"name":"x"}' });
+    assert.equal((await read()).kind, "own");
+    for (const s of [{ ...base, kind: "none" as const }, { ...base, kind: "own" as const, html: "<div><br></div>" }]) {
+      await saveSignature(w.db, patience.userId, "personal", s);
+      assert.equal((await read()).kind, "none");
+      assert.equal(signatureHtml(await read(), PATIENCE), "");
+    }
   });
 });

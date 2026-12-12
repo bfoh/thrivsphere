@@ -6,7 +6,7 @@ import { webhookConfig, type LarkConfig } from "./config";
 import { open, seal, sign } from "./encryption";
 import { MailError } from "./errors";
 import { MAX_TOTAL_BYTES, isRisky, previewType, safeFilename } from "./files";
-import { LarkMail, decodeBody, type LarkAddress, type LarkMessage } from "./lark-client";
+import { LarkMail, decodeBody, decodePreview, type LarkAddress, type LarkFolder, type LarkMessage } from "./lark-client";
 import { listMailboxes, resolveMailbox, type Mailbox } from "./mailboxes";
 import { formatPerson, isAddress, parseRecipients, type Person } from "./recipients";
 import { cleanComposedHtml, cleanEmailHtml, decodeCid, emailDocument, htmlToText, plainTextToHtml, safeHref } from "./sanitize";
@@ -116,7 +116,7 @@ export class MailService {
       for (let p = parents.get(id); p && p !== "0" && parents.has(p) && d < 5; p = parents.get(p)) d++;
       return d;
     };
-    return items.map((f) => ({ id: f.id, name: f.name, unread: f.unread_message_count ?? 0, system: system.has(f.id) || f.folder_type === 1, depth: depth(f.id) }));
+    return inTreeOrder(items).map((f) => ({ id: f.id, name: f.name, unread: f.unread_message_count ?? 0, system: system.has(f.id) || f.folder_type === 1, depth: depth(f.id) }));
   }
 
   // ── Lists ────────────────────────────────────────────────────────────────
@@ -544,6 +544,24 @@ function dateOf(m: LarkMessage): Date | null {
   return Number.isFinite(ms) && ms > 0 ? new Date(ms) : null;
 }
 
+/** Each folder followed by the ones inside it. Lark lists them in no such order. */
+function inTreeOrder(items: LarkFolder[]): LarkFolder[] {
+  const known = new Set(items.map((f) => f.id));
+  const inside = Map.groupBy(items, (f) => (f.parent_folder_id && known.has(f.parent_folder_id) ? f.parent_folder_id : "0"));
+  const out = new Set<LarkFolder>();
+  const visit = (id: string) => {
+    for (const f of inside.get(id) ?? []) {
+      if (out.has(f)) continue;
+      out.add(f);
+      visit(f.id);
+    }
+  };
+  visit("0");
+  // A loop of folders has no top; still show them.
+  items.forEach((f) => out.add(f));
+  return [...out];
+}
+
 export function toSummary(m: LarkMessage): MessageSummary {
   const labels = m.label_ids ?? [];
   const attachments = m.attachments;
@@ -555,7 +573,7 @@ export function toSummary(m: LarkMessage): MessageSummary {
     from: person(m.head_from),
     to: people(m.to),
     // Lark cuts the preview by length, which can leave half a character.
-    preview: decodeBody(m.body_preview).replace(/\ufffd+$/, "").replace(/\s+/g, " ").trim(),
+    preview: decodePreview(m.body_preview).replace(/\ufffd+$/, "").replace(/\s+/g, " ").trim(),
     date: dateOf(m)?.toISOString() ?? null,
     unread: labels.includes("UNREAD"),
     starred: labels.includes(STARRED),

@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { NavIconName } from "@/lib/admin-nav";
 
-type Name = NavIconName | "lock" | "search" | "menu" | "close" | "plus" | "check" | "alert" | "video" | "note";
+type Name = NavIconName | "lock" | "search" | "menu" | "panel" | "close" | "plus" | "check" | "alert" | "video" | "note";
 
 /**
  * Line icons for the back office, drawn on one 24px grid with one stroke
@@ -136,6 +136,7 @@ const PATHS: Record<Name, React.ReactNode> = {
       <path d="M20 20l-4.3-4.3" />
     </>
   ),
+  panel: <path d="M4 5.5h16v13H4zM9.5 5.5v13M15.5 9.5L13 12l2.5 2.5" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   plus: <path d="M12 5v14M5 12h14" />,
   check: (

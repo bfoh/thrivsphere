@@ -63,7 +63,7 @@
   --a-ring: 0 0 0 3px rgba(44, 118, 118, 0.25);
 
   /* Frame */
-  --a-side: 252px;
+  --a-side: var(--a-side-open, 252px);
   --a-top: 60px;
   --a-wide: 1160px;
   --a-narrow: 820px;
@@ -228,6 +228,117 @@
   flex: 0 0 auto;
   color: var(--a-gold);
 }
+.adm-side-symbol {
+  display: none;
+  height: auto;
+}
+.adm-fold-btn {
+  display: none;
+}
+
+/* The line between two panes. Sits on the right edge of the pane it belongs to. */
+.adm-pane-handle {
+  position: absolute;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  z-index: 5;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.adm-pane-handle::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+.adm-pane-handle:hover::after,
+.adm-pane-handle:focus-visible::after,
+.adm-pane-handle[data-dragging="true"]::after {
+  background: var(--a-accent);
+}
+.adm .adm-pane-handle:focus-visible {
+  outline: 0;
+}
+
+@media (min-width: 1024px) {
+  .adm-fold-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin-left: -10px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--a-radius-sm);
+    background: transparent;
+    color: var(--a-muted);
+    cursor: pointer;
+  }
+  .adm-fold-btn:hover {
+    background: var(--a-accent-soft);
+    color: var(--a-accent-hover);
+  }
+  /* Folded away: icons only. The words stay for screen readers and as tooltips. */
+  .adm[data-menu="closed"] {
+    --a-side: 64px;
+  }
+  .adm[data-menu="closed"] .adm-side-brand {
+    justify-content: center;
+    padding: 0;
+  }
+  .adm[data-menu="closed"] :is(.adm-side-logo, .adm-side-brand-label, .adm-side-foot > span) {
+    display: none;
+  }
+  .adm[data-menu="closed"] .adm-side-symbol {
+    display: block;
+  }
+  .adm[data-menu="closed"] .adm-side-nav {
+    padding-inline: 10px;
+    scrollbar-width: none;
+  }
+  .adm[data-menu="closed"] .adm-nav-heading,
+  .adm[data-menu="closed"] .adm-nav-link > span:not(.adm-nav-count) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .adm[data-menu="closed"] .adm-nav-group + .adm-nav-group {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--a-line);
+  }
+  .adm[data-menu="closed"] .adm-nav-link {
+    justify-content: center;
+    min-height: 40px;
+    padding: 0;
+  }
+  .adm[data-menu="closed"] .adm-nav-link[aria-current="page"]::before {
+    left: -10px;
+  }
+  .adm[data-menu="closed"] .adm-nav-count {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+  .adm[data-menu="closed"] .adm-side-foot {
+    justify-content: center;
+    padding-inline: 0;
+  }
+}
+
 .adm-scrim {
   display: none;
 }

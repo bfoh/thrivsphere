@@ -1,12 +1,15 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import Form from "next/form";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/icons";
 import { activeNavHref, type NavIconName } from "@/lib/admin-nav";
+import type { Panes } from "@/lib/admin-panes";
 import { NavIcon } from "./NavIcon";
+import { PaneHandle, savePanes } from "./PaneHandle";
 import { useUnreadMail } from "./mail/useUnreadMail";
 
 export type ShellItem = {
@@ -28,6 +31,9 @@ export type ShellGroup = { key: string; label: string; items: ShellItem[] };
  * button. It closes on a link, on the backdrop and on Escape, and focus moves
  * into it on opening and back to the button on closing.
  *
+ * On wider screens the menu can be made wider or narrower, or folded down to
+ * its icons with the button in the top bar. That is remembered.
+ *
  * Navigation only. Every page still guards itself; the menu is built on the
  * server from the person's capabilities and passed in.
  */
@@ -37,6 +43,7 @@ export function AdminShell({
   roleLabel,
   canSearchClients,
   userMenu,
+  panes,
   children,
 }: {
   groups: ShellGroup[];
@@ -44,10 +51,14 @@ export function AdminShell({
   roleLabel: string;
   canSearchClients: boolean;
   userMenu: React.ReactNode;
+  /** How this person last left the menu. */
+  panes: Pick<Panes, "menu" | "menuClosed">;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
+  const [width, setWidth] = React.useState(panes.menu);
+  const [closed, setClosed] = React.useState(panes.menuClosed);
   const menuButton = React.useRef<HTMLButtonElement>(null);
   const closeButton = React.useRef<HTMLButtonElement>(null);
 
@@ -80,11 +91,14 @@ export function AdminShell({
   }, [open, close]);
 
   return (
-    <div className="adm">
+    <div className="adm" data-menu={closed ? "closed" : "open"} style={{ "--a-side-open": `${width}px` } as React.CSSProperties}>
       <aside id="adm-sidebar" className="adm-side no-print" data-open={open} aria-label="Back office">
         <div className="adm-side-brand">
           <Link href="/admin" aria-label="ThriveSphere back office, dashboard" style={{ display: "flex" }} onClick={() => setOpen(false)}>
-            <Logo height={30} />
+            <span className="adm-side-logo">
+              <Logo height={30} />
+            </span>
+            <Image className="adm-side-symbol" src="/images/logo/thrivesphere-symbol-small.svg" alt="" width={30} height={30} />
           </Link>
           <span className="adm-side-brand-label">Back office</span>
           <button
@@ -112,6 +126,7 @@ export function AdminShell({
                       href={item.href}
                       className="adm-nav-link"
                       aria-current={item.href === activeHref ? "page" : undefined}
+                      title={closed ? item.label : undefined}
                       onClick={() => setOpen(false)}
                     >
                       <NavIcon name={item.icon} />
@@ -134,6 +149,7 @@ export function AdminShell({
           <NavIcon name="lock" size={15} />
           <span>Confidential · every record opened is logged</span>
         </div>
+        {!closed && <PaneHandle name="menu" label="Menu width" width={width} onWidth={setWidth} />}
       </aside>
 
       <button
@@ -157,6 +173,21 @@ export function AdminShell({
             onClick={() => setOpen(true)}
           >
             <NavIcon name="menu" size={22} />
+          </button>
+
+          <button
+            type="button"
+            className="adm-fold-btn"
+            aria-label={closed ? "Show the full menu" : "Fold the menu away"}
+            title={closed ? "Show the full menu" : "Fold the menu away"}
+            aria-controls="adm-sidebar"
+            aria-expanded={!closed}
+            onClick={() => {
+              setClosed(!closed);
+              savePanes({ menuClosed: !closed });
+            }}
+          >
+            <NavIcon name="panel" size={20} />
           </button>
 
           {active && (

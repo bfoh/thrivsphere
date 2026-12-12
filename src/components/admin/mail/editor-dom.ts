@@ -1,5 +1,7 @@
 "use client";
 
+import { CARD_STYLES, LOGO, cardPart } from "@/lib/mail/signature-card";
+
 /**
  * Putting formatted text into the editor safely. HTML (a paste, a saved
  * signature, a draft from Lark) is read by an inert parser and rebuilt from
@@ -35,8 +37,16 @@ function copy(from: Node, to: Node, depth: number) {
     if (!(node instanceof Element) && node.nodeType !== Node.ELEMENT_NODE) continue;
     const el = node as Element;
     const tag = el.tagName.toUpperCase();
+    // The one picture allowed in: our own logo, in the standard signature.
+    if (tag === "IMG" && el.getAttribute("src") === LOGO.src) {
+      const logo = document.createElement("img");
+      Object.entries(LOGO).forEach(([k, v]) => logo.setAttribute(k, v));
+      to.appendChild(logo);
+      continue;
+    }
     if (DROP.has(tag) || depth > 60) continue;
-    const name = KEEP[tag];
+    const part = cardPart(tag, el.getAttribute("data-card"));
+    const name = part ? tag.toLowerCase() : KEEP[tag];
     if (!name) {
       copy(el, to, depth + 1);
       if (tag === "TD" || tag === "TH") to.appendChild(document.createTextNode(" "));
@@ -46,6 +56,10 @@ function copy(from: Node, to: Node, depth: number) {
     if (name === "a") {
       const href = followable(el.getAttribute("href") ?? "");
       if (href) made.setAttribute("href", href);
+    }
+    if (part) {
+      made.setAttribute("data-card", part);
+      if (CARD_STYLES[part]) made.setAttribute("style", CARD_STYLES[part]);
     }
     copy(el, made, depth + 1);
     to.appendChild(made);

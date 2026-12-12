@@ -35,13 +35,13 @@ export default async function MailSettingsPage() {
   const founder = can(actor, "mail:manage");
   const missing = missingVariables();
   const db = getDb();
-  const [notice, { connection, mailboxes }, signatures, shared, usage] = await Promise.all([
+  const [notice, { connection, mailboxes }, shared, usage] = await Promise.all([
     missing.length > 0 ? null : connectNotice(),
     listMailboxes(db, actor),
-    readSignatures(db, actor.userId),
     founder ? sharedMailboxOverview(db) : null,
     founder ? usageThisMonth(db, new Date()) : null,
   ]);
+  const signatures = await readSignatures(db, actor.userId, mailboxes);
   const active = connection?.status === "active";
 
   return (
@@ -97,10 +97,10 @@ export default async function MailSettingsPage() {
       </Card>
 
       {mailboxes.length > 0 && (
-        <Card title="Signatures" subtitle="Added to the end of new emails. You can change it in any email before sending.">
+        <Card title="Signatures" subtitle="Added to the end of your emails. The ThriveSphere one is ready to use: just add your name, position and number.">
           <div style={{ display: "grid", gap: 28 }}>
             {mailboxes.map((m) => (
-              <SignatureForm key={m.key} mailbox={m.key} label={m.shared ? `${m.name} (${m.address})` : m.address} html={signatures[m.key]?.html ?? ""} onReplies={signatures[m.key]?.onReplies ?? true} />
+              <SignatureForm key={m.key} mailbox={m.key} label={m.shared ? `${m.name} (${m.address})` : m.address} address={m.address} saved={signatures[m.key]} />
             ))}
           </div>
         </Card>

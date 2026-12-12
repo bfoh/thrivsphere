@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { MailApp } from "@/components/admin/mail/MailApp";
 import { NavIcon } from "@/components/admin/NavIcon";
 import { Page, PageHeader } from "@/components/admin/ui";
 import { getDb } from "@/db";
+import { PANES_COOKIE, readPanes } from "@/lib/admin-panes";
 import { requireCapability } from "@/lib/guard";
-import { readSignatures } from "@/lib/mail/accounts";
+import { readSignatures, signatureHtml } from "@/lib/mail/accounts";
 import { missingVariables } from "@/lib/mail/config";
 import { listMailboxes } from "@/lib/mail/mailboxes";
 import { readStates } from "@/lib/mail/state";
@@ -39,11 +41,12 @@ export default async function MailPage() {
     );
   }
 
-  const [signatures, states] = await Promise.all([readSignatures(db, actor.userId), readStates(db, mailboxes.map((m) => m.address))]);
+  const [signatures, states] = await Promise.all([readSignatures(db, actor.userId, mailboxes), readStates(db, mailboxes.map((m) => m.address))]);
   return (
     <MailApp
+      panes={readPanes((await cookies()).get(PANES_COOKIE)?.value)}
       mailboxes={mailboxes}
-      identities={mailboxes.map((m) => ({ key: m.key, address: m.address, name: m.name, signature: signatures[m.key]?.html ?? "", signatureOnReplies: signatures[m.key]?.onReplies ?? true }))}
+      identities={mailboxes.map((m) => ({ key: m.key, address: m.address, name: m.name, signature: signatureHtml(signatures[m.key], m.address), signatureOnReplies: signatures[m.key].onReplies }))}
       initialUnread={Object.fromEntries(mailboxes.map((m) => [m.key, states.get(m.address)?.unread ?? 0]))}
     />
   );

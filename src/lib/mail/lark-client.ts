@@ -263,6 +263,24 @@ function waitFor(response: Response, attempt: number): number {
 }
 
 /** Lark sends bodies as base64url. */
+/**
+ * The line shown under a subject. Lark's documentation says it is encoded like
+ * the bodies, but the live service sends it as plain words (seen 12 December
+ * 2026), and decoding those turns them into nonsense. Encoded ones are still
+ * read, if they can't be mistaken for words: no spaces, and proper text inside.
+ */
+export function decodePreview(value: string | undefined): string {
+  const raw = value ?? "";
+  if (!/^[\w+/-]{4,}={0,2}$/.test(raw) || (raw.length < 12 && !raw.endsWith("="))) return raw;
+  try {
+    const bytes = Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return /[\u0000-\u0008\u000e-\u001f\u007f]/.test(text) ? raw : text;
+  } catch {
+    return raw;
+  }
+}
+
 export function decodeBody(value: string | undefined): string {
   if (!value) return "";
   return Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");

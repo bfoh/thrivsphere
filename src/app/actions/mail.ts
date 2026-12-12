@@ -5,7 +5,7 @@ import { getDb } from "@/db";
 import { recordAudit } from "@/lib/audit";
 import { ForbiddenError, UnauthenticatedError, type Actor, type Capability } from "@/lib/authz";
 import { requireCapability } from "@/lib/guard";
-import { addSharedMailbox, disconnect, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd } from "@/lib/mail/accounts";
+import { addSharedMailbox, disconnect, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd, type Signature } from "@/lib/mail/accounts";
 import { MailError } from "@/lib/mail/errors";
 import { isUuid, listMailboxes } from "@/lib/mail/mailboxes";
 import { requireMailContext } from "@/lib/mail/server";
@@ -43,11 +43,11 @@ export async function disconnectMail(): Promise<MailActionState> {
   });
 }
 
-export async function saveMailSignature(input: { mailbox: string; html: string; onReplies: boolean }): Promise<MailActionState> {
+export async function saveMailSignature(input: { mailbox: string } & Signature): Promise<MailActionState> {
   return run("mail:use", "saved an email signature", async (actor) => {
     const { mailboxes } = await listMailboxes(getDb(), actor);
-    if (typeof input?.html !== "string" || !mailboxes.some((m) => m.key === input.mailbox)) throw new MailError("no_access", "You don't have access to this mailbox.");
-    await saveSignature(getDb(), actor.userId, input.mailbox, { html: input.html, onReplies: input.onReplies === true });
+    if (typeof input?.html !== "string" || !["card", "own", "none"].includes(input.kind) || !mailboxes.some((m) => m.key === input.mailbox)) throw new MailError("no_access", "You don't have access to this mailbox.");
+    await saveSignature(getDb(), actor.userId, input.mailbox, { kind: input.kind, name: input.name, position: input.position, phone: input.phone, html: input.html, onReplies: input.onReplies === true });
     return "Signature saved.";
   });
 }

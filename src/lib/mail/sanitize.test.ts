@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { cleanComposedHtml, cleanEmailHtml, emailDocument, htmlToText, plainTextToHtml, safeHref } from "./sanitize";
+import { CARD_TAGS, LOGO, signatureCard } from "./signature-card";
 
 const clean = (html: string) => cleanEmailHtml(html, { remote: () => ({ hold: "/held" }), inline: () => null });
 
@@ -98,6 +99,25 @@ describe("other text", () => {
   it("cleans what staff write to the same standard", () => {
     const html = cleanComposedHtml(`<p onclick="x()" style="color:red" class="a">Hi <b>there</b><img src=x onerror=alert(1)><script>alert(1)</script></p><a href="javascript:alert(1)">x</a>`);
     assert.equal(html, `<p>Hi <b>there</b></p><a>x</a>`);
+  });
+  it("lets the standard signature through, and only as we wrote it", () => {
+    const card = signatureCard({ name: `Ann <b onclick="x()">& Co`, position: "Nurse", phone: "" }, "ann@thrivsphere.org");
+    const clean = cleanComposedHtml(card);
+    assert.ok(clean.includes(`src="${LOGO.src}"`) && clean.includes("Ann &lt;b onclick=") && clean.includes("11615975"));
+    assert.equal(cleanComposedHtml(clean), clean);
+    for (const part of Object.keys(CARD_TAGS)) assert.ok(clean.includes(`data-card="${part}"`), part);
+    assert.ok(htmlToText(clean).startsWith(`Ann <b onclick="x()">& Co\nNurse\n07402 006863 · thrivsphere.org\nann@thrivsphere.org\n\nThriveSphere Wellbeing is a trading name`), htmlToText(clean));
+    const own = signatureCard({ name: "Ann", position: "", phone: "+44 (0)7700 900123" }, "ann@thrivsphere.org");
+    assert.ok(own.includes(`href="tel:+447700900123"`) && own.includes("+44 (0)7700 900123") && !own.includes("006863"));
+    // Dressed up as the signature, but not it.
+    const fake = cleanComposedHtml(`<div data-card="name" style="position:fixed;background:url(//evil.test)" onclick="x()">A</div><div data-card="card">B</div><table><tr><td>C</td></tr></table><img src="${LOGO.src}?who=1"><img src="${LOGO.src}" onerror="x()" style="width:9999px"><td data-card="__proto__">D</td>`);
+    assert.ok(!/evil|onclick|onerror|fixed|9999|who=1|<table|__proto__/.test(fake), fake);
+    assert.equal(fake.match(/<img/g)?.length, 1);
+  });
+  it("shows our own logo in an email without asking, and no other picture", () => {
+    const seen = cleanEmailHtml(`<img src="${LOGO.src}"><img src="${LOGO.src}?id=7"><img src="https://evil.test/a.png">`, { remote: () => null, inline: () => null });
+    assert.equal(seen.remoteImages, 2);
+    assert.equal(seen.html.match(/ src="/g)?.length, 1);
   });
   it("makes readable plain text", () => {
     assert.equal(htmlToText(`<p>Hi &amp; welcome</p><ul><li>one</li><li>two</li></ul><p>See <a href="https://example.org">our site</a> &lt;now&gt;</p>`), "Hi & welcome\n\n- one\n- two\nSee our site (https://example.org) <now>");

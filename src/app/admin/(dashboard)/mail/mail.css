@@ -90,18 +90,24 @@
 
 .mail {
   display: grid;
-  grid-template-columns: 216px minmax(300px, 372px) minmax(0, 1fr);
+  /* The email always keeps at least 360px, however wide the others are set. */
+  grid-template-columns: var(--pane-folders) minmax(280px, min(var(--pane-list), calc(100% - var(--pane-folders) - 360px))) minmax(0, 1fr);
   height: calc(100vh - var(--a-top));
   height: calc(100dvh - var(--a-top));
   overflow: hidden;
   background: var(--a-surface);
 }
 .mail-side-wrap {
+  position: relative;
+  min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   background: var(--a-canvas);
   border-right: 1px solid var(--a-line);
+}
+.mail-side-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .mail-side {
   display: flex;
@@ -1086,7 +1092,8 @@
   border-left: 3px solid var(--a-line-strong);
   color: var(--a-muted);
 }
-.mail-editor-text a {
+/* The standard signature brings its own look, as it will arrive. */
+.mail-editor-text a:not([data-card]) {
   color: var(--a-accent);
   text-decoration: underline;
 }
@@ -1258,6 +1265,32 @@
 .mail-signature:focus-within {
   border-color: var(--a-accent);
 }
+.mail-signature-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 8px 0 14px;
+  font-size: var(--fs-sm);
+}
+.mail-signature-kinds label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.mail-signature-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+.mail-signature-preview {
+  overflow-x: auto;
+  padding: 18px 16px;
+  border: 1px solid var(--a-line);
+  border-radius: var(--a-radius-sm);
+  background: #fff;
+}
 .mail-signature-foot {
   display: flex;
   flex-wrap: wrap;
@@ -1339,7 +1372,7 @@
 
 @media (max-width: 1279px) {
   .mail {
-    grid-template-columns: minmax(328px, 36%) minmax(0, 1fr);
+    grid-template-columns: minmax(300px, min(var(--pane-list), calc(100% - 360px))) minmax(0, 1fr);
   }
   .mail-list-head {
     gap: 4px;
@@ -1349,6 +1382,9 @@
     display: inline-flex;
     width: 40px;
     height: 40px;
+  }
+  .mail-side-wrap > .adm-pane-handle {
+    display: none;
   }
   .mail-side-wrap {
     position: fixed;
@@ -1384,6 +1420,9 @@
   }
   .mail-list {
     border-right: 0;
+  }
+  .mail-list > .adm-pane-handle {
+    display: none;
   }
   .mail[data-view="list"] .mail-pane,
   .mail[data-view="reader"] .mail-list {

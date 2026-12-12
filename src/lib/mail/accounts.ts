@@ -8,8 +8,9 @@ import { open } from "./encryption";
 import { MailError } from "./errors";
 import { LarkMail } from "./lark-client";
 import { revokeToken, type TokenSet } from "./lark-oauth";
-import { PERSONAL } from "./mailboxes";
-import { cleanComposedHtml } from "./sanitize";
+import { PERSONAL, type MailboxSummary } from "./mailboxes";
+import { cleanComposedHtml, htmlToText } from "./sanitize";
+import { dialable, signatureCard, tidyDetail, type CardDetails } from "./signature-card";
 import { addUsage, backgroundAllowed, setSubscribed, setUnread, usageThisMonth } from "./state";
 import { findConnection, refreshConnection, sealTokens, tokenSource, type Connection, type Db, type Deps } from "./token-manager";
 import { purgeUploads, type FileStore } from "./uploads";
@@ -197,17 +198,48 @@ export async function sharedMailboxOverview(db: Db) {
 
 // ── Signatures ───────────────────────────────────────────────────────────────
 
-export type Signature = { html: string; onReplies: boolean };
+/** The standard one with the logo, one the person wrote themselves, or none. */
+export type SignatureKind = "card" | "own" | "none";
+export type Signature = CardDetails & { kind: SignatureKind; /** The person's own, if they wrote one. */ html: string; onReplies: boolean };
 
-export async function readSignatures(db: Db, userId: string): Promise<Record<string, Signature>> {
-  const rows = await db.select().from(mailSignatures).where(eq(mailSignatures.userId, userId));
-  return Object.fromEntries(rows.map((r) => [r.mailbox, { html: r.html, onReplies: r.onReplies }]));
+/** How the standard one is kept: its details only, so a new phone number reaches everyone. */
+const CARD_MARK = "card:";
+
+/** Everyone starts with the standard signature, under the name Lark has for them. */
+function firstSignature(m: MailboxSummary): Signature {
+  return { kind: "card", name: m.shared || m.name === m.address ? "" : tidyDetail(m.name), position: "", phone: "", html: "", onReplies: true };
 }
+
+export async function readSignatures(db: Db, userId: string, mailboxes: MailboxSummary[]): Promise<Record<string, Signature>> {
+  const rows = new Map((await db.select().from(mailSignatures).where(eq(mailSignatures.userId, userId))).map((r) => [r.mailbox, r]));
+  return Object.fromEntries(
+    mailboxes.map((m) => {
+      const first = firstSignature(m);
+      const row = rows.get(m.key);
+      if (!row) return [m.key, first];
+      if (!row.html.startsWith(CARD_MARK)) return [m.key, { ...first, kind: row.html ? "own" : "none", html: row.html, onReplies: row.onReplies }];
+      try {
+        const kept = JSON.parse(row.html.slice(CARD_MARK.length)) as Partial<CardDetails>;
+        return [m.key, { ...first, name: tidyDetail(kept.name), position: tidyDetail(kept.position), phone: tidyDetail(kept.phone), onReplies: row.onReplies }];
+      } catch {
+        return [m.key, { ...first, onReplies: row.onReplies }];
+      }
+    })
+  );
+}
+
+/** What goes at the end of an email. */
+export const signatureHtml = (s: Signature, address: string) => (s.kind === "card" ? signatureCard(s, address) : s.kind === "own" ? s.html : "");
 
 /** `mailbox` must already have been checked as one this person may use. */
 export async function saveSignature(db: Db, userId: string, mailbox: string, s: Signature): Promise<void> {
   if (s.html.length > 20_000) throw new MailError("invalid", "That signature is too long.");
-  const values = { html: cleanComposedHtml(s.html), onReplies: s.onReplies, updatedAt: new Date() };
+  if (s.kind === "card" && tidyDetail(s.phone) && !dialable(tidyDetail(s.phone))) throw new MailError("invalid", "Check the phone number. It should have only numbers and spaces, with a + at the start if you need one.");
+  const written = s.kind === "own" ? cleanComposedHtml(s.html) : "";
+  // Nothing in it means none; and written words must never read as the standard one.
+  const own = !htmlToText(written) ? "" : written.startsWith(CARD_MARK) ? `<div>${written}</div>` : written;
+  const html = s.kind === "card" ? CARD_MARK + JSON.stringify({ name: tidyDetail(s.name), position: tidyDetail(s.position), phone: tidyDetail(s.phone) }) : own;
+  const values = { html, onReplies: s.onReplies, updatedAt: new Date() };
   await db.insert(mailSignatures).values({ userId, mailbox, ...values }).onConflictDoUpdate({ target: [mailSignatures.userId, mailSignatures.mailbox], set: values });
 }
 

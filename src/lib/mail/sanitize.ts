@@ -1,4 +1,7 @@
 import sanitizeHtml, { type IOptions } from "sanitize-html";
+import { CARD_STYLES, LOGO, cardPart, escapeHtml } from "./signature-card";
+
+export { escapeHtml };
 
 /**
  * Making email HTML safe. Email is written by strangers, so this is an
@@ -96,6 +99,8 @@ export function cleanEmailHtml(raw: string, images: ImageResolver): CleanEmail {
           const resolved = images.inline(cid);
           return { tagName, attribs: resolved ? { ...kept, src: resolved } : { ...kept, "data-blocked": "inline", "data-cid": cid } };
         }
+        // Our own logo, at exactly its own address: nothing for a stranger to learn from it loading.
+        if (src === LOGO.src) return { tagName, attribs: { ...kept, src } };
         if (/^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(src)) return { tagName, attribs: { ...kept, src } };
         if (/^(?:https?:)?\/\//i.test(src)) {
           remoteImages++;
@@ -127,28 +132,43 @@ export function decodeCid(value: string): string {
 
 // ── What staff write ─────────────────────────────────────────────────────────
 
-/** The formatting the composer offers, and nothing else. Also used on saved signatures and on drafts opened again. */
+function cardAttributes(tag: string, attribs: Record<string, string>): Record<string, string> {
+  const part = cardPart(tag, attribs["data-card"]);
+  if (!part) return {};
+  return { "data-card": part, ...(CARD_STYLES[part] ? { style: CARD_STYLES[part] } : {}) };
+}
+
+/** The formatting the composer offers and the standard signature, and nothing else. Also used on saved signatures and on drafts opened again. */
 export function cleanComposedHtml(raw: string): string {
   return sanitizeHtml(raw, {
-    allowedTags: ["p", "div", "br", "b", "strong", "i", "em", "u", "s", "strike", "a", "ul", "ol", "li", "blockquote", "h2", "h3", "span", "hr"],
-    allowedAttributes: { a: ["href", "target", "rel"] },
+    allowedTags: ["p", "div", "br", "b", "strong", "i", "em", "u", "s", "strike", "a", "ul", "ol", "li", "blockquote", "h2", "h3", "span", "hr", "table", "tbody", "tr", "td", "img"],
+    allowedAttributes: {
+      a: ["href", "target", "rel", "data-card", "style"],
+      img: ["src", "alt", "width", "height", "style"],
+      ...Object.fromEntries(["table", "tbody", "tr", "td", "div"].map((t) => [t, ["data-card", "style"]])),
+    },
+    // Every style below is written by us, from the signature's own list.
+    parseStyleAttributes: false,
     nonTextTags: ["script", "style", "textarea", "option", "noscript", "title", "template", "xmp", "noembed", "noframes", "svg", "math", "iframe", "object", "select"],
     allowedSchemes: ["http", "https", "mailto", "tel"],
     allowProtocolRelative: false,
     transformTags: {
       a: (tagName, attribs) => {
         const href = safeHref(attribs.href);
-        return { tagName, attribs: href ? { href, target: "_blank", rel: "noopener noreferrer" } : ({} as Record<string, string>) };
+        return { tagName, attribs: href ? { href, target: "_blank", rel: "noopener noreferrer", ...cardAttributes("a", attribs) } : ({} as Record<string, string>) };
       },
+      img: (tagName, attribs) => ({ tagName, attribs: attribs.src === LOGO.src ? { ...LOGO } : ({} as Record<string, string>) }),
+      div: (tagName, attribs) => ({ tagName, attribs: cardAttributes("div", attribs) }),
+      // A table that isn't the signature's keeps its lines and loses its grid.
+      ...Object.fromEntries(
+        ["table", "tbody", "tr", "td"].map((t) => [t, (_: string, attribs: Record<string, string>) => (cardPart(t, attribs["data-card"]) ? { tagName: t, attribs: cardAttributes(t, attribs) } : { tagName: "div", attribs: {} as Record<string, string> })])
+      ),
     },
+    exclusiveFilter: (frame) => frame.tag === "img" && !frame.attribs.src,
   }).trim();
 }
 
 // ── Words ────────────────────────────────────────────────────────────────────
-
-export function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
 
 /** A plain-text email as HTML: escaped, with its web addresses made into links. */
 export function plainTextToHtml(text: string): string {
@@ -173,7 +193,8 @@ export function htmlToText(html: string): string {
     .replace(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, words: string) => {
       const plain = words.replace(/<[^>]+>/g, "").trim();
       const target = href.replace(/^mailto:/i, "");
-      return plain === target || plain === href ? plain : `${plain} (${target})`;
+      const same = plain === target || plain === href || /^tel:/i.test(href) || href.replace(/^https?:\/\//i, "").replace(/\/$/, "") === plain;
+      return same ? plain : `${plain} (${target})`;
     })
     .replace(/<li\b[^>]*>/gi, "\n- ")
     .replace(/<(?:br|hr)\b[^>]*>/gi, "\n")
