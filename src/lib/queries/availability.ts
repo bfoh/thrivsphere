@@ -9,12 +9,9 @@ import {
   users,
 } from "@/db/schema";
 import { generateSlots, type Slot } from "@/lib/slots";
-import { poolSlots, type PooledSlot } from "@/lib/allocation";
+import { SESSION_MINUTES, poolSlots, type PooledSlot } from "@/lib/allocation";
 import { STAFF_ROLES } from "@/lib/authz";
 import { addDays } from "@/lib/time";
-
-/** Every session is 50 minutes (checklist §6). Fixed here, never taken from a form. */
-export const SESSION_MINUTES = 50;
 
 /** Every active staff member, named for the back office. */
 export async function getActiveStaff() {

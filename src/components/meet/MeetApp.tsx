@@ -6,11 +6,11 @@ import { ApiError, getSnapshot, post, type OkSnapshot } from "./api";
 import { Call } from "./call";
 import { After } from "./After";
 import { CallScreen } from "./CallScreen";
-import { useMedia, type DeviceState, type Media } from "./media";
+import { insideApp, useMedia, type DeviceState, type Media } from "./media";
 import { useNotes } from "./notes";
 import type { DoHost, SheetChoice } from "./Panels";
-import { CheckIn, Prejoin, Preview, type JoinAs, type Practitioner } from "./Prejoin";
-import { Icon, IconButton, dayOf, timeOf } from "./ui";
+import { CheckIn, InsideApp, Prejoin, Preview, type JoinAs, type Practitioner } from "./Prejoin";
+import { Icon, IconButton, dayOf, timeOf, useNow } from "./ui";
 
 /**
  * The meeting page, from opening the link to saying goodbye.
@@ -34,20 +34,22 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
   const [offline, setOffline] = React.useState(false);
   const [claiming, setClaiming] = React.useState(false);
   const [wants, setWants] = React.useState<JoinAs | null>(null);
+  const [anyway, setAnyway] = React.useState(false);
   const media = useMedia();
   const state = React.useSyncExternalStore(call?.subscribe ?? NOTHING, call?.get ?? NULL, NULL);
 
   /* ---- going in ---- */
   // What the answers below need to know when they arrive, however late.
-  const now = React.useRef({ call: null as Call | null, wants: null as JoinAs | null, media });
+  const now = React.useRef({ call: null as Call | null, wants: null as JoinAs | null, media, low: false });
   React.useEffect(() => {
-    now.current = { call, wants, media };
+    now.current = { ...now.current, call, wants, media };
   }, [call, wants, media]);
   const begin = React.useCallback((as: JoinAs) => {
     const c = new Call(id, { ...now.current.media.choices });
     now.current.call = c;
     setCall(c);
     if (as === "sound") c.setQuality("sound");
+    else if (now.current.low) c.setQuality("low");
     const tracks = now.current.media.take();
     if (as !== "camera" && tracks.video) {
       tracks.video.stop();
@@ -62,7 +64,9 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
     if (s.access !== "ok") return;
     setOffset(Date.parse(s.now) - Date.now());
     // The server says we've been let in.
+    now.current.low = s.defaultQuality === "low";
     const { call: going, wants: as } = now.current;
+    going?.follow(s.engine);
     if (!going && as && s.admission === "admitted" && s.phase === "open") begin(as);
   }, [begin]);
   // Answers can arrive out of order; only the newest question's counts.
@@ -89,7 +93,9 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
      any server or log. Swap it for a cookie and wipe it from the address bar. */
   React.useEffect(() => {
     const token = new URLSearchParams(location.hash.slice(1)).get("i");
-    if (!token) return;
+    // A guest link works in one browser. Inside another app's it would be used
+    // up in a place where the camera may not work, so they are asked first.
+    if (!token || (insideApp() && !anyway)) return;
     history.replaceState(null, "", location.pathname);
     const claim = async () => {
       await null;
@@ -98,7 +104,7 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
       setClaiming(false);
     };
     void claim();
-  }, [id, refresh]);
+  }, [id, refresh, anyway]);
 
   /* ---- keep up with the server ---- */
   const ok = snap.access === "ok" ? snap : null;
@@ -149,15 +155,18 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
   };
 
   /* ---- the call needs to know who is a host, and when to ask us again ---- */
-  const hosts = React.useRef(new Set<string>());
+  const who = React.useRef(new Map<string, { host: boolean; chat: boolean; share: boolean }>());
   React.useEffect(() => {
-    hosts.current = new Set((ok?.people ?? []).filter((p) => p.role === "host" || p.role === "cohost").map((p) => p.id));
-  }, [ok?.people]);
+    who.current = new Map((ok?.people ?? []).map((p) => [p.id, { host: p.role === "host" || p.role === "cohost", chat: p.chat, share: p.share }]));
+    call?.recheck();
+  }, [ok?.people, call]);
   React.useEffect(() => {
     if (!call) return;
     let t: ReturnType<typeof setTimeout>;
     call.wire({
-      isHost: (who) => hosts.current.has(who),
+      isHost: (id) => !!who.current.get(id)?.host,
+      // Someone we haven't heard about yet has only just come in, and the list is on its way.
+      may: (id, what) => who.current.get(id)?.[what] ?? true,
       onNudge: () => {
         clearTimeout(t);
         t = setTimeout(() => void refresh(), 150 + Math.random() * 350);
@@ -205,6 +214,7 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
   if (!ok) {
     return (
       <Plain title={claiming ? "Opening your invitation…" : error ? "This invitation can't be used" : snap.access === "none" && snap.signedIn ? "We couldn't find that meeting" : "Sign in to join"}>
+        {claiming ? null : <InsideApp onAnyway={() => setAnyway(true)} />}
         {claiming ? null : error ? (
           <p role="alert">{error}</p>
         ) : snap.access === "none" && snap.signedIn ? (
@@ -224,7 +234,8 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
     if (state.phase === "joining") {
       return (
         <Plain title="Connecting you…">
-          <p role="status">{state.message ?? "This takes a moment."}</p>
+          <p role="status">{state.moving ? "Trying our other video service…" : (state.message ?? "This takes a moment.")}</p>
+          {state.struggling && !state.moving && ok.engine?.canMove && <button type="button" className="pill pill-teal" onClick={() => void call.tryBackup()}>Try backup connection</button>}
           <button type="button" className="tm-btn" onClick={() => call.leave()}>Cancel</button>
         </Plain>
       );
@@ -284,6 +295,8 @@ function Plain({ title, children }: { title: string; children: React.ReactNode }
 /** Outside the door. Says who is coming, and nothing about who or what is inside. */
 function Waiting({ id, snap, media, offline, practitioner, error, busy, onAsk, onStop }: { id: string; snap: OkSnapshot; media: Media; offline: boolean; practitioner: Practitioner; error: string | null; busy: boolean; onAsk: () => void; onStop: () => void }) {
   const refused = snap.admission === "rejected" || snap.admission === "removed";
+  const [since] = React.useState(() => Date.now());
+  const mins = Math.floor((useNow(0, 10_000) - since) / 60_000);
   const who = snap.role === "participant" && snap.kind === "session" ? (practitioner?.name ?? "Your practitioner") : "The host";
   return (
     <main className="tm-wait">
@@ -292,6 +305,7 @@ function Waiting({ id, snap, media, offline, practitioner, error, busy, onAsk, o
       <p role="status">
         {offline ? "We've lost touch with ThriveSphere. Check your connection: we'll keep trying." : refused ? `${who} can't let you in right now. Give it a moment, then ask again.` : `${who} has been told you're here and will let you in.`}
       </p>
+      {!refused && mins >= 1 && <p className="tm-fine">You&apos;ve been here {mins} minute{mins === 1 ? "" : "s"}. Thank you for waiting.</p>}
       {error && <p className="tm-error" role="alert">{error}</p>}
       {media.video && <div className="tm-wait-me"><Preview track={media.video} mirror={media.choices.mirror} /></div>}
       <div className="tm-row">

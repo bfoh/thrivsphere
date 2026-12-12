@@ -3,7 +3,7 @@ import "server-only";
 import { getDb } from "@/db";
 import { brand } from "@/data/site";
 import { sendEmail } from "@/lib/email";
-import { videoAllowance } from "@/lib/email-templates";
+import { relayAllowance, videoAllowance } from "@/lib/email-templates";
 import { meetService, thrivMeetConfigured } from "./server";
 import { sendUsageWarnings } from "./usage-store";
 
@@ -18,8 +18,11 @@ export async function meetingHousekeeping(now: Date): Promise<{ closed: number; 
   }
   if (!thrivMeetConfigured()) return { closed, warned };
   try {
-    warned = await sendUsageWarnings(getDb(), now, async (percent, usage, settings) => {
-      const email = videoAllowance({ percent, minutes: usage.minutes, includedMinutes: settings.includedMinutes, gb: usage.gb, includedGb: settings.includedGb, fallbackAt: settings.fallbackAt });
+    warned = await sendUsageWarnings(getDb(), now, async ({ percent, of, usage, direct, settings }) => {
+      const email =
+        of === "relay"
+          ? relayAllowance({ percent, gb: direct.relayGb, includedGb: settings.relayIncludedGb, fallbackAt: settings.fallbackAt })
+          : videoAllowance({ percent, minutes: usage.minutes, includedMinutes: settings.includedMinutes, gb: usage.gb, includedGb: settings.includedGb, fallbackAt: settings.fallbackAt });
       const sent = await sendEmail({ to: process.env.ENQUIRY_TO_EMAIL ?? brand.email, subject: email.subject, text: email.text, html: email.html });
       if (!sent.ok) console.error("[cron] video allowance email not sent:", sent.reason);
       return sent.ok;

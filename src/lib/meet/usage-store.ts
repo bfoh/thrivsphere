@@ -63,22 +63,29 @@ export async function saveSettings(db: Db, s: Settings, by: string, now: Date): 
   await db.insert(meetingSettings).values({ id: 1, ...values }).onConflictDoUpdate({ target: meetingSettings.id, set: values });
 }
 
+export type Warning = { percent: number; of: "livekit" | "relay"; usage: Usage; direct: DirectUse; settings: Settings };
+
 /**
- * Email the owner as the allowance runs down: at each percentage, once a month.
+ * Email the owner as an allowance runs down: at each percentage, once a month,
+ * for LiveKit's and for Cloudflare's relay.
  *
  * A warning is marked only once its email has gone, so a failed one is tried
  * again next hour.
  */
-export async function sendUsageWarnings(db: Db, now: Date, send: (percent: number, usage: Usage, settings: Settings) => Promise<boolean>): Promise<number | null> {
-  const { key } = usageMonth(now);
-  const { settings, usage } = await readUsage(db, now);
-  const sent = await db.select({ percent: meetingUsageAlerts.percent }).from(meetingUsageAlerts).where(eq(meetingUsageAlerts.month, key));
-  const due = dueWarnings(usage.percent, settings.warnAt, sent.map((s) => s.percent));
-  if (due.length === 0) return null;
-  const top = due[due.length - 1];
-  if (!(await send(top, usage, settings))) return null;
-  await db.insert(meetingUsageAlerts).values(due.map((percent) => ({ month: key, percent, sentAt: now }))).onConflictDoNothing();
-  return top;
+export async function sendUsageWarnings(db: Db, now: Date, send: (w: Warning) => Promise<boolean>): Promise<number | null> {
+  const month = usageMonth(now).key;
+  const { settings, usage, direct } = await readUsage(db, now);
+  let warned: number | null = null;
+  for (const [of, key, used] of [["livekit", month, usage.percent], ["relay", `${month} relay`, direct.percent]] as const) {
+    const sent = await db.select({ percent: meetingUsageAlerts.percent }).from(meetingUsageAlerts).where(eq(meetingUsageAlerts.month, key));
+    const due = dueWarnings(used, settings.warnAt, sent.map((s) => s.percent));
+    if (due.length === 0) continue;
+    const percent = due[due.length - 1];
+    if (!(await send({ percent, of, usage, direct, settings }))) continue;
+    await db.insert(meetingUsageAlerts).values(due.map((p) => ({ month: key, percent: p, sentAt: now }))).onConflictDoNothing();
+    warned = Math.max(warned ?? 0, percent);
+  }
+  return warned;
 }
 
 /** Calls going on now that we know of, for when LiveKit can't be asked. */

@@ -17,7 +17,7 @@
  */
 
 import { legal } from "@/data/site";
-import { NOTICE_PERIOD } from "@/lib/allocation";
+import { NOTICE_PERIOD, SESSION_MINUTES } from "@/lib/allocation";
 
 const NAVY = "#1f3a5f";
 const TEAL = "#3d8a8a";
@@ -203,9 +203,30 @@ const when = (d: Date) =>
     minute: "2-digit",
   });
 
+/**
+ * Where every "Join meeting" button goes: the same address for everyone.
+ *
+ * It asks them to sign in, then finds their own session. So a button can be in
+ * the email without the meeting's address being in it: someone else who opens
+ * the email, or is sent it, gets nowhere.
+ */
+const joinUrl = () => `${siteUrl()}/join`;
+
+/** What goes under the time: how long, where, and whose clock. */
+const about = (minutes: number) => `${minutes} minutes, online. UK time.`;
+
+const timeBlock = (w: string, minutes: number) => `
+        <p style="margin:0 0 4px;font-size:17px;font-weight:bold;color:${NAVY};">${w}</p>
+        <p style="margin:0 0 18px;color:${MUTED};">${about(minutes)}</p>`;
+
+const JOIN_NOTE = "The button opens our sign-in page. Nobody can join from this email alone.";
+
+// True wherever the session is held: ThrivMeet, Zoom or Google Meet.
+const HOW_TO_JOIN = "Use a phone or computer with a camera and microphone, somewhere private, and allow a few minutes to check your sound and picture.";
+
 /* ---------------------------------------------------------------- client */
 
-export function bookingConfirmation(startsAt: Date): Email {
+export function bookingConfirmation(startsAt: Date, minutes = SESSION_MINUTES): Email {
   const w = when(startsAt);
   return {
     subject: "Your appointment is confirmed",
@@ -213,21 +234,26 @@ export function bookingConfirmation(startsAt: Date): Email {
       preheader: "Your appointment details are in your account.",
       heading: "Your appointment is confirmed",
       body: `
-        <p style="margin:0 0 14px;">Your appointment is confirmed for:</p>
-        <p style="margin:0 0 18px;font-size:17px;font-weight:bold;color:${NAVY};">${w}</p>
-        <p style="margin:0;">Sign in to your account to join, reschedule, or see the details.</p>`,
-      cta: { label: "Go to my account", href: `${siteUrl()}/portal` },
+        <p style="margin:0 0 14px;">Your appointment is confirmed for:</p>${timeBlock(w, minutes)}
+        <p style="margin:0 0 14px;">When it's time, press the button and sign in. ${HOW_TO_JOIN}</p>
+        <p style="margin:0;">You can reschedule, or add it to your calendar, <a href="${siteUrl()}/portal/appointments" style="color:${TEAL};">in your account</a>.</p>`,
+      cta: { label: "Join meeting", href: joinUrl() },
+      footerNote: JOIN_NOTE,
     }),
     text: textShell([
       `Your appointment is confirmed for ${w}.`,
+      about(minutes),
       "",
-      "Sign in to your account to join, reschedule, or see the details:",
-      `${siteUrl()}/portal`,
-    ]),
+      `When it's time, join here and sign in: ${joinUrl()}`,
+      HOW_TO_JOIN,
+      "",
+      "Reschedule, or add it to your calendar, in your account:",
+      `${siteUrl()}/portal/appointments`,
+    ], { footer: "The link opens our sign-in page. Nobody can join from this email alone." }),
   };
 }
 
-export function reminder24h(startsAt: Date): Email {
+export function reminder24h(startsAt: Date, minutes = SESSION_MINUTES): Email {
   const w = when(startsAt);
   return {
     subject: "Your appointment tomorrow",
@@ -235,17 +261,21 @@ export function reminder24h(startsAt: Date): Email {
       preheader: "A reminder of your upcoming appointment.",
       heading: "Your appointment is tomorrow",
       body: `
-        <p style="margin:0 0 14px;">This is a reminder of your appointment:</p>
-        <p style="margin:0 0 18px;font-size:17px;font-weight:bold;color:${NAVY};">${w}</p>
+        <p style="margin:0 0 14px;">This is a reminder of your appointment:</p>${timeBlock(w, minutes)}
+        <p style="margin:0 0 14px;">When it's time, press the button and sign in. You can also
+        <a href="${siteUrl()}/portal" style="color:${TEAL};">see it in your account</a>.</p>
         <p style="margin:0;">If you can no longer attend, please let us know as soon as you can.
         As it is less than ${NOTICE_PERIOD} away, the session counts as used if cancelled, but if
         something urgent has come up, message us and we will be fair.</p>`,
-      cta: { label: "View my appointment", href: `${siteUrl()}/portal` },
+      cta: { label: "Join meeting", href: joinUrl() },
       footerNote: "You can turn these reminders off at any time in your account settings.",
     }),
     text: textShell(
       [
         `This is a reminder of your appointment on ${w}.`,
+        about(minutes),
+        "",
+        `When it's time, join here and sign in: ${joinUrl()}`,
         "",
         "If you can no longer attend, please let us know as soon as you can.",
         `As it is less than ${NOTICE_PERIOD} away, the session counts as used if cancelled, but if`,
@@ -258,7 +288,7 @@ export function reminder24h(startsAt: Date): Email {
   };
 }
 
-export function reminder1h(startsAt: Date): Email {
+export function reminder1h(startsAt: Date, minutes = SESSION_MINUTES): Email {
   const w = when(startsAt);
   return {
     subject: "Your appointment is soon",
@@ -266,19 +296,21 @@ export function reminder1h(startsAt: Date): Email {
       preheader: "Your appointment starts shortly.",
       heading: "Your appointment is soon",
       body: `
-        <p style="margin:0 0 14px;">Your appointment starts at:</p>
-        <p style="margin:0 0 18px;font-size:17px;font-weight:bold;color:${NAVY};">${w}</p>
-        <p style="margin:0;">Sign in a few minutes beforehand — your joining link is waiting
-        in your account.</p>`,
-      cta: { label: "Join from my account", href: `${siteUrl()}/portal` },
+        <p style="margin:0 0 14px;">Your appointment starts at:</p>${timeBlock(w, minutes)}
+        <p style="margin:0 0 14px;">Press the button a few minutes beforehand and sign in. ${HOW_TO_JOIN}</p>
+        <p style="margin:0;">If the button doesn't work, you can join from <a href="${siteUrl()}/portal" style="color:${TEAL};">your account</a>.</p>`,
+      cta: { label: "Join meeting", href: joinUrl() },
       footerNote: "You can turn these reminders off at any time in your account settings.",
     }),
     text: textShell(
       [
         `Your appointment starts at ${w}.`,
+        about(minutes),
         "",
-        "Sign in a few minutes beforehand — your joining link is waiting in your account:",
-        `${siteUrl()}/portal`,
+        `Join here a few minutes beforehand, and sign in: ${joinUrl()}`,
+        HOW_TO_JOIN,
+        "",
+        `You can also join from your account: ${siteUrl()}/portal`,
       ],
       { footer: "You can turn these reminders off at any time in your account settings." }
     ),
@@ -325,7 +357,7 @@ export function appointmentCancelled(startsAt: Date, o: { by: "client" | "servic
 }
 
 /** An appointment was moved to a new time. */
-export function appointmentMoved(startsAt: Date): Email {
+export function appointmentMoved(startsAt: Date, minutes = SESSION_MINUTES): Email {
   const w = when(startsAt);
   return {
     subject: "Your appointment has changed",
@@ -333,17 +365,21 @@ export function appointmentMoved(startsAt: Date): Email {
       preheader: "Your new appointment time is in your account.",
       heading: "Your appointment has moved",
       body: `
-        <p style="margin:0 0 14px;">Your appointment is now on:</p>
-        <p style="margin:0 0 18px;font-size:17px;font-weight:bold;color:${NAVY};">${w}</p>
-        <p style="margin:0;">Sign in to your account to join or see the details.</p>`,
-      cta: { label: "Go to my account", href: `${siteUrl()}/portal/appointments` },
+        <p style="margin:0 0 14px;">Your appointment is now on:</p>${timeBlock(w, minutes)}
+        <p style="margin:0;">When it's time, press the button and sign in. If you saved the old time to your
+        calendar, <a href="${siteUrl()}/portal/appointments" style="color:${TEAL};">get the new one from your account</a>.</p>`,
+      cta: { label: "Join meeting", href: joinUrl() },
+      footerNote: JOIN_NOTE,
     }),
     text: textShell([
       `Your appointment is now on ${w}.`,
+      about(minutes),
       "",
-      "Sign in to your account to join or see the details:",
+      `When it's time, join here and sign in: ${joinUrl()}`,
+      "",
+      "If you saved the old time to your calendar, get the new one from your account:",
       `${siteUrl()}/portal/appointments`,
-    ]),
+    ], { footer: "The link opens our sign-in page. Nobody can join from this email alone." }),
   };
 }
 
@@ -553,16 +589,27 @@ export function clientWaiting(startsAt: Date): Email {
 
 /** The month's free video allowance is running down. To the owner. */
 export function videoAllowance(o: { percent: number; minutes: number; includedMinutes: number; gb: number; includedGb: number; fallbackAt: number }): Email {
-  const lines = [
-    `ThrivMeet has used about ${o.percent}% of this month's video allowance.`,
+  return allowance(`Video sessions: ${o.percent}% of this month's allowance used`, `${o.percent}% of this month's video allowance used`, [
+    `ThrivMeet has used about ${o.percent}% of LiveKit's allowance for this month.`,
     `Time: about ${Math.round(o.minutes).toLocaleString("en-GB")} of ${o.includedMinutes.toLocaleString("en-GB")} minutes. Data: about ${o.gb.toFixed(1)} of ${o.includedGb} GB. These are our own estimates; LiveKit's website has the exact figures.`,
-    `From ${o.fallbackAt}%, new bookings use the practitioner's own meeting room if they have one. On the free plan calls stop working when the allowance is gone, and nothing is charged. It starts again on the 1st.`,
-  ];
+    `From ${o.fallbackAt}%, new bookings use direct calls if those are on, or the practitioner's own meeting room if they have one. On the free plan calls stop working when the allowance is gone, and nothing is charged. It starts again on the 1st.`,
+  ]);
+}
+
+/** The same for Cloudflare's relay, which charges past its allowance rather than stopping. */
+export function relayAllowance(o: { percent: number; gb: number; includedGb: number; fallbackAt: number }): Email {
+  return allowance(`Direct video calls: ${o.percent}% of this month's allowance used`, `${o.percent}% of this month's relay allowance used`, [
+    `Direct calls have used about ${o.percent}% of Cloudflare's relay allowance for this month: about ${o.gb.toFixed(1)} of ${o.includedGb.toLocaleString("en-GB")} GB. That is our own estimate; Cloudflare's website has the exact figure.`,
+    `Cloudflare doesn't stop at the allowance: it charges for what goes over it. From ${o.fallbackAt}%, new meetings use LiveKit instead when the service is chosen automatically. To stop using the relay altogether, turn direct calls off on the Meetings page. The allowance starts again on the 1st.`,
+  ]);
+}
+
+function allowance(subject: string, heading: string, lines: string[]): Email {
   return {
-    subject: `Video sessions: ${o.percent}% of this month's allowance used`,
+    subject,
     html: shell({
       preheader: "ThrivMeet usage this month.",
-      heading: `${o.percent}% of this month's video allowance used`,
+      heading,
       body: lines.map((l) => `<p style="margin:0 0 12px;">${l}</p>`).join(""),
       cta: { label: "See ThrivMeet usage", href: `${siteUrl()}/admin/meet` },
       showCrisis: false,

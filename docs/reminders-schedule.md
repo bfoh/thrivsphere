@@ -9,8 +9,9 @@
 - **24-hour reminder:** sent within ±90 minutes of 24 hours before.
 - **1-hour reminder:** sent within ±30 minutes of 1 hour before.
 
-None of these emails contains the joining link or any personal detail. The
-link is only shown in the client's account under **Appointments**.
+None of these emails contains a meeting's address or any personal detail. Their
+**Join meeting** button goes to `/join`, the same for everyone, which asks the
+client to sign in and then finds their own session.
 
 ## The job
 

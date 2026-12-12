@@ -1,8 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { Track, type Participant } from "livekit-client";
-import { useIsMuted } from "@livekit/components-react";
 import { assignWorksheet } from "@/app/actions/worksheets";
 import { initialResourceState } from "@/lib/resources-state";
 import type { Requests } from "@/lib/meet/http";
@@ -10,6 +8,7 @@ import type { Person } from "@/lib/meet/service";
 import type { OkSnapshot } from "./api";
 import type { Call, ChatItem } from "./call";
 import { CHAT_LIMIT } from "./call";
+import type { Member } from "./engine";
 import type { NotesStatus, PrivateNotes } from "./notes";
 import { ACCEPT, isImage, sizeLabel } from "./files";
 import { Dialog, Icon, IconButton, Menu, MenuItem, Switch, initials, timeOf } from "./ui";
@@ -33,20 +32,27 @@ export function ChatPanel({ call, chat, people, myId, allowed }: { call: Call; c
   const [over, setOver] = React.useState(false);
   const end = React.useRef<HTMLDivElement>(null);
   const file = React.useRef<HTMLInputElement>(null);
+  // How many had been seen when they scrolled up to read something, or null while at the bottom.
+  const [seen, setSeen] = React.useState<number | null>(null);
+  const reading = seen !== null;
+  const latest = chat.at(-1)?.from === myId;
   React.useEffect(() => {
     // Braces matter: newer browsers return a promise here, which React would
-    // take for a clean-up function.
-    end.current?.scrollIntoView({ block: "end" });
-  }, [chat.length]);
+    // take for a clean-up function. Someone reading back isn't pulled away.
+    if (!reading || latest) {
+      end.current?.scrollIntoView({ block: "end" });
+    }
+  }, [chat.length, reading, latest]);
+  const fresh = seen === null ? 0 : Math.max(0, chat.length - seen);
   const send = async () => {
     const t = text;
     if (!t.trim()) return;
     setText("");
     try {
       await call.say(t);
-    } catch {
+    } catch (err) {
       setText(t);
-      call.notify("That message didn't send. Please try again.", { tone: "warn" });
+      call.notify((err as Error).message, { tone: "warn" });
     }
   };
   return (
@@ -63,7 +69,7 @@ export function ChatPanel({ call, chat, people, myId, allowed }: { call: Call; c
       }}
     >
       <p className="tm-fine">Messages and files last only as long as the meeting. They are not saved, and someone who joins later won&apos;t see earlier ones.</p>
-      <div className="tm-messages" role="log" aria-label="Messages">
+      <div className="tm-messages" role="log" aria-label="Messages" onScroll={(e) => { const d = e.currentTarget; const up = d.scrollHeight - d.scrollTop - d.clientHeight > 90; setSeen((s) => (up ? (s ?? chat.length) : null)); }}>
         {chat.length === 0 && <p className="tm-empty">No messages yet.</p>}
         {chat.map((m, i) => {
           const mine = m.from === myId;
@@ -77,6 +83,7 @@ export function ChatPanel({ call, chat, people, myId, allowed }: { call: Call; c
         })}
         <div ref={end} />
       </div>
+      {reading && <button type="button" className="tm-btn tm-latest" onClick={() => end.current?.scrollIntoView({ block: "end" })}>{fresh ? `${fresh} new message${fresh === 1 ? "" : "s"}` : "Go to the latest"}</button>}
       {allowed ? (
         <form onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <IconButton icon="clip" label="Send a file" size={19} tone="plain" onClick={() => file.current?.click()} />
@@ -116,7 +123,10 @@ function FileItem({ item }: { item: Extract<ChatItem, { kind: "file" }> }) {
 
 /* --------------------------------------------------------------- people */
 
-export function PeoplePanel({ snap, live, myId, doHost, publicId, onCopied }: { snap: OkSnapshot; live: Participant[]; myId: string; doHost: DoHost; publicId: string; onCopied: (text: string) => void }) {
+/** "waiting 4 min", for whoever is at the door. */
+export const waited = (ms: number) => (ms < 60_000 ? "just arrived" : `waiting ${Math.floor(ms / 60_000)} min`);
+
+export function PeoplePanel({ snap, now, live, myId, doHost, publicId, onCopied }: { snap: OkSnapshot; now: number; live: Member[]; myId: string; doHost: DoHost; publicId: string; onCopied: (text: string) => void }) {
   const people = new Map((snap.people ?? []).map((p) => [p.id, p]));
   const host = snap.host;
   const isHost = snap.role === "host";
@@ -130,7 +140,7 @@ export function PeoplePanel({ snap, live, myId, doHost, publicId, onCopied }: { 
             {host.waiting.map((w) => (
               <li key={w.id}>
                 <span className="tm-dot">{initials(w.name)}</span>
-                <span>{w.name}<small>{w.role === "guest" ? "Guest" : snap.kind === "team" ? "Colleague" : "Client"}, since {timeOf(w.since)}</small></span>
+                <span>{w.name}<small>{w.role === "guest" ? "Guest" : snap.kind === "team" ? "Colleague" : "Client"}, {waited(now - Date.parse(w.since))}</small></span>
                 <button type="button" className="tm-btn tm-btn-main" onClick={() => void doHost({ do: "admit", id: w.id })}>Let in</button>
                 <button type="button" className="tm-btn" onClick={() => void doHost({ do: "reject", id: w.id })}>Not now</button>
               </li>
@@ -141,14 +151,14 @@ export function PeoplePanel({ snap, live, myId, doHost, publicId, onCopied }: { 
       <section aria-label="In the meeting">
         <h3>In the meeting <span>{live.length}</span></h3>
         <ul>
-          {live.map((p) => <PersonRow key={p.identity} participant={p} person={people.get(p.identity)} me={p.identity === myId} snap={snap} doHost={doHost} />)}
+          {live.map((p) => <PersonRow key={p.id} member={p} person={people.get(p.id)} me={p.id === myId} snap={snap} doHost={doHost} />)}
         </ul>
       </section>
       {host && (
         <>
           <section aria-label="Invitations">
             <h3>Invite</h3>
-            <button type="button" className="tm-btn" onClick={() => setInviting(true)}><Icon name="link" size={18} /> Invite a guest</button>
+            {host.guestsAllowed ? <button type="button" className="tm-btn" onClick={() => setInviting(true)}><Icon name="link" size={18} /> Invite a guest</button> : <p className="tm-fine">Guests are switched off in the settings.</p>}
             {snap.kind === "team" && (
               <button type="button" className="tm-btn" onClick={() => void navigator.clipboard.writeText(`${location.origin}/meet/${publicId}`).then(() => onCopied("Link copied. Colleagues sign in to use it."))}><Icon name="link" size={18} /> Copy link for colleagues</button>
             )}
@@ -177,17 +187,17 @@ export function PeoplePanel({ snap, live, myId, doHost, publicId, onCopied }: { 
   );
 }
 
-function PersonRow({ participant, person, me, snap, doHost }: { participant: Participant; person: Person | undefined; me: boolean; snap: OkSnapshot; doHost: DoHost }) {
-  const micOff = useIsMuted({ participant, source: Track.Source.Microphone });
-  const camOff = useIsMuted({ participant, source: Track.Source.Camera });
-  const id = participant.identity;
+function PersonRow({ member, person, me, snap, doHost }: { member: Member; person: Person | undefined; me: boolean; snap: OkSnapshot; doHost: DoHost }) {
+  const { id } = member;
+  const micOff = !member.mic;
+  const camOff = !member.camera && !member.held;
   const actOn = !me && !!snap.host && !!person && person.role !== "host" && (snap.role === "host" || person.role !== "cohost");
   const role = !person ? "" : person.role === "host" ? "Host" : person.role === "cohost" ? "Co-host" : person.role === "guest" ? "Guest" : snap.kind === "team" ? "" : "Client";
   return (
     <li>
       <span className="tm-dot">{initials(person?.name ?? "")}</span>
       <span>{person?.name ?? "Joining…"}{me && " (you)"}<small>{role}{person?.hand ? `${role ? ", " : ""}hand raised` : ""}</small></span>
-      <Signal participant={participant} />
+      <Signal signal={member.signal} />
       <span className="tm-state" role="img" aria-label={micOff ? "Microphone off" : "Microphone on"} data-off={micOff || undefined}><Icon name={micOff ? "micOff" : "mic"} size={17} /></span>
       <span className="tm-state" role="img" aria-label={camOff ? "Camera off" : "Camera on"} data-off={camOff || undefined}><Icon name={camOff ? "cameraOff" : "camera"} size={17} /></span>
       {actOn && person && (
@@ -271,7 +281,9 @@ export function Notes({ panel: { draft, state }, rows = 10 }: { panel: PrivateNo
 
 const SPACE = { yes: "Somewhere private", partly: "Partly private", no: "Not somewhere private" };
 
-export function SessionPanel({ snap, panel, sheets, doHost, now }: { snap: OkSnapshot; panel: PrivateNotes; sheets: SheetChoice[]; doHost: DoHost; now: number }) {
+export function SessionPanel({ snap, panel, sheets, doHost, now, sharing, onTogether }: { snap: OkSnapshot; panel: PrivateNotes; sheets: SheetChoice[]; doHost: DoHost; now: number; sharing: boolean; onTogether: (() => void) | null }) {
+  // Sharing a whole screen would show these to whoever is watching.
+  const [shownAnyway, setShownAnyway] = React.useState(false);
   const ends = Date.parse(snap.endsAt);
   const left = Math.ceil((ends - now) / 60_000);
   const next = snap.host?.nextAt;
@@ -289,7 +301,20 @@ export function SessionPanel({ snap, panel, sheets, doHost, now }: { snap: OkSna
         <div className="tm-row">{[5, 10, 15].map((m) => <button key={m} type="button" className="tm-btn" onClick={() => void doHost({ do: "extend", minutes: m })}>Add {m} min</button>)}</div>
         <p className="tm-fine">Only you can see this countdown.</p>
       </section>
-      {snap.kind === "session" && (
+      {onTogether && (
+        <section aria-label="Together">
+          <h3>Together</h3>
+          <button type="button" className="tm-btn" onClick={onTogether}><Icon name="breath" size={18} /> Breathing, a quiet timer, a question</button>
+        </section>
+      )}
+      {snap.kind === "session" && sharing && !shownAnyway && (
+        <section aria-label="Private notes hidden">
+          <h3>Your notes are hidden</h3>
+          <p className="tm-fine">You&apos;re sharing your screen, and anything on it could be seen. Stop sharing to see them again.</p>
+          <button type="button" className="tm-btn" onClick={() => setShownAnyway(true)}>Show them anyway</button>
+        </section>
+      )}
+      {snap.kind === "session" && (!sharing || shownAnyway) && (
         <>
           <section aria-label="Check-in">
             <h3>Check-in</h3>

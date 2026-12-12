@@ -6,9 +6,10 @@ import { getDb } from "@/db";
 import { recordAudit } from "@/lib/audit";
 import { ForbiddenError, UnauthenticatedError } from "@/lib/authz";
 import { requireCapability } from "@/lib/guard";
-import type { MeetFormState } from "@/lib/meet/admin-state";
+import type { Check, MeetFormState } from "@/lib/meet/admin-state";
+import { runChecks } from "@/lib/meet/checks";
 import { meetService, thrivMeetConfigured } from "@/lib/meet/server";
-import { turnConfig } from "@/lib/meet/turn";
+import { turnConfig, type IceServer } from "@/lib/meet/turn";
 import { saveSettings } from "@/lib/meet/usage-store";
 import { zonedTimeToUtc } from "@/lib/time";
 
@@ -92,5 +93,15 @@ export async function saveMeetSettings(_prev: MeetFormState, formData: FormData)
     return { status: "ok", message: "Saved." };
   } catch (err) {
     return refused(err);
+  }
+}
+
+/** Try out both video services. The relay pass it returns lasts two minutes, for the page to call itself with. */
+export async function checkMeetings(): Promise<{ checks: Check[]; servers: IceServer[]; error?: string }> {
+  try {
+    const actor = await requireCapability("meet:manage", { entity: "meeting_settings", action: "view", detail: "tested the video services" });
+    return await runChecks(actor.userId);
+  } catch (err) {
+    return { checks: [], servers: [], error: refused(err).message };
   }
 }

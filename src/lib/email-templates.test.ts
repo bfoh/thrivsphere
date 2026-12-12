@@ -90,6 +90,17 @@ describe("every client email", () => {
     }
   });
 
+  it("has a button to join with, and nothing in it that finds one meeting", () => {
+    for (const e of [bookingConfirmation(when), reminder24h(when), reminder1h(when), appointmentMoved(when)]) {
+      for (const part of [e.html, e.text]) {
+        assert.match(part, /https:\/\/thrivsphere\.org\/join(?![\w/?#-])/, `${e.subject}: nowhere to join`);
+        assert.ok(!/\/meet\/|livekit|cloudflare/i.test(part), `${e.subject}: leaked a meeting address`);
+      }
+      assert.match(e.html, />\s*Join meeting\s*</);
+      assert.match(e.text, /50 minutes, online\. UK time\./);
+    }
+  });
+
   it("keeps the subject line neutral about why the person is in touch", () => {
     for (const e of clientEmails()) {
       assert.ok(

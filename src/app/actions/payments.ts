@@ -16,6 +16,7 @@ import {
   bookingRoute,
   holdTimes,
   sessionsRemaining,
+  SESSION_MINUTES,
 } from "@/lib/allocation";
 import {
   getClientCredits,
@@ -35,7 +36,6 @@ import { penceLabel } from "@/lib/discounts";
 import { sendEmail } from "@/lib/email";
 import { bookingConfirmation, sessionsAdded } from "@/lib/email-templates";
 import { getOnboardingState } from "@/lib/onboarding";
-import { SESSION_MINUTES } from "@/lib/queries/availability";
 import { formatAppointment } from "@/lib/slot-groups";
 import { policies } from "@/data/policies";
 import type { PaymentState } from "@/lib/payment-state";

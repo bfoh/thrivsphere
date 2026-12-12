@@ -22,7 +22,8 @@ export type Op =
 
 const MAX_STROKES = 1500;
 const MAX_POINTS = 4000;
-const SURFACE = /^(board|TR_[A-Za-z0-9_]{1,60})$/;
+/** LiveKit names a shared screen TR_…; a direct call gives it a uuid. */
+const SURFACE = /^(board|TR_[A-Za-z0-9_]{1,60}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const ID = /^[A-Za-z0-9-]{6,40}$/;
 const whole = (n: unknown, max: number) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max;
 const points = (p: unknown): p is number[] => Array.isArray(p) && p.length >= 2 && p.length <= 2000 && p.length % 2 === 0 && p.every((n) => whole(n, 10_000));

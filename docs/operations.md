@@ -190,6 +190,7 @@ the pages, so they always need a redeploy.
 | `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_REDIRECT_URI`, `MAIL_ENCRYPTION_KEY` | Mail in the back office (`docs/lark-mail.md`). If the encryption key changes, everyone has to connect Lark again; nothing else is lost |
 | `LARK_WEBHOOK_VERIFICATION_TOKEN`, `LARK_WEBHOOK_ENCRYPT_KEY`, `LARK_MAIL_DOMAIN`, `LARK_MONTHLY_CALL_LIMIT` | Optional settings for mail, explained in `.env.example` |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | ThrivMeet, our own video calls (`docs/thrivmeet.md`). All three or none; without them sessions use each practitioner's own room |
+| `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_KEY_API_TOKEN` | Optional. Direct video calls (`docs/thrivmeet.md`, step 6). Both or neither |
 | `BOOKING_REQUIRES_PAYMENT` | `true` means clients must buy a session before choosing a time. Anything else (the default) lets them book and pay afterwards. The first appointment is the Initial Wellbeing Needs Review: Review credit pays only for it, and the Review can be bought once |
 
 ## Backups and recovery
@@ -278,6 +279,8 @@ the pages, so they always need a redeploy.
       It only adds a table. Applied 12 December 2026.
 - [x] Apply migration `0021_thrivmeet` (ThrivMeet video calls). Done 12 December 2026.
 - [ ] Connect LiveKit, so ThrivMeet can be used: `docs/thrivmeet.md`.
+- [ ] Apply migration `0022_thrivmeet_direct` **before** deploying direct video calls. It only adds things.
+- [ ] Optional: connect Cloudflare for direct calls (`docs/thrivmeet.md`, step 6).
 - [ ] Follow `docs/lark-mail.md` to connect Lark.
 - [ ] Patience checks the new *Your emergency contact* section of the Privacy
       Policy (1.5.0) and decides the §15.5 items: the lawful basis for holding

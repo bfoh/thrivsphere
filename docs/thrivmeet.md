@@ -1,8 +1,14 @@
 # ThrivMeet
 
-Our own video calls, inside the website. Sound, picture and screen sharing
-travel through LiveKit; everything about who may come in, and when, is decided
-by our own server.
+Our own video calls, inside the website. Everything about who may come in, and
+when, is decided by our own server. Sound, picture and screen sharing travel by
+one of two services:
+
+- **LiveKit.** Any number of people. The default.
+- **Direct calls.** Two people only, from one browser to the other, with
+  Cloudflare's relay passing it along. Off until you set it up and switch it on.
+
+The page looks the same either way, and the address never changes.
 
 Google Meet, Zoom and any other link still work exactly as before. ThrivMeet is
 one more choice, and a saved link stays with a ThrivMeet session as its backup.
@@ -61,10 +67,53 @@ New bookings use it from then on; tick the box to change sessions already booked
 One session can be changed at **Appointments → Manage**. Keep a Zoom or Google
 Meet link saved beside it as the backup.
 
+### 6. Direct calls, if you want them
+
+A second service means sessions can carry on when LiveKit has trouble, and
+two-person sessions need not use LiveKit's 5,000 minutes.
+
+1. Sign in at <https://dash.cloudflare.com>, with an account the business owns.
+   **Realtime → TURN Server → Create**. Cloudflare may ask for a payment card:
+   its documentation doesn't say. The first 1,000 GB a month is free, then $0.05
+   a GB, and **it doesn't stop at the allowance** as LiveKit's free plan does.
+2. Copy the **key ID** and the **API token**. The token is shown once. Make a
+   second key for testing rather than sharing this one.
+3. Accept Cloudflare's data processing terms if your account doesn't already
+   have them. Cloudflare doesn't promise that relayed calls stay in the EU; they
+   are encrypted between the two browsers.
+4. In Vercel, for **Production** only, then redeploy:
+
+   | Name | Value |
+   |---|---|
+   | `CLOUDFLARE_TURN_KEY_ID` | the key ID |
+   | `CLOUDFLARE_TURN_KEY_API_TOKEN` | the API token. Mark it **Sensitive** |
+
+5. **Meetings → Run the tests.** Every line should say *Working*.
+6. Tick **Direct calls** and save. Start a team call using *A direct call*, and
+   open it on two devices on different networks: one on Wi-Fi, one on mobile data.
+7. Only then choose what new meetings use:
+
+   | Setting | What it does |
+   |---|---|
+   | LiveKit for everything | Direct calls are used only for a team call you choose them for, or as the backup |
+   | Direct calls for two people | LiveKit still carries anything with a guest |
+   | Choose for me | Two people: direct. More: LiveKit. Uses the other one if the first is near its allowance, or has failed several times in the last day |
+
+**Let a failing call move** is separate, and off to begin with. With it on, a
+call in trouble offers *Try backup connection* after about eight seconds and
+moves by itself after about twenty. Both people are told. Sound and picture stop
+for a few seconds while it happens.
+
+**To go back:** set *LiveKit for everything* and untick *Direct calls*. New
+meetings change at once; calls already going on finish as they are. Nothing
+needs to be deployed.
+
 ## How a session goes
 
-1. The client opens **Join session** in their account. The email says only that
-   there is a session and when: a joining link is never put in an email.
+1. The client presses **Join meeting** in their email, or **Join session** in
+   their account. The button in every email is the same address,
+   `thrivsphere.org/join`: it asks them to sign in, then finds their own session.
+   A meeting's own address is never put in an email.
 2. They check their camera, microphone, speaker and connection, then ask to
    join. The door opens 15 minutes early (Meetings → settings).
 3. The practitioner is told: in the meeting, across the top of the back office
@@ -86,9 +135,13 @@ ThrivMeet can't be reached, the page offers the backup room.
 still going isn't cut off at that moment. It is closed by the next hourly run.
 The practitioner can add time, up to an hour.
 
+**Moving between the two services** can't happen more than three times in one
+meeting, or twice within twenty seconds. If a third person is let in to a direct
+call, everyone moves to LiveKit.
+
 ## Privacy
 
-- Sound, picture, shared screens, chat, files and drawings are end-to-end
+- **On LiveKit,** sound, picture, shared screens, chat, files and drawings are end-to-end
   encrypted: LiveKit passes them on and can't open them. If a browser can't do
   that, it isn't let in; encryption is never quietly turned off. Our server
   holds each meeting's key, encrypted, and gives it only to people let in, so
@@ -96,18 +149,35 @@ The practitioner can add time, up to an hour.
   (For developers: LiveKit's library 2.26.3 marks decrypted chat as
   "unencrypted". It is a wrong label, not a leak: the packets were checked on the
   wire. But it means a message's label can't be used as proof of anything.)
+- **In a direct call** everything goes from one browser to the other, encrypted
+  between them. The relay passes on what it can't open. Our server introduces the
+  two browsers, so this too protects against Cloudflare and the network, not
+  against our own systems. The introductions are stored encrypted, deleted
+  as soon as they have been read, and any left over go at the next hourly run.
+- **Keep internet addresses private** is on to begin with: every direct call
+  then goes through the relay at both ends, so neither person's browser is told
+  where the other is connecting from. If the relay can't be reached the call
+  fails rather than connecting another way. Turning this off is a decision for
+  whoever is responsible for data protection.
+- **What a host can't do in a direct call.** On LiveKit, a server in the middle
+  stops a muted or restricted person from sending. Between two browsers there
+  isn't one. Mute is a request the other browser carries out, and chat or
+  sharing that is switched off is refused by the browser receiving it. Removing
+  someone and ending the meeting are final on both.
 - LiveKit does see which connection is which, by a random id, and when. It is
   never sent a name, an email address, an appointment or what a meeting is for.
 - Nothing is recorded. Chat, files and drawings are gone when the meeting ends.
 - Kept by us: who came and when, how good the connection was, the client's
-  check-in and the practitioner's notes (both encrypted), and any rating.
+  check-in and the practitioner's notes (both encrypted), and any rating. For a
+  call that failed: which service, at what stage and the kind of browser.
 - Private notes go straight from the practitioner's browser to our server.
   Clients, guests, co-hosts and managers can't open them.
 - Nobody can turn on someone else's microphone or camera. A host can mute
   someone or ask.
 
-LiveKit is a processor of personal data. Add it to the record of processing, and
-check whether the privacy policy should name it.
+LiveKit is a processor of personal data, and so is Cloudflare if direct calls are
+used. Add them to the record of processing, and
+check whether the privacy policy should name them.
 
 ## Cost
 
@@ -132,6 +202,15 @@ to 400 by data before the extra applies. Nothing here buys or changes a
 plan; a person has to do it on LiveKit's website, and then update the limits in
 Meetings → settings. (Prices checked 12 December 2026.)
 
+**Direct calls** use none of this. A relayed 50-minute session is roughly 0.6 to
+1.2 GB counted once for each person receiving it, so Cloudflare's free 1,000 GB
+is several hundred sessions a month. Cloudflare counts other Realtime use in the
+same allowance. The Meetings page estimates ours, warns by email at the same
+percentages, and links to Cloudflare's own figures.
+
+**Vercel and Neon:** while a call is on, each browser asks our server for news
+every few seconds. Two people for 50 minutes is under 2,000 small requests.
+
 **Moving to our own server:** LiveKit's server is free software. Run it, change
 the three variables, and nothing else changes.
 
@@ -154,8 +233,8 @@ person's consent, with the exact words they agreed to. Before building them:
   impact assessment first, and ask everyone every time, with "no" costing them
   nothing.
 
-Also left out for now: polls and breakout rooms. Neither helps a one-to-one
-session.
+Also left out: breakout rooms. They would need several LiveKit rooms run as one
+meeting, and don't help one-to-one sessions.
 
 ## For developers
 
@@ -163,10 +242,17 @@ session.
 |---|---|
 | `src/lib/meet/rules.ts` | Every decision about who may do what, with no database or network |
 | `src/lib/meet/service.ts` | Carries them out. Routes, webhooks and the hourly job all go through it |
+| `src/lib/meet/engines.ts` | Which service carries a meeting, and when it may move. Only our server decides |
 | `src/lib/meet/livekit.ts` | The only file that talks to LiveKit |
+| `src/lib/meet/turn.ts` | The only file that talks to Cloudflare |
+| `src/lib/meet/direct.ts` | Introduces the two browsers in a direct call, through our own database |
+| `src/lib/meet/checks.ts` | The tests on the Meetings page |
 | `src/lib/meet/server.ts` | What bookings and pages use: `joinHref`, `meetingFollowsAppointment` |
 | `src/app/api/meet/`, `src/app/api/webhooks/livekit/` | The meeting page's requests; LiveKit's messages |
-| `src/app/meet/`, `src/components/meet/` | The page. `call.ts` is the connection, without React |
+| `src/app/meet/`, `src/components/meet/` | The page. `call.ts` is the meeting, without React, and knows neither service |
+| `src/components/meet/engine.ts` | What a service has to be able to do |
+| `engine-livekit.ts`, `engine-direct.ts`, `link.ts` | The two services. Each is downloaded only when used |
+| `src/app/join/` | Where the button in every email goes |
 | `src/db/schema/meetings.ts` | Tables |
 
 - A pass into the room lasts 60 seconds, is for one person and one room, and is
@@ -178,6 +264,12 @@ session.
   and is kept in the repository. Backgrounds aren't offered on a computer with no
   graphics acceleration, and switch themselves off, saying so, if they make the
   page slow.
+- **Never record or log what browsers send through `meeting_signals`.** It holds
+  internet addresses and encryption fingerprints.
+- With *Keep internet addresses private* on, `direct.ts` also strips anything but
+  relayed routes from what it passes on, so an altered page can't give them away.
+- Migration `0022_thrivmeet_direct` must be applied before this code is deployed.
+  It only adds things, so the version before it goes on working.
 - Tests: `npx tsx --test 'src/lib/meet/*.test.ts' 'src/components/meet/*.test.ts'`.
 - To run it all locally, start LiveKit's own server with `livekit-server --dev`
   and set `LIVEKIT_URL=ws://localhost:7880`, key `devkey`, secret `secret`. Point

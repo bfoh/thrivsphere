@@ -43,6 +43,8 @@ const PATHS = {
   bin: <path d="M5 7h14M10 4.5h4M7 7l.8 11.5a1.5 1.5 0 0 0 1.5 1.5h5.4a1.5 1.5 0 0 0 1.5-1.5L17 7" />,
   download: <path d="M12 4.5v10m0 0 4-4m-4 4-4-4M5 19.5h14" />,
   star: <path d="m12 4 2.4 5.1 5.6.7-4.1 3.8 1.1 5.5-5-2.7-5 2.7 1.1-5.5L4 9.8l5.6-.7z" />,
+  breath: <><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="6" opacity="0.6" /><circle cx="12" cy="12" r="9" opacity="0.3" /></>,
+  swap: <path d="M5 8.5h12.5M14 5l3.5 3.5L14 12M19 15.5H6.5M10 12l-3.5 3.5L10 19" />,
   minimise: <path d="M6 12h12" />,
 } satisfies Record<string, React.ReactNode>;
 

@@ -5,7 +5,7 @@ import Image from "next/image";
 import type { LocalVideoTrack } from "livekit-client";
 import type { OkSnapshot } from "./api";
 import { post } from "./api";
-import { alreadyAllowed, backgroundsReady, canChooseSpeaker, checkConnection, chime, problemHelp, useDevices, useLevel, type Background, type Choices, type Devices, type Media, type Speed } from "./media";
+import { alreadyAllowed, backgroundsReady, canChooseSpeaker, checkConnection, chime, insideApp, keepBackground, ownBackground, problemHelp, useDevices, useLevel, type Background, type Choices, type Devices, type Media, type Speed } from "./media";
 import { Dialog, Icon, IconButton, dayOf, initials, timeOf, untilText, useNow } from "./ui";
 
 export type JoinAs = "camera" | "voice" | "sound";
@@ -65,6 +65,10 @@ export function Prejoin({ id, snap, offset, media, practitioner, busy, error, on
   const help = problem && problemHelp(kind, problem);
   const host = snap.role === "host";
   const back = !host && snap.admission === "admitted";
+  const [speaker, setSpeaker] = React.useState<boolean | null>(null);
+  const [line, setLine] = React.useState<Speed["verdict"] | "failed" | null>(null);
+  const [heard, setHeard] = React.useState(false);
+  if (level > 0.12 && !heard) setHeard(true);
   const joinLabel = host ? "Start the meeting" : back ? "Rejoin" : "Ask to join";
 
   return (
@@ -106,12 +110,14 @@ export function Prejoin({ id, snap, offset, media, practitioner, busy, error, on
           </div>
         )}
         <div className="tm-checks">
-          <SpeakerTest speaker={media.choices.speaker} />
-          <ConnectionTest address={snap.media} />
+          <SpeakerTest speaker={media.choices.speaker} onAnswer={setSpeaker} />
+          <ConnectionTest address={snap.media} onAnswer={setLine} />
         </div>
+        <Readiness mic={!media.mic.tried ? null : media.mic.on ? (heard ? true : null) : false} camera={!media.camera.tried ? null : media.camera.on} speaker={speaker} line={line === null ? null : line !== "poor" && line !== "failed"} />
       </section>
 
       <section className="tm-pre-about">
+        <InsideApp />
         <p className="tm-when">
           {dayOf(snap.startsAt)}
           <strong>{timeOf(snap.startsAt)} to {timeOf(snap.endsAt)}</strong>
@@ -185,8 +191,42 @@ export function Unavailable({ backup, open }: { backup: string | null; open: boo
   );
 }
 
+/** For links opened inside another app, whose own small browser often can't use a camera. */
+export function InsideApp({ onAnyway }: { onAnyway?: () => void }) {
+  const app = React.useSyncExternalStore(never, () => insideApp(), () => null);
+  // The guest link's secret is still in the address until it has been used.
+  const unused = React.useSyncExternalStore(never, () => new URLSearchParams(location.hash.slice(1)).has("i"), () => false);
+  const [copied, setCopied] = React.useState(false);
+  if (!app) return null;
+  const apple = /iPhone|iPad/.test(navigator.userAgent);
+  return (
+    <div className="tm-help" role="status">
+      <h2>You&apos;ve opened this inside {app}</h2>
+      <p>Video calls often don&apos;t work there. Open this page in {apple ? "Safari" : "Chrome"} instead: look for &ldquo;Open in browser&rdquo; in the menu, or copy the link and paste it there.</p>
+      <div className="tm-row">
+        <button type="button" className="tm-btn" onClick={() => void navigator.clipboard?.writeText(location.href).then(() => setCopied(true), () => {})}>{copied ? "Copied" : "Copy the link"}</button>
+        {unused && onAnyway && <button type="button" className="tm-btn" onClick={onAnyway}>Carry on here</button>}
+      </div>
+    </div>
+  );
+}
+
+/** What has been checked so far, and what hasn't. Nothing here stops anyone joining. */
+function Readiness({ mic, camera, speaker, line }: Record<"mic" | "camera" | "speaker" | "line", boolean | null>) {
+  const items = [["Microphone", mic], ["Camera", camera], ["Speaker", speaker], ["Connection", line]] as const;
+  // A camera is a choice; the rest are needed to talk.
+  const good = mic && speaker !== false && line !== false;
+  const bad = mic === false || speaker === false || line === false;
+  return (
+    <div className="tm-ready" role="status">
+      <strong data-good={(good && !bad) || undefined}>{good && !bad ? (speaker && line ? "You're ready" : "You're ready to talk") : bad ? "Something may need a look" : "Not checked yet"}</strong>
+      <ul>{items.map(([label, ok]) => <li key={label} data-ok={ok === null ? undefined : String(ok)}><Icon name={ok ? "check" : ok === null ? "clock" : "close"} size={15} /> {label}<span className="tm-sr">{ok === null ? " not checked" : ok ? " working" : label === "Camera" || label === "Microphone" ? " off" : " needs a look"}</span></li>)}</ul>
+    </div>
+  );
+}
+
 /** A few notes through the speaker chosen, then a question only the person can answer. */
-function SpeakerTest({ speaker }: { speaker?: string }) {
+function SpeakerTest({ speaker, onAnswer }: { speaker?: string; onAnswer: (ok: boolean) => void }) {
   const [state, setState] = React.useState<"idle" | "playing" | "ask" | "yes" | "no">("idle");
   const play = async () => {
     setState("playing");
@@ -197,7 +237,7 @@ function SpeakerTest({ speaker }: { speaker?: string }) {
     <div className="tm-check">
       <button type="button" className="tm-btn" onClick={() => void play()} disabled={state === "playing"}><Icon name="volume" size={18} /> {state === "playing" ? "Playing…" : "Test speaker"}</button>
       <p aria-live="polite">
-        {state === "ask" && <>Did you hear it? <button type="button" onClick={() => setState("yes")}>Yes</button> <button type="button" onClick={() => setState("no")}>No</button></>}
+        {state === "ask" && <>Did you hear it? <button type="button" onClick={() => { setState("yes"); onAnswer(true); }}>Yes</button> <button type="button" onClick={() => { setState("no"); onAnswer(false); }}>No</button></>}
         {state === "yes" && "Your speaker works."}
         {state === "no" && "Turn your volume up, check your headphones, or choose another speaker in settings."}
       </p>
@@ -213,11 +253,13 @@ const VERDICT = {
   poor: "Your connection is weak. Joining by sound only will be steadier.",
 };
 
-function ConnectionTest({ address }: { address: string | null }) {
+function ConnectionTest({ address, onAnswer }: { address: string | null; onAnswer: (v: Speed["verdict"] | "failed") => void }) {
   const [state, setState] = React.useState<"idle" | "running" | "failed" | Speed>("idle");
   const run = async () => {
     setState("running");
-    setState(await checkConnection(address).catch(() => "failed" as const));
+    const r = await checkConnection(address).catch(() => "failed" as const);
+    setState(r);
+    onAnswer(r === "failed" ? r : r.verdict);
   };
   const r = typeof state === "object" ? state : null;
   return (
@@ -225,7 +267,7 @@ function ConnectionTest({ address }: { address: string | null }) {
       <button type="button" className="tm-btn" onClick={() => void run()} disabled={state === "running"}><Icon name="signal" size={18} /> {state === "running" ? "Testing…" : "Test connection"}</button>
       <p aria-live="polite" data-verdict={r?.verdict}>
         {state === "failed" && "The test couldn't finish. Check you're online, then try again."}
-        {r && (r.reachable || !address ? VERDICT[r.verdict] : "We can't reach the video service from this network. A work or school network may be blocking it: try mobile data.")}
+        {r && (r.reachable ? VERDICT[r.verdict] : "We can't reach the video service from this network. A work or school network may be blocking it: try mobile data.")}
         {r && <small>{r.reachable && `${Math.round(r.ping)} ms delay, `}{r.downMbps.toFixed(1)} Mbps down, {r.upMbps.toFixed(1)} Mbps up</small>}
       </p>
     </div>
@@ -236,7 +278,10 @@ export function DeviceSettings({ choices, failed, ready, onChange, cameraOn }: {
   const devices = useDevices(ready);
   const [backgrounds, setBackgrounds] = React.useState(false);
   React.useEffect(() => void backgroundsReady().then(setBackgrounds), []);
-  const options: { value: Background; label: string }[] = [{ value: "none", label: "None" }, { value: "blur", label: "Blur" }, { value: "light", label: "Soft colour" }];
+  const [own, setOwn] = React.useState(() => !!ownBackground());
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const picker = React.useRef<HTMLInputElement>(null);
+  const options: { value: Background; label: string }[] = [{ value: "none", label: "None" }, { value: "blur", label: "Blur" }, { value: "light", label: "Soft colour" }, ...(own ? [{ value: "own" as const, label: "My picture" }] : [])];
   return (
     <div className="tm-form">
       <Choose label="Camera" devices={devices.cameras} value={choices.camera} onChange={(camera) => onChange({ camera })} />
@@ -253,8 +298,17 @@ export function DeviceSettings({ choices, failed, ready, onChange, cameraOn }: {
               </label>
             ))}
           </div>
+          <button type="button" className="tm-link" onClick={() => picker.current?.click()}>{own ? "Choose a different picture" : "Use a picture of your own"}</button>
+          <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            setProblem(null);
+            // The same choice made again wouldn't change anything, so it goes by way of none.
+            if (f) void keepBackground(f).then(() => { setOwn(true); if (choices.background === "own") onChange({ background: "none" }); setTimeout(() => onChange({ background: "own" }), 300); }, (err: Error) => setProblem(err.message));
+          }} />
+          {problem && <p className="tm-error" role="alert">{problem}</p>}
           {failed && <p className="tm-error" role="alert">{NO_BACKGROUND}</p>}
-          <small>{cameraOn ? "Done on your own device. It can slow an older one down." : "Used when your camera is on."}</small>
+          <small>{cameraOn ? "Done on your own device, and your picture stays on it. It can slow an older one down." : "Used when your camera is on."}</small>
         </fieldset>
       )}
       <label className="tm-tick"><input type="checkbox" checked={choices.mirror} onChange={(e) => onChange({ mirror: e.target.checked })} /> Show me my own picture as in a mirror</label>

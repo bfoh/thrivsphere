@@ -19,14 +19,14 @@ import type { BackgroundProcessorWrapper } from "@livekit/track-processors";
  * exactly what others will get, and the browser asks for permission once.
  */
 
-export type Background = "none" | "blur" | "light";
+export type Background = "none" | "blur" | "light" | "own";
 export type Choices = { camera?: string; mic?: string; speaker?: string; background: Background; mirror: boolean };
 
 const KEY = "thrivmeet:devices";
 export function savedChoices(): Choices {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Choices>;
-    return { background: v.background === "blur" || v.background === "light" ? v.background : "none", mirror: v.mirror !== false, camera: v.camera, mic: v.mic, speaker: v.speaker };
+    return { background: v.background === "blur" || v.background === "light" || (v.background === "own" && ownBackground()) ? v.background : "none", mirror: v.mirror !== false, camera: v.camera, mic: v.mic, speaker: v.speaker };
   } catch {
     return { background: "none", mirror: true };
   }
@@ -41,6 +41,18 @@ export function saveChoices(c: Choices) {
 
 /** Voice first: these are what make a call in a kitchen bearable. */
 export const VOICE: AudioCaptureOptions = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
+/** Apps that open links in a small browser of their own, where cameras often don't work. */
+export function insideApp(ua = typeof navigator === "undefined" ? "" : navigator.userAgent): string | null {
+  if (/Instagram/.test(ua)) return "Instagram";
+  if (/FBAN|FBAV|FB_IAB/.test(ua)) return "Facebook";
+  if (/LinkedInApp/.test(ua)) return "LinkedIn";
+  if (/WhatsApp/.test(ua)) return "WhatsApp";
+  if (/TikTok|musical_ly|BytedanceWebview/i.test(ua)) return "TikTok";
+  if (/Snapchat/.test(ua)) return "Snapchat";
+  // An Android app's own web view, whichever app it is.
+  return /; wv\)/.test(ua) ? "another app" : null;
+}
 
 export type DeviceProblem = "blocked" | "system" | "missing" | "busy" | "unsupported" | "other";
 
@@ -94,7 +106,41 @@ export function problemHelp(kind: "camera" | "mic", p: DeviceProblem): { title: 
   }
 }
 
+/** Switch a camera or microphone off for good, with anything drawn over it. */
+export function letGo(t: LocalAudioTrack | LocalVideoTrack | null) {
+  if (t instanceof LocalVideoTrack) void t.stopProcessor().catch(() => {}).finally(() => t.stop());
+  else t?.stop();
+}
+
 /* ---------------------------------------------------------- backgrounds */
+
+const OWN = "thrivmeet:background";
+/** A picture they chose. It stays in this browser and is never sent to us. */
+export function ownBackground(): string | null {
+  try {
+    const v = localStorage.getItem(OWN);
+    return v?.startsWith("data:image/jpeg;base64,") ? v : null;
+  } catch {
+    return null;
+  }
+}
+/** Made the size of the camera's picture, and redrawn, so nothing else in the file comes with it. */
+export async function keepBackground(file: File): Promise<void> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 15_000_000) throw new Error("Choose a JPEG, PNG or WebP picture under 15 MB.");
+  const picture = await createImageBitmap(file).catch(() => {
+    throw new Error("That picture couldn't be opened. Try another.");
+  });
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [1280, 720];
+  const k = Math.max(1280 / picture.width, 720 / picture.height);
+  canvas.getContext("2d")!.drawImage(picture, (1280 - picture.width * k) / 2, (720 - picture.height * k) / 2, picture.width * k, picture.height * k);
+  picture.close();
+  try {
+    localStorage.setItem(OWN, canvas.toDataURL("image/jpeg", 0.82));
+  } catch {
+    throw new Error("This browser won't let us keep a picture. Try blur instead.");
+  }
+}
 
 const MODEL = "/vision/selfie_segmenter.tflite";
 const LIGHT = "/vision/room.svg";
@@ -158,7 +204,7 @@ function runsSmoothly(): Promise<boolean> {
 
 async function setBackground(track: LocalVideoTrack, to: Background): Promise<void> {
   const current = track.getProcessor() as BackgroundProcessorWrapper | undefined;
-  const mode = to === "blur" ? ({ mode: "background-blur", blurRadius: 12 } as const) : to === "light" ? ({ mode: "virtual-background", imagePath: LIGHT } as const) : ({ mode: "disabled" } as const);
+  const mode = to === "blur" ? ({ mode: "background-blur", blurRadius: 12 } as const) : to === "light" || to === "own" ? ({ mode: "virtual-background", imagePath: (to === "own" && ownBackground()) || LIGHT } as const) : ({ mode: "disabled" } as const);
   if (current?.switchTo) {
     await current.switchTo(mode);
     return;
@@ -212,7 +258,7 @@ export function useMedia(): Media {
     const v = live.current.video;
     live.current.video = null;
     setVideo(null);
-    if (v) void v.stopProcessor().catch(() => {}).finally(() => v.stop());
+    letGo(v);
   };
   const stopAudio = () => {
     live.current.audio?.stop();
@@ -294,8 +340,7 @@ export function useMedia(): Media {
     return () => {
       l.gone = true;
       l.audio?.stop();
-      const v = l.video;
-      if (v) void v.stopProcessor().catch(() => {}).finally(() => v.stop());
+      letGo(l.video);
       l.audio = l.video = null;
     };
   }, []);
@@ -469,15 +514,14 @@ export async function checkConnection(media: string | null): Promise<Speed> {
   };
   let reachable = false;
   const pings: number[] = [];
-  if (media) {
-    try {
-      const ping = () => time(() => fetch(media, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(6000) }));
-      await ping(); // the first includes setting the connection up
-      for (let i = 0; i < 6; i++) pings.push(await ping());
-      reachable = true;
-    } catch {
-      // Told apart from slow below.
-    }
+  // A direct call has no address of its own to time, so our own server stands in.
+  const ping = () => time(() => fetch(media ?? "/api/meet/speed", { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(6000) }));
+  try {
+    await ping(); // the first includes setting the connection up
+    for (let i = 0; i < 6; i++) pings.push(await ping());
+    reachable = true;
+  } catch {
+    // Told apart from slow below.
   }
   const body = new Uint8Array(400_000);
   for (let i = 0; i < body.length; i += 65_536) crypto.getRandomValues(body.subarray(i, i + 65_536));
@@ -489,10 +533,10 @@ export async function checkConnection(media: string | null): Promise<Speed> {
   const down = performance.now() - uploaded;
   const mbps = (size: number, ms: number) => (size * 8) / 1000 / Math.max(ms, 1);
   const sorted = [...pings].sort((a, b) => a - b);
-  const ping = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  const delay = sorted[Math.floor(sorted.length / 2)] ?? 0;
   const jitter = pings.length > 1 ? pings.slice(1).reduce((n, p, i) => n + Math.abs(p - pings[i]), 0) / (pings.length - 1) : 0;
   const downMbps = mbps(bytes, down);
   const upMbps = mbps(body.length, uploaded - started);
-  const verdict = !reachable || upMbps < 0.4 || downMbps < 0.6 || ping > 400 ? "poor" : upMbps < 1.5 || downMbps < 2 || ping > 180 || jitter > 60 ? "fair" : "good";
-  return { ping, jitter, downMbps, upMbps, reachable, verdict };
+  const verdict = !reachable || upMbps < 0.4 || downMbps < 0.6 || delay > 400 ? "poor" : upMbps < 1.5 || downMbps < 2 || delay > 180 || jitter > 60 ? "fair" : "good";
+  return { ping: delay, jitter, downMbps, upMbps, reachable, verdict };
 }

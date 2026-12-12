@@ -68,6 +68,7 @@ export async function GET(request: Request) {
     .select({
       appointmentId: appointments.id,
       startsAt: appointments.startsAt,
+      endsAt: appointments.endsAt,
       status: appointments.status,
       email: clients.email,
       emailRemindersEnabled: clients.emailRemindersEnabled,
@@ -118,12 +119,13 @@ export async function GET(request: Request) {
     const row = rows.find((r) => r.appointmentId === item.appointmentId);
     if (!row) continue;
 
+    const minutes = Math.round((row.endsAt.getTime() - row.startsAt.getTime()) / 60_000);
     const email =
       item.kind === "booking_confirmation"
-        ? bookingConfirmation(row.startsAt)
+        ? bookingConfirmation(row.startsAt, minutes)
         : item.kind === "reminder_24h"
-          ? reminder24h(row.startsAt)
-          : reminder1h(row.startsAt);
+          ? reminder24h(row.startsAt, minutes)
+          : reminder1h(row.startsAt, minutes);
 
     const result = await sendEmail({
       to: row.email,

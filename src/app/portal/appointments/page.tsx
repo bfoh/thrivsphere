@@ -88,7 +88,7 @@ export default async function AppointmentsPage() {
         Your appointments
       </h1>
       <p style={{ margin: "0 0 28px", fontSize: 15, lineHeight: 1.6, color: "var(--navy-soft)" }}>
-        Times are shown in UK time. Your joining link is only ever shown here, never in an email.
+        Times are shown in UK time. Join from here, or from the button in your emails, which asks you to sign in first.
       </p>
 
       <section className="card" style={{ padding: 24, marginBottom: 18 }}>
@@ -134,6 +134,11 @@ export default async function AppointmentsPage() {
                       <span style={{ fontSize: 13.5, color: "var(--navy-soft)" }}>
                         Your joining link will appear here before the session.
                       </span>
+                    )}
+                    {!started && (
+                      <a href={`/api/portal/appointments/${a.id}/calendar`} download style={{ fontSize: 13.5, fontWeight: 700, color: "var(--teal-deep)" }}>
+                        Add to calendar
+                      </a>
                     )}
                     {movable ? (
                       <Link href={`/portal/appointments/${a.id}/reschedule`} style={{ fontSize: 13.5, fontWeight: 700, color: "var(--teal-deep)" }}>

@@ -178,6 +178,9 @@ export function nextKindFrom(appointments: { kind: string; status: string }[]): 
 /** Recorded on the old booking when a client moves an appointment. */
 export const RESCHEDULED_REASON = "Rescheduled by client";
 
+/** Every session is 50 minutes (checklist §6). Fixed here, never taken from a form. */
+export const SESSION_MINUTES = 50;
+
 /**
  * The notice the Cancellation and Refund Policy asks for, to cancel or move an
  * appointment without the session counting as used. The owner confirmed 72

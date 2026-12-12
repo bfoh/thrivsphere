@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { meetingAttendance } from "@/db/schema";
 import { listRecords, openTeamCalls, qualityWords } from "./records";
 import { DEFAULT_SETTINGS } from "./rules";
 import { meetWorld } from "./testing/setup";
@@ -66,9 +67,23 @@ describe("the allowance", () => {
     await saveSettings(w.db, { ...DEFAULT_SETTINGS, includedMinutes: 125 }, w.patience.userId, w.clock.now);
     const sent: number[] = [];
     assert.equal(await sendUsageWarnings(w.db, w.clock.now, async () => false), null);
-    const send = async (p: number) => sent.push(p) > 0;
+    const send = async ({ percent, of }: { percent: number; of: string }) => {
+      assert.equal(of, "livekit");
+      return sent.push(percent) > 0;
+    };
     assert.equal(await sendUsageWarnings(w.db, w.clock.now, send), 75);
     assert.equal(await sendUsageWarnings(w.db, w.clock.now, send), null);
     assert.deepEqual(sent, [75]);
+  });
+
+  it("warns about the relay by itself", async () => {
+    const w = await held();
+    await w.db.update(meetingAttendance).set({ engine: "direct", route: "relay", receivedMb: 600 });
+    await saveSettings(w.db, { ...DEFAULT_SETTINGS, relayIncludedGb: 1 }, w.patience.userId, w.clock.now);
+    const sent: [string, number][] = [];
+    const send = async ({ percent, of }: { percent: number; of: string }) => sent.push([of, percent]) > 0;
+    await sendUsageWarnings(w.db, w.clock.now, send);
+    await sendUsageWarnings(w.db, w.clock.now, send);
+    assert.deepEqual(sent, [["relay", 95]]);
   });
 });

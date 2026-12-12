@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requirePortalClient } from "@/lib/portal-guard";
-import { SESSION_MINUTES, getBookablePractitioners, getPooledSlots } from "@/lib/queries/availability";
-import { NOTICE_PERIOD, REVIEW_PLAN_SLUG, bookingRoute, sessionsRemaining } from "@/lib/allocation";
+import { getBookablePractitioners, getPooledSlots } from "@/lib/queries/availability";
+import { NOTICE_PERIOD, REVIEW_PLAN_SLUG, SESSION_MINUTES, bookingRoute, sessionsRemaining } from "@/lib/allocation";
 import { bookingRequiresPayment, getClientCredits, getSessionGate, nextBookingKind } from "@/lib/booking-engine";
 import { getInitialConsultationPrice } from "@/lib/queries/catalogue";
 import { getOffer } from "@/lib/queries/discounts";
@@ -75,8 +75,8 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
         {firstBooking
           ? `A ${SESSION_MINUTES}-minute online consultation, ${priceText}. Your practitioner carries out your Wellbeing Needs Review with you in it, so there is nothing to complete beforehand. `
           : `Sessions are ${SESSION_MINUTES} minutes, online. `}
-        Times are shown in UK time. Your joining link appears in your account under Appointments — we never
-        send it by email.
+        Times are shown in UK time. You join from your account, under Appointments, or from the button in
+        your emails, which asks you to sign in first.
       </p>
       <p style={{ margin: "0 0 26px", fontSize: 14, lineHeight: 1.6, color: "var(--navy-soft)" }}>
         {route === "checkout"

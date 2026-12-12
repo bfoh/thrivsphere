@@ -27,3 +27,6 @@ export async function POST(request: Request) {
   if (up.byteLength > 1_000_000) return new Response(null, { status: 413 });
   return new Response(noise(), { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
 }
+
+/** Something small to time a round trip to. */
+export const GET = () => new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
