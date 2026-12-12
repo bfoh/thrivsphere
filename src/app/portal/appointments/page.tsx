@@ -5,7 +5,7 @@ import { requirePortalClient } from "@/lib/portal-guard";
 import { requireClientAccess } from "@/lib/guard";
 import { getDb } from "@/db";
 import { appointments, orders, packages, users } from "@/db/schema";
-import { decryptSecret } from "@/lib/crypto";
+import { joinHref } from "@/lib/meet/server";
 import {
   NOTICE_PERIOD,
   RESCHEDULED_REASON,
@@ -28,16 +28,6 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled_by_service: "Cancelled by us",
   no_show: "Missed",
 };
-
-function joinLink(encrypted: string | null): string | null {
-  if (!encrypted) return null;
-  try {
-    return decryptSecret(encrypted);
-  } catch (err) {
-    console.error("[portal] could not decrypt meeting link", err);
-    return null;
-  }
-}
 
 /** What cancelling will mean, from the same rule the cancel action applies. */
 function cancelWarning(startsAt: Date, hasPackage: boolean, now: Date): string {
@@ -65,6 +55,7 @@ export default async function AppointmentsPage() {
         kind: appointments.kind,
         cancellationReason: appointments.cancellationReason,
         packageId: appointments.packageId,
+        provider: appointments.provider,
         meetingLinkEncrypted: appointments.meetingLinkEncrypted,
         practitioner: users.displayName,
       })
@@ -84,6 +75,7 @@ export default async function AppointmentsPage() {
   const upcoming = rows
     .filter((a) => a.status === "scheduled" && a.endsAt > now)
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const links = new Map(await Promise.all(upcoming.map(async (a) => [a.id, await joinHref(a)] as const)));
   const past = rows
     .filter((a) => !upcoming.includes(a))
     .sort((a, b) => b.startsAt.getTime() - a.startsAt.getTime());
@@ -118,7 +110,7 @@ export default async function AppointmentsPage() {
         ) : (
           <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 14 }}>
             {upcoming.map((a) => {
-              const link = joinLink(a.meetingLinkEncrypted);
+              const link = links.get(a.id);
               const movable = canReschedule({ startsAt: a.startsAt, status: a.status, now });
               const started = a.startsAt <= now;
               return (

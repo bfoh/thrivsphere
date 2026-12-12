@@ -6,6 +6,7 @@ import { dueReminders, type ReminderKind } from "@/lib/reminders";
 import { bookingConfirmation, reminder1h, reminder24h } from "@/lib/email-templates";
 import { sendEmail } from "@/lib/email";
 import { sweepExpiredHolds } from "@/lib/booking-engine";
+import { meetingHousekeeping } from "@/lib/meet/housekeeping";
 import { publishDuePosts, purgeHiddenComments } from "@/lib/blog-publish";
 
 /**
@@ -20,7 +21,9 @@ import { publishDuePosts, purgeHiddenComments } from "@/lib/blog-publish";
  * in case Stripe's "checkout expired" event did not arrive (IT handover §19),
  * and publishes blog posts scheduled for the past hour, after checking each is
  * still exactly the version a reviewer approved. Blog comments hidden more
- * than 90 days ago are deleted, with the commenter's email.
+ * than 90 days ago are deleted, with the commenter's email. ThrivMeet meetings
+ * whose time has gone are closed, and the owner is emailed as the month's video
+ * allowance runs down.
  *
  * Protected by a shared secret rather than a user session, since the caller is
  * Vercel Cron. Without it, anyone who found the URL could make the service
@@ -76,7 +79,8 @@ export async function GET(request: Request) {
     );
 
   if (rows.length === 0) {
-    return Response.json({ checked: 0, sent: 0, failed: 0, released, blog, commentsPurged });
+    const meetings = await meetingHousekeeping(now);
+    return Response.json({ checked: 0, sent: 0, failed: 0, released, blog, commentsPurged, meetings });
   }
 
   const sentRows = await db
@@ -142,5 +146,7 @@ export async function GET(request: Request) {
     }
   }
 
-  return Response.json({ checked: rows.length, due: due.length, sent, failed, released, blog, commentsPurged });
+  // Last, so that nothing LiveKit does can delay a reminder.
+  const meetings = await meetingHousekeeping(now);
+  return Response.json({ checked: rows.length, due: due.length, sent, failed, released, blog, commentsPurged, meetings });
 }

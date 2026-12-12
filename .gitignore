@@ -47,3 +47,7 @@ next-env.d.ts
 # resource library: the owner's files and everything built from them (private Blob only)
 /resources/
 /library-build/
+
+# background blur: copied out of node_modules before every build (scripts/copy-vision.mjs)
+/public/vision/*.js
+/public/vision/*.wasm

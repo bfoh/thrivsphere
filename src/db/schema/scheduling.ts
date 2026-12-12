@@ -81,16 +81,19 @@ export const appointmentStatus = pgEnum("appointment_status", [
 ]);
 
 /**
- * Video provider for a session.
+ * Where a session takes place.
  *
- * At launch every appointment carries a link to an external meeting room that
- * the practitioner pastes in. `provider` exists so an embedded provider can be
- * added later without migrating existing appointments.
+ * `thrivmeet` is our own video call (./meetings). The others are a room of
+ * the practitioner's whose link they paste in. A ThrivMeet session keeps that
+ * link too, as the room to fall back on. "daily" and "whereby" were never used.
  */
 export const meetingProvider = pgEnum("meeting_provider", [
   "external_link",
   "daily",
   "whereby",
+  "thrivmeet",
+  "google_meet",
+  "zoom",
 ]);
 
 export const appointments = pgTable(
@@ -182,5 +185,7 @@ export const practitionerSettings = pgTable("practitioner_settings", {
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
   defaultMeetingLinkEncrypted: text("default_meeting_link_encrypted"),
+  /** Where this practitioner's new bookings take place. */
+  defaultProvider: meetingProvider("default_provider").notNull().default("external_link"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

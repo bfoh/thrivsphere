@@ -1,0 +1,57 @@
+import type { Requests, RequestName } from "@/lib/meet/http";
+import type { Checkin, Snapshot } from "@/lib/meet/service";
+
+/** A refusal from our server, in words that can be shown. status 0 means we never reached it. */
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+export type OkSnapshot = Extract<Snapshot, { access: "ok" }>;
+export type Pass = { url: string; token: string; identity: string; e2eeKey: string | null };
+
+type Replies = {
+  claim: { ok: true };
+  enter: Snapshot;
+  pass: Pass;
+  backup: { link: string | null };
+  leave: { ok: true };
+  hand: { ok: true };
+  checkin: { ok: true };
+  feedback: { ok: true };
+  report: { ok: true };
+  notes: { version: number };
+  file: { version: number };
+  host: Snapshot & { id?: string; token?: string };
+};
+
+async function read<T>(res: Promise<Response>): Promise<T> {
+  let r: Response;
+  try {
+    r = await res;
+  } catch {
+    throw new ApiError(0, "We can't reach ThriveSphere. Check your internet connection.");
+  }
+  const body = await r.json().catch(() => null);
+  if (!r.ok) throw new ApiError(r.status, body?.error ?? "Something went wrong. Please try again.");
+  return body as T;
+}
+
+export const getSnapshot = (id: string) => read<Snapshot>(fetch(`/api/meet/${id}`, { cache: "no-store" }));
+
+export function post<K extends RequestName>(id: string, name: K, body: Requests[K], o: { keepalive?: boolean } = {}): Promise<Replies[K]> {
+  return read(
+    fetch(`/api/meet/${id}/${name}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      keepalive: o.keepalive,
+    })
+  );
+}
+
+export const getPanel = (id: string) => read<{ notes: string; version: number; filed: boolean; checkin: Checkin | null }>(fetch(`/api/meet/${id}/notes`, { cache: "no-store" }));

@@ -156,7 +156,7 @@ function Sessions({ today, now }: { today: Today; now: Date }) {
                   </div>
                   <div className="adm-session-meta">
                     {kindLabel(s.kind)} · with {s.withWhom}
-                    {s.mine && phase !== "done" && !s.hasLink && " · no meeting link yet"}
+                    {s.mine && phase !== "done" && !s.hasLink && " · nowhere to meet yet"}
                   </div>
                 </div>
                 <div className="adm-session-actions">

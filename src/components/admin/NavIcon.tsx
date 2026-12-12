@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { NavIconName } from "@/lib/admin-nav";
 
-type Name = NavIconName | "lock" | "search" | "menu" | "panel" | "close" | "plus" | "check" | "alert" | "video" | "note";
+type Name = NavIconName | "lock" | "search" | "menu" | "panel" | "close" | "plus" | "check" | "alert" | "note";
 
 /**
  * Line icons for the back office, drawn on one 24px grid with one stroke

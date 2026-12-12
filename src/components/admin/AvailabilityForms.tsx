@@ -7,9 +7,11 @@ import {
   addAvailabilityRule,
   removeAvailabilityException,
   removeAvailabilityRule,
-  setDefaultMeetingLink,
+  setDefaultRoom,
 } from "@/app/actions/booking";
 import { initialBookingState } from "@/lib/booking-state";
+import { RoomFields } from "./RoomFields";
+import { useKeptForm } from "./useKeptForm";
 
 const input: React.CSSProperties = { fontFamily: "inherit" };
 const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 800, color: "var(--navy)", display: "block", marginBottom: 5 };
@@ -143,34 +145,22 @@ export function RemoveExceptionButton({ exceptionId }: { exceptionId: string }) 
   );
 }
 
-/**
- * Default meeting room.
- *
- * Added to every new booking with this practitioner, so clients find a joining
- * link in their account without anyone pasting one per session.
- */
-export function DefaultRoomForm({ practitionerId, hasLink }: { practitionerId?: string; hasLink: boolean }) {
-  const [state, action, pending] = useActionState(setDefaultMeetingLink, initialBookingState);
+/** Where this practitioner's sessions take place, so nobody has to set it one session at a time. */
+export function DefaultRoomForm({ practitionerId, provider, hasLink, thrivMeet }: { practitionerId?: string; provider: string; hasLink: boolean; thrivMeet: boolean }) {
+  const { state, saves, pending, onSubmit } = useKeptForm(setDefaultRoom, initialBookingState);
   return (
-    <form action={action} style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+    <form onSubmit={onSubmit} style={{ display: "grid", gap: 12 }}>
       <For practitionerId={practitionerId} />
-      <div style={{ flex: "1 1 320px" }}>
-        <label htmlFor="meetingLink" style={lbl}>Meeting room link</label>
-        <input
-          id="meetingLink"
-          name="meetingLink"
-          type="url"
-          required
-          placeholder={hasLink ? "Saved — paste a new link to replace it" : "https://… (Zoom, Teams or Meet room)"}
-          style={{ ...input, width: "100%" }}
-        />
+      <RoomFields key={`${provider}-${hasLink}-${saves}`} id="default" provider={provider} hasLink={hasLink} thrivMeet={thrivMeet} />
+      <label key={saves} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "var(--navy)" }}>
+        <input type="checkbox" name="moveBooked" /> Change sessions already booked too, except any given their own link
+      </label>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+        <button className="pill pill-teal" disabled={pending} style={{ padding: "10px 20px", fontSize: 13.5, opacity: pending ? 0.6 : 1 }}>
+          {pending ? "Saving…" : "Save"}
+        </button>
+        <span style={{ fontSize: 12, color: "var(--navy-soft)" }}>Links are encrypted and shown only in the client&apos;s account, never emailed.</span>
       </div>
-      <button className="pill pill-teal" disabled={pending} style={{ padding: "10px 20px", fontSize: 13.5, opacity: pending ? 0.6 : 1 }}>
-        {pending ? "Saving…" : hasLink ? "Replace" : "Save room"}
-      </button>
-      <span style={{ fontSize: 12, color: "var(--navy-soft)", flexBasis: "100%" }}>
-        Encrypted, and shown only in the client&apos;s account — never emailed.
-      </span>
       <Status state={state} />
     </form>
   );

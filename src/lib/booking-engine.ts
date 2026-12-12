@@ -26,6 +26,8 @@ import { sessionGate, type SessionGate, type SuitabilityOutcome } from "./suitab
 import { getPooledSlots } from "./queries/availability";
 import { packageExpiry } from "./fulfilment";
 import { expireCheckoutSession, retrieveCheckoutSession } from "./stripe";
+import { roomForBooking } from "./meet/rules";
+import { prepareMeeting, thrivMeetForNewBooking } from "./meet/server";
 import { sendEmail } from "./email";
 import { staffAppointmentNotice, type Email } from "./email-templates";
 
@@ -220,7 +222,7 @@ export async function placeBooking({
   }
   const candidates = onlyPractitionerId ? [onlyPractitionerId] : slot.practitionerIds;
 
-  const [load, previous, settings] = await Promise.all([
+  const [load, previous, settings, moved] = await Promise.all([
     db
       .select({ practitionerId: appointments.practitionerId, n: count() })
       .from(appointments)
@@ -249,6 +251,13 @@ export async function placeBooking({
       .select()
       .from(practitionerSettings)
       .where(inArray(practitionerSettings.userId, candidates)),
+    excludeAppointmentId
+      ? db
+          .select({ practitionerId: appointments.practitionerId, provider: appointments.provider, link: appointments.meetingLinkEncrypted })
+          .from(appointments)
+          .where(eq(appointments.id, excludeAppointmentId))
+          .limit(1)
+      : Promise.resolve([]),
   ]);
 
   const order = rankPractitioners({
@@ -256,9 +265,16 @@ export async function placeBooking({
     previousPractitionerId: previous[0]?.practitionerId,
     upcomingLoad: Object.fromEntries(load.map((r) => [r.practitionerId, Number(r.n)])),
   });
-  const defaultLink = new Map(settings.map((s) => [s.userId, s.defaultMeetingLinkEncrypted]));
+  const settingsOf = new Map(settings.map((s) => [s.userId, s]));
 
   for (const practitionerId of order) {
+    const own = settingsOf.get(practitionerId);
+    const preferred = { provider: own?.defaultProvider ?? ("external_link" as const), link: own?.defaultMeetingLinkEncrypted ?? null };
+    // Links are already encrypted; copied as they are, so the client has
+    // somewhere to join from the moment they book.
+    const before = moved[0]?.practitionerId === practitionerId ? moved[0] : null;
+    const wantsThrivMeet = preferred.provider === "thrivmeet" || before?.provider === "thrivmeet";
+    const room = roomForBooking(preferred, before, wantsThrivMeet && (await thrivMeetForNewBooking(!!(preferred.link ?? before?.link))));
     try {
       const [row] = await db
         .insert(appointments)
@@ -272,11 +288,11 @@ export async function placeBooking({
           packageId,
           orderId: hold?.orderId ?? null,
           holdExpiresAt: hold?.expiresAt ?? null,
-          // Already encrypted; copied as is so the client has a joining link
-          // from the moment they book.
-          meetingLinkEncrypted: defaultLink.get(practitionerId) ?? null,
+          provider: room.provider,
+          meetingLinkEncrypted: room.link,
         })
         .returning({ id: appointments.id });
+      if (room.provider === "thrivmeet") await prepareMeeting(row.id);
       return { ok: true, appointmentId: row.id, practitionerId };
     } catch (err) {
       if (isOverlapViolation(err)) continue;

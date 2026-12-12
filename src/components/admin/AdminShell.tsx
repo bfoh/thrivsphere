@@ -10,6 +10,7 @@ import { activeNavHref, type NavIconName } from "@/lib/admin-nav";
 import type { Panes } from "@/lib/admin-panes";
 import { NavIcon } from "./NavIcon";
 import { PaneHandle, savePanes } from "./PaneHandle";
+import { WaitingNotice } from "./WaitingNotice";
 import { useUnreadMail } from "./mail/useUnreadMail";
 
 export type ShellItem = {
@@ -222,6 +223,7 @@ export function AdminShell({
           </div>
         </header>
 
+        <WaitingNotice />
         <main id="main" className="adm-content">
           {children}
         </main>

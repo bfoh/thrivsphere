@@ -2022,3 +2022,69 @@ a.adm-stat:hover {
     position: static;
   }
 }
+
+/* ------------------------------------------------------------- Meetings */
+
+/* Someone is in a waiting room. Shown over every page of the back office. */
+.adm-waiting p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 10px 24px;
+  background: var(--navy);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+.adm-waiting p > span {
+  flex: 0 1 auto;
+}
+.adm-waiting .pill {
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+.adm-calls,
+.adm-came {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-calls li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--a-line);
+}
+.adm-calls li > span {
+  flex: 1 1 220px;
+}
+.adm-came {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13.5px;
+}
+.adm-meter {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--a-line);
+}
+.adm-meter span {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: 99px;
+  background: var(--teal);
+}
+.adm-meter span[data-tone="warn"] {
+  background: var(--gold);
+}
+.adm-meter span[data-tone="danger"] {
+  background: var(--a-danger);
+}

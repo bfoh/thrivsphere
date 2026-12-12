@@ -5,7 +5,7 @@ import type { AnyColumn, SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import { appointments, blogPosts, clients, enquiries, orders, safeguardingConcerns, users } from "@/db/schema";
 import { can, type Actor } from "@/lib/authz";
-import { decryptSecret } from "@/lib/crypto";
+import { hasRoom, joinHref } from "@/lib/meet/server";
 import { canJoin, monthToDate, ukDay } from "@/lib/dashboard";
 import { countResourceWork } from "@/lib/queries/worksheets";
 import { listOutcomesDue } from "@/lib/queries/suitability";
@@ -72,6 +72,7 @@ export async function getToday(actor: Actor, now: Date) {
         status: appointments.status,
         kind: appointments.kind,
         practitionerId: appointments.practitionerId,
+        provider: appointments.provider,
         meetingLinkEncrypted: appointments.meetingLinkEncrypted,
         clientId: clients.id,
         clientName: clients.preferredName,
@@ -128,6 +129,11 @@ export async function getToday(actor: Actor, now: Date) {
   const nameOf = new Map(staff.map((s) => [s.id, s.name]));
   const withWhom = (id: string) => (id === actor.userId ? "you" : (nameOf.get(id) ?? "a former colleague"));
 
+  // Only your own session's room, and only around the time it runs.
+  const joinUrls = new Map(
+    await Promise.all(sessions.filter((s) => s.practitionerId === actor.userId && canJoin(s, now)).map(async (s) => [s.id, await joinHref(s)] as const))
+  );
+
   return {
     sessions: sessions.map((s) => ({
       id: s.id,
@@ -139,9 +145,8 @@ export async function getToday(actor: Actor, now: Date) {
       clientName: s.clientName,
       mine: s.practitionerId === actor.userId,
       withWhom: withWhom(s.practitionerId),
-      // Only your own session's link, and only around the time it runs.
-      joinUrl: s.practitionerId === actor.userId && canJoin(s, now) ? joinUrl(s.meetingLinkEncrypted) : null,
-      hasLink: !!s.meetingLinkEncrypted,
+      joinUrl: joinUrls.get(s.id) ?? null,
+      hasLink: hasRoom(s),
     })),
     next: next[0] ? { startsAt: next[0].startsAt, clientName: next[0].clientName, withWhom: withWhom(next[0].practitionerId) } : null,
     attention: {
@@ -165,16 +170,5 @@ export async function getToday(actor: Actor, now: Date) {
   };
 }
 
-function joinUrl(encrypted: string | null): string | null {
-  if (!encrypted) return null;
-  try {
-    const url = decryptSecret(encrypted);
-    // Only ever a web address; anything else is not offered as a link.
-    return url && /^https:\/\//i.test(url) ? url : null;
-  } catch (err) {
-    console.error("[dashboard] could not decrypt meeting link", err);
-    return null;
-  }
-}
 
 export type Today = Awaited<ReturnType<typeof getToday>>;

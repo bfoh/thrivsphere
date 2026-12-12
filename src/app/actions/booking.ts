@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, ne, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   appointments,
@@ -14,7 +14,7 @@ import { getCurrentActor } from "@/lib/session";
 import { requireCapability } from "@/lib/guard";
 import { recordAudit } from "@/lib/audit";
 import { ForbiddenError, STAFF_ROLES, UnauthenticatedError } from "@/lib/authz";
-import { encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { INITIAL_REVIEW, isOverlapViolation, kindFor } from "@/lib/allocation";
 import {
   bookingRequiresPayment,
@@ -29,6 +29,8 @@ import {
 import { appointmentCancelled, bookingConfirmation } from "@/lib/email-templates";
 import { getOnboardingState } from "@/lib/onboarding";
 import type { BookingState } from "@/lib/booking-state";
+import { linkProblem, providerFrom, providerLabel, roomForBooking, type Provider } from "@/lib/meet/rules";
+import { meetingFollowsAppointment, prepareMeeting, thrivMeetConfigured, thrivMeetForNewBooking } from "@/lib/meet/server";
 
 function str(fd: FormData, name: string) {
   const v = fd.get(name);
@@ -195,6 +197,7 @@ export async function setAppointmentStatus(
     .returning();
 
   if (!appt) return { status: "error", message: "This appointment has already been closed." };
+  await meetingFollowsAppointment(appt.id);
 
   if (isCancellation) {
     if (appt.packageId) await releaseSession(appt.packageId);
@@ -276,7 +279,8 @@ export async function returnSession(_prev: BookingState, formData: FormData): Pr
  * If the new practitioner already has a session at that time the database
  * refuses, and the screen says so. A joining link that was only the old
  * practitioner's default room follows the session to the new one's room; a
- * link someone set by hand is left alone.
+ * link someone set by hand is left alone. A ThrivMeet session stays on
+ * ThrivMeet, at the same address, with the new practitioner as its host.
  */
 export async function reassignAppointment(
   _prev: BookingState,
@@ -319,14 +323,21 @@ export async function reassignAppointment(
     .from(practitionerSettings)
     .where(inArray(practitionerSettings.userId, [appt.practitionerId, target.id]));
   const oldDefault = settings.find((s) => s.userId === appt.practitionerId)?.defaultMeetingLinkEncrypted ?? null;
-  const newDefault = settings.find((s) => s.userId === target.id)?.defaultMeetingLinkEncrypted ?? null;
+  const theirs = settings.find((s) => s.userId === target.id);
+  const newDefault = theirs?.defaultMeetingLinkEncrypted ?? null;
+  const onThrivMeet = appt.provider === "thrivmeet";
   const followRoom = !appt.meetingLinkEncrypted || appt.meetingLinkEncrypted === oldDefault;
+  const provider =
+    onThrivMeet || !followRoom
+      ? appt.provider
+      : roomForBooking({ provider: theirs?.defaultProvider ?? "external_link", link: newDefault }, null, theirs?.defaultProvider === "thrivmeet" && (await thrivMeetForNewBooking(!!newDefault))).provider;
 
   try {
     await db
       .update(appointments)
       .set({
         practitionerId: target.id,
+        provider,
         meetingLinkEncrypted: followRoom ? newDefault : appt.meetingLinkEncrypted,
         updatedAt: new Date(),
       })
@@ -338,42 +349,62 @@ export async function reassignAppointment(
     throw err;
   }
 
+  if (provider === "thrivmeet") await prepareMeeting(id);
+  await meetingFollowsAppointment(id);
   await notifyPractitioner(target.id, "assigned", appt.startsAt);
 
   revalidateDiaries();
   return {
     status: "ok",
-    message: followRoom && !newDefault
+    message: followRoom && !newDefault && !(provider === "thrivmeet" && thrivMeetConfigured())
       ? "Reassigned. They have no default meeting room yet, so add a joining link."
       : "Reassigned.",
   };
 }
 
+/** The provider and link in a room form, checked against each other. `saved` is the link already there, if any. */
+function readRoom(formData: FormData, savedEncrypted: string | null): { provider: Provider; link: string | null; encrypted: string | null } | BookingState {
+  const provider = providerFrom(str(formData, "provider"));
+  if (!provider) return { status: "error", message: "Choose where the session takes place." };
+  if (provider === "thrivmeet" && !thrivMeetConfigured()) return { status: "error", message: "ThrivMeet isn't set up yet." };
+
+  const pasted = str(formData, "meetingLink");
+  const removing = formData.get("removeLink") === "on" && !pasted;
+  let link = pasted || null;
+  if (!link && !removing && savedEncrypted) {
+    try {
+      link = decryptSecret(savedEncrypted);
+    } catch {
+      link = null;
+    }
+  }
+  // Removing the link is allowed for any provider: "to be arranged".
+  const problem = removing ? null : link ? linkProblem(provider, link) : provider === "thrivmeet" ? null : "Please paste the joining link.";
+  if (problem) return { status: "error", message: problem };
+  return { provider, link, encrypted: pasted ? encryptSecret(pasted) : link ? savedEncrypted : null };
+}
+
 /**
- * Store the joining link for a session.
+ * Where a session takes place, and its joining link.
  *
- * Encrypted at rest and only ever rendered inside the authenticated portal.
- * It is never put in an email: for someone whose inbox may be monitored, a
- * joining link is a safety risk rather than a convenience.
+ * Links are encrypted at rest and only ever rendered inside the authenticated
+ * portal. They are never put in an email: for someone whose inbox may be
+ * monitored, a joining link is a safety risk rather than a convenience. A
+ * ThrivMeet session needs none; one saved with it is the room to fall back on.
  */
-export async function setMeetingLink(
+export async function setMeetingRoom(
   _prev: BookingState,
   formData: FormData
 ): Promise<BookingState> {
   const id = str(formData, "appointmentId");
-  const link = str(formData, "meetingLink");
-
   if (!id) return { status: "error", message: "Missing appointment." };
-  if (link && !/^https:\/\/\S+$/i.test(link)) {
-    return { status: "error", message: "Please paste a full https:// link." };
-  }
 
   try {
     await requireCapability("appointment:manage:any", {
       entity: "appointments",
       entityId: id,
       action: "update",
-      detail: "set meeting link",
+      detail: "set where the session takes place",
     });
   } catch (err) {
     const mapped = guardMessage(err);
@@ -381,16 +412,28 @@ export async function setMeetingLink(
     throw err;
   }
 
-  await getDb()
+  const db = getDb();
+  const [appt] = await db.select({ saved: appointments.meetingLinkEncrypted }).from(appointments).where(eq(appointments.id, id)).limit(1);
+  if (!appt) return { status: "error", message: "Missing appointment." };
+  const room = readRoom(formData, appt.saved);
+  if (isState(room)) return room;
+
+  const [changed] = await db
     .update(appointments)
-    .set({
-      meetingLinkEncrypted: link ? encryptSecret(link) : null,
-      updatedAt: new Date(),
-    })
-    .where(eq(appointments.id, id));
+    .set({ provider: room.provider, meetingLinkEncrypted: room.encrypted, updatedAt: new Date() })
+    .where(and(eq(appointments.id, id), eq(appointments.status, "scheduled")))
+    .returning({ id: appointments.id });
+  if (!changed) return { status: "error", message: "Only a booked appointment can be changed." };
+
+  if (room.provider === "thrivmeet") await prepareMeeting(id);
+  // Anyone already in a ThrivMeet room that this session has left is put out.
+  await meetingFollowsAppointment(id);
 
   revalidateDiaries();
-  return { status: "ok", message: link ? "Joining link saved." : "Joining link removed." };
+  return {
+    status: "ok",
+    message: room.provider === "thrivmeet" ? "This session is on ThrivMeet." : room.encrypted ? `Saved. This session is on ${room.provider === "external_link" ? "the link you gave" : providerLabel(room.provider)}.` : "Joining link removed.",
+  };
 }
 
 /* ------------------------------------------------------------ availability */
@@ -576,64 +619,62 @@ export async function removeAvailabilityException(
 }
 
 /**
- * A practitioner's default meeting room.
+ * Where this practitioner's sessions take place.
  *
- * Copied onto every new booking with them, and onto any of their upcoming
- * sessions that have no link yet, so clients always find a joining link in
- * their account. Encrypted like every other joining link.
+ * Used for every new booking with them, and for any of their upcoming sessions
+ * that have no link yet, so clients always find somewhere to join in their
+ * account. Sessions already booked move too only if they ask for that, and even
+ * then not ones somebody put somewhere else by hand.
  */
-export async function setDefaultMeetingLink(
+export async function setDefaultRoom(
   _prev: BookingState,
   formData: FormData
 ): Promise<BookingState> {
-  const link = str(formData, "meetingLink");
-  if (link && !/^https:\/\/\S+$/i.test(link)) {
-    return { status: "error", message: "Please paste a full https:// link." };
-  }
-
   const owner = await guarded(() =>
     calendarOwner(str(formData, "practitionerId"), {
       entity: "practitioner_settings",
       action: "update",
-      detail: link ? "set default meeting room" : "removed default meeting room",
+      detail: "set default meeting room",
     })
   );
   if (isState(owner)) return owner;
 
   const db = getDb();
-  const encrypted = link ? encryptSecret(link) : null;
-  const now = new Date();
+  const [before] = await db.select().from(practitionerSettings).where(eq(practitionerSettings.userId, owner)).limit(1);
+  const oldLink = before?.defaultMeetingLinkEncrypted ?? null;
+  const room = readRoom(formData, oldLink);
+  if (isState(room)) return room;
 
+  const now = new Date();
+  const values = { defaultProvider: room.provider, defaultMeetingLinkEncrypted: room.encrypted, updatedAt: now };
   await db
     .insert(practitionerSettings)
-    .values({ userId: owner, defaultMeetingLinkEncrypted: encrypted, updatedAt: now })
-    .onConflictDoUpdate({
-      target: practitionerSettings.userId,
-      set: { defaultMeetingLinkEncrypted: encrypted, updatedAt: now },
-    });
+    .values({ userId: owner, ...values })
+    .onConflictDoUpdate({ target: practitionerSettings.userId, set: values });
 
-  let filled = 0;
-  if (encrypted) {
-    const rows = await db
-      .update(appointments)
-      .set({ meetingLinkEncrypted: encrypted, updatedAt: now })
-      .where(
-        and(
-          eq(appointments.practitionerId, owner),
-          eq(appointments.status, "scheduled"),
-          gte(appointments.startsAt, now),
-          isNull(appointments.meetingLinkEncrypted)
-        )
-      )
-      .returning({ id: appointments.id });
-    filled = rows.length;
-  }
+  const theirs = and(eq(appointments.practitionerId, owner), eq(appointments.status, "scheduled"), gte(appointments.startsAt, now));
+  const usedDefault = oldLink ? or(isNull(appointments.meetingLinkEncrypted), eq(appointments.meetingLinkEncrypted, oldLink)) : isNull(appointments.meetingLinkEncrypted);
+  const changed =
+    formData.get("moveBooked") === "on"
+      ? await db
+          .update(appointments)
+          .set({ provider: room.provider, meetingLinkEncrypted: room.encrypted, updatedAt: now })
+          .where(and(theirs, usedDefault))
+          .returning({ id: appointments.id })
+      : room.encrypted || room.provider === "thrivmeet"
+        ? await db
+            .update(appointments)
+            .set({ provider: room.provider, meetingLinkEncrypted: room.encrypted, updatedAt: now })
+            // Nowhere to meet yet: no link, and not on ThrivMeet.
+            .where(and(theirs, isNull(appointments.meetingLinkEncrypted), ne(appointments.provider, "thrivmeet")))
+            .returning({ id: appointments.id })
+        : [];
+  for (const { id } of changed) await meetingFollowsAppointment(id);
 
   revalidateDiaries();
+  const n = changed.length;
   return {
     status: "ok",
-    message: link
-      ? `Default meeting room saved${filled ? `, and added to ${filled} upcoming session${filled === 1 ? "" : "s"}` : ""}.`
-      : "Default meeting room removed.",
+    message: `${room.encrypted || room.provider === "thrivmeet" ? `New bookings will use ${room.provider === "external_link" ? "this room" : providerLabel(room.provider)}` : "Default meeting room removed"}${n ? `, and ${n} upcoming session${n === 1 ? "" : "s"} changed too` : ""}.`,
   };
 }

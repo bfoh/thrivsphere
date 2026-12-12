@@ -18,6 +18,7 @@ import {
   unblockUser,
 } from "@/lib/clerk-admin";
 import { endMailAccess } from "@/lib/mail/server";
+import { endMeetingAccess } from "@/lib/meet/server";
 import type { StaffFormState } from "@/lib/staff-state";
 
 function str(fd: FormData, name: string) {
@@ -155,7 +156,10 @@ export async function changeStaffRole(
     .set({ role: newRole, updatedAt: new Date() })
     .where(eq(users.id, targetId));
   // Someone who is no longer staff keeps no way into the business's email.
-  if (newRole === "client") await endMailAccess(targetId);
+  if (newRole === "client") {
+    await endMailAccess(targetId);
+    await endMeetingAccess(targetId);
+  }
 
   await recordAudit({
     actorId: actor.userId,
@@ -214,7 +218,11 @@ export async function setStaffBlocked(
     .set({ status: blocking ? "suspended" : "active", updatedAt: new Date() })
     .where(eq(users.id, targetId));
   // The status alone already shuts them out; this also ends the Lark sign-in kept here.
-  if (blocking) await endMailAccess(targetId);
+  // And puts them out of any video meeting they are in now.
+  if (blocking) {
+    await endMailAccess(targetId);
+    await endMeetingAccess(targetId);
+  }
 
   await recordAudit({
     actorId: actor.userId,
@@ -298,6 +306,7 @@ export async function removeStaffMember(
   // call failed: an account we consider removed must not keep passing them.
   await db.update(users).set({ status: "deleted", updatedAt: new Date() }).where(eq(users.id, targetId));
   await endMailAccess(targetId);
+  await endMeetingAccess(targetId);
 
   await recordAudit({
     actorId: actor.userId,

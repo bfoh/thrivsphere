@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { providerLabel } from "@/lib/meet/rules";
+import { hasRoom, thrivMeetConfigured } from "@/lib/meet/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { practitionerSettings } from "@/db/schema";
@@ -59,6 +61,8 @@ export default async function AvailabilityPage({
   const blocked = current.filter((e) => e.blocked);
   const whose = subject && forOther ? `${subject.name}'s` : "Your";
 
+  const room = { provider: settings?.defaultProvider ?? "external_link", meetingLinkEncrypted: settings?.defaultMeetingLinkEncrypted ?? null };
+
   // The next 14 days' slots, one row per day.
   const now = new Date();
   const slotDays: { date: string; times: Date[] }[] = [];
@@ -96,9 +100,9 @@ export default async function AvailabilityPage({
 
       <Section
         title={`${whose} default meeting room`}
-        subtitle={settings?.defaultMeetingLinkEncrypted ? "Set — added to every new booking" : "Not set — clients will see no joining link until one is added"}
+        subtitle={hasRoom(room) ? `${providerLabel(room.provider)}, used for every new booking` : "Not set: clients will see nowhere to join until it is"}
       >
-        <DefaultRoomForm practitionerId={forOther} hasLink={!!settings?.defaultMeetingLinkEncrypted} />
+        <DefaultRoomForm practitionerId={forOther} provider={room.provider} hasLink={!!room.meetingLinkEncrypted} thrivMeet={thrivMeetConfigured()} />
       </Section>
 
       <Section title="Weekly pattern" subtitle="Repeats every week until removed">

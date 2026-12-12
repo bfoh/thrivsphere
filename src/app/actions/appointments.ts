@@ -10,6 +10,7 @@ import { ForbiddenError, UnauthenticatedError } from "@/lib/authz";
 import { NOTICE_PERIOD, RESCHEDULED_REASON, canReschedule, cancellationOutcome } from "@/lib/allocation";
 import { notifyClient, notifyPractitioner, placeBooking, releaseSession } from "@/lib/booking-engine";
 import { appointmentMoved } from "@/lib/email-templates";
+import { meetingFollowsAppointment } from "@/lib/meet/server";
 import type { BookingState } from "@/lib/booking-state";
 
 /**
@@ -84,6 +85,7 @@ export async function cancelOwnAppointment(
     .returning({ id: appointments.id });
   if (!cancelled) return { status: "error", message: "This appointment is no longer booked." };
 
+  await meetingFollowsAppointment(id);
   if (outcome.returnsSession && appt.packageId) await releaseSession(appt.packageId);
   await notifyPractitioner(appt.practitionerId, "cancelled", appt.startsAt);
 
@@ -149,6 +151,9 @@ export async function rescheduleOwnAppointment(
       updatedAt: now,
     })
     .where(and(eq(appointments.id, appt.id), eq(appointments.status, "scheduled")));
+
+  // The old meeting closes; the new booking has one of its own.
+  await meetingFollowsAppointment(appt.id);
 
   const samePractitioner = placed.practitionerId === appt.practitionerId;
   await Promise.all([

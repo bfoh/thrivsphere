@@ -527,6 +527,51 @@ export function staffAppointmentNotice(
 }
 
 /**
+ * Someone is in the ThrivMeet waiting room and their practitioner isn't there
+ * yet. Staff only; the time, never who. The link is to the back office, not
+ * the meeting.
+ */
+export function clientWaiting(startsAt: Date): Email {
+  const w = when(startsAt);
+  const line = "Someone is in the waiting room for your session:";
+  const then = "They can't come in until you let them in. Sign in and press Join.";
+  return {
+    subject: "Someone is waiting to join your session",
+    html: shell({
+      preheader: "They can't come in until you let them in.",
+      heading: "Someone is waiting",
+      body: `
+        <p style="margin:0 0 14px;">${line}</p>
+        <p style="margin:0 0 14px;font-size:17px;font-weight:bold;color:${NAVY};">${w}</p>
+        <p style="margin:0;">${then}</p>`,
+      cta: { label: "Open the back office", href: `${siteUrl()}/admin` },
+      showCrisis: false,
+    }),
+    text: textShell([line, w, "", then, `${siteUrl()}/admin`], { crisis: false }),
+  };
+}
+
+/** The month's free video allowance is running down. To the owner. */
+export function videoAllowance(o: { percent: number; minutes: number; includedMinutes: number; gb: number; includedGb: number; fallbackAt: number }): Email {
+  const lines = [
+    `ThrivMeet has used about ${o.percent}% of this month's video allowance.`,
+    `Time: about ${Math.round(o.minutes).toLocaleString("en-GB")} of ${o.includedMinutes.toLocaleString("en-GB")} minutes. Data: about ${o.gb.toFixed(1)} of ${o.includedGb} GB. These are our own estimates; LiveKit's website has the exact figures.`,
+    `From ${o.fallbackAt}%, new bookings use the practitioner's own meeting room if they have one. On the free plan calls stop working when the allowance is gone, and nothing is charged. It starts again on the 1st.`,
+  ];
+  return {
+    subject: `Video sessions: ${o.percent}% of this month's allowance used`,
+    html: shell({
+      preheader: "ThrivMeet usage this month.",
+      heading: `${o.percent}% of this month's video allowance used`,
+      body: lines.map((l) => `<p style="margin:0 0 12px;">${l}</p>`).join(""),
+      cta: { label: "See ThrivMeet usage", href: `${siteUrl()}/admin/meet` },
+      showCrisis: false,
+    }),
+    text: textShell([...lines.flatMap((l) => [l, ""]), `${siteUrl()}/admin/meet`], { crisis: false }),
+  };
+}
+
+/**
  * A payment changed in Stripe and a client's sessions changed with it.
  *
  * Goes to ThriveSphere. Like the diary notices it carries no client details:

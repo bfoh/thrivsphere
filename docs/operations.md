@@ -29,7 +29,8 @@ a member who can be removed.
 - **Add a practitioner:** invite them at **Staff**. They sign in and do two
   things:
   - add their name under *Manage account → Profile*;
-  - set their hours and default meeting room at **Availability**.
+  - set their hours, and where their sessions take place (ThrivMeet, Google
+    Meet, Zoom or another link), at **Availability**.
 
   From then on clients are offered their times automatically (§7, §16).
 - **Remove a colleague who has left:** **Staff → Remove**. Their sign-in is
@@ -188,6 +189,7 @@ the pages, so they always need a redeploy.
 | `AI_MONTHLY_BUDGET_USD` | The monthly limit on AI spending, in US dollars. Optional; $50 if not set. AI help pauses when it is reached |
 | `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_REDIRECT_URI`, `MAIL_ENCRYPTION_KEY` | Mail in the back office (`docs/lark-mail.md`). If the encryption key changes, everyone has to connect Lark again; nothing else is lost |
 | `LARK_WEBHOOK_VERIFICATION_TOKEN`, `LARK_WEBHOOK_ENCRYPT_KEY`, `LARK_MAIL_DOMAIN`, `LARK_MONTHLY_CALL_LIMIT` | Optional settings for mail, explained in `.env.example` |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | ThrivMeet, our own video calls (`docs/thrivmeet.md`). All three or none; without them sessions use each practitioner's own room |
 | `BOOKING_REQUIRES_PAYMENT` | `true` means clients must buy a session before choosing a time. Anything else (the default) lets them book and pay afterwards. The first appointment is the Initial Wellbeing Needs Review: Review credit pays only for it, and the Review can be bought once |
 
 ## Backups and recovery

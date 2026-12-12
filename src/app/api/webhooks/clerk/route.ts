@@ -1,4 +1,5 @@
 import { endMailAccess } from "@/lib/mail/server";
+import { endMeetingAccess } from "@/lib/meet/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
@@ -178,6 +179,7 @@ export async function POST(request: Request) {
     .set({ status: "deleted", updatedAt: new Date() })
     .where(eq(users.id, user.id));
   await endMailAccess(user.id);
+  await endMeetingAccess(user.id);
 
   await recordAudit({
     actorId: user.id,

@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { providerLabel } from "@/lib/meet/rules";
+import { hasRoom, thrivMeetConfigured } from "@/lib/meet/server";
 import Link from "next/link";
 import { kindLabel } from "@/lib/allocation";
 import { and, desc, eq, gte, lt, ne, or, type SQL } from "drizzle-orm";
@@ -6,7 +8,7 @@ import { getDb } from "@/db";
 import { appointments, clients } from "@/db/schema";
 import { requireCapability } from "@/lib/guard";
 import { Section, Empty } from "@/components/admin/RecordUI";
-import { StatusButtons, MeetingLinkForm, ReassignForm, ReturnSessionButton } from "@/components/admin/AppointmentActions";
+import { StatusButtons, MeetingRoomForm, ReassignForm, ReturnSessionButton } from "@/components/admin/AppointmentActions";
 import { getActiveStaff } from "@/lib/queries/availability";
 import { Badge, PageHeader, TableWrap, Tabs, type Tone } from "@/components/admin/ui";
 import { clock, dayHeading, LDN, ukDate, ukWeek } from "@/lib/dashboard";
@@ -47,6 +49,7 @@ export default async function AppointmentsPage({
     endsAt: appointments.endsAt,
     status: appointments.status,
     kind: appointments.kind,
+    provider: appointments.provider,
     meetingLinkEncrypted: appointments.meetingLinkEncrypted,
     chargedToPackage: appointments.chargedToPackage,
     practitionerId: appointments.practitionerId,
@@ -264,13 +267,13 @@ export default async function AppointmentsPage({
                         <ClientName a={a} />
                         <div className="adm-agenda-meta">
                           {kindLabel(a.kind)} · with {withWhom(a.practitionerId)}
-                          {!a.meetingLinkEncrypted && " · no meeting link yet"}
+                          {hasRoom(a) ? a.provider !== "external_link" && ` · ${providerLabel(a.provider)}` : " · nowhere to meet yet"}
                         </div>
                         <details className="adm-manage">
                           <summary>Manage</summary>
                           <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10 }}>
                             <StatusButtons appointmentId={a.id} />
-                            <MeetingLinkForm appointmentId={a.id} hasLink={!!a.meetingLinkEncrypted} />
+                            <MeetingRoomForm appointmentId={a.id} provider={a.provider} hasLink={!!a.meetingLinkEncrypted} thrivMeet={thrivMeetConfigured()} />
                             {staff.length > 1 && (
                               <ReassignForm appointmentId={a.id} currentPractitionerId={a.practitionerId} staff={staff} />
                             )}

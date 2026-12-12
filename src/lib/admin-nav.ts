@@ -28,7 +28,7 @@ export const NAV_GROUPS: { key: NavGroup; label: string }[] = [
 
 export type NavIconName =
   | "dashboard" | "calendar" | "clock" | "inbox" | "mail" | "users" | "shield" | "clipboard" | "book"
-  | "pen" | "megaphone" | "tag" | "percent" | "trend" | "receipt" | "chart" | "team" | "briefcase" | "pulse";
+  | "pen" | "video" | "megaphone" | "tag" | "percent" | "trend" | "receipt" | "chart" | "team" | "briefcase" | "pulse";
 
 export type NavItem = {
   label: string;
@@ -45,6 +45,8 @@ export const ADMIN_NAV: NavItem[] = [
   // The day's work.
   { label: "Dashboard", href: "/admin", capability: "client:read:any", group: "today", icon: "dashboard" },
   { label: "Appointments", href: "/admin/appointments", capability: "appointment:manage:any", group: "today", icon: "calendar" },
+  // ThrivMeet: team calls, who came to each meeting, and the allowance.
+  { label: "Meetings", href: "/admin/meet", capability: "appointment:manage:any", group: "today", icon: "video" },
   { label: "Availability", href: "/admin/availability", capability: "availability:manage", group: "today", icon: "clock" },
   // Website enquiries and callback requests (IT handover §16.4, §19).
   { label: "Enquiries", href: "/admin/enquiries", capability: "enquiry:manage", group: "today", icon: "inbox" },

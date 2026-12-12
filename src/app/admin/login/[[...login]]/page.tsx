@@ -4,6 +4,7 @@ import { SignIn } from "@clerk/nextjs";
 import { StaffAuthShell } from "@/components/admin/StaffAuthShell";
 import { getCurrentActor } from "@/lib/session";
 import { isStaff } from "@/lib/authz";
+import { meetingToReturnTo } from "@/lib/meet/return-to";
 import { invitationQuery, isNewAccountInvitation } from "@/lib/invitation";
 
 export const metadata: Metadata = {
@@ -36,8 +37,10 @@ export default async function AdminLoginPage({
   const query = await searchParams;
   if (isNewAccountInvitation(query)) redirect(`/admin/join?${invitationQuery(query)}`);
 
+  const meeting = meetingToReturnTo(query.redirect_url);
   const actor = await getCurrentActor();
   if (actor) {
+    if (meeting) redirect(meeting);
     if (isStaff(actor)) redirect("/admin");
     redirect("/portal");
   }
@@ -47,7 +50,7 @@ export default async function AdminLoginPage({
       title="Staff sign in"
       intro="For ThriveSphere staff. Everything you open in the back office is recorded against your name."
     >
-      <SignIn forceRedirectUrl="/admin" signUpUrl="/admin/join" />
+      <SignIn forceRedirectUrl={meeting ?? "/admin"} signUpUrl="/admin/join" />
     </StaffAuthShell>
   );
 }

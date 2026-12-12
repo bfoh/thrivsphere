@@ -31,6 +31,18 @@ const clerkOrigins = [
   .join(" ");
 
 /**
+ * Where the meeting page may connect for sound and picture.
+ *
+ * LiveKit Cloud sends each person to the nearest of its own servers, so its
+ * whole domain is needed. A server of our own is one address, from LIVEKIT_URL.
+ */
+const liveKitOrigins = (() => {
+  const own = process.env.LIVEKIT_URL?.trim().match(/^(wss?):\/\/([a-z0-9.-]+(?::\d+)?)/i);
+  const cloud = "https://*.livekit.cloud wss://*.livekit.cloud";
+  return own ? `${cloud} ${own[1]}://${own[2]} ${own[1].toLowerCase() === "ws" ? "http" : "https"}://${own[2]}` : cloud;
+})();
+
+/**
  * Content Security Policy.
  *
  * Pragmatic for launch: the site styles almost entirely through inline `style`
@@ -45,13 +57,15 @@ const clerkOrigins = [
  * `frame-ancestors 'none'` prevents the site — and the client portal — being
  * framed by anyone.
  */
-const csp = [
+const contentSecurityPolicy = ({ meet }: { meet: boolean }) => [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' ${clerkOrigins} https://challenges.cloudflare.com https://www.googletagmanager.com${isDev ? " 'unsafe-eval'" : ""}`,
+  // Background blur runs as WebAssembly, on the meeting page alone.
+  `script-src 'self' 'unsafe-inline' ${clerkOrigins} https://challenges.cloudflare.com ${meet ? "'wasm-unsafe-eval'" : "https://www.googletagmanager.com"}${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: https://img.clerk.com ${clerkOrigins} https://www.googletagmanager.com`,
   "font-src 'self' data:",
-  `connect-src 'self' ${clerkOrigins} https://www.google-analytics.com`,
+  `connect-src 'self' ${clerkOrigins} ${meet ? liveKitOrigins : "https://www.google-analytics.com"}`,
+  ...(meet ? ["media-src 'self' blob: data:"] : []),
   // Clerk runs part of its client in a blob-backed worker.
   "worker-src 'self' blob:",
   // Clerk's bot protection renders a Cloudflare Turnstile frame.
@@ -63,17 +77,22 @@ const csp = [
   "upgrade-insecure-requests",
 ].join("; ");
 
-const securityHeaders = [
-  { key: "Content-Security-Policy", value: csp },
+const securityHeaders = (o: { meet: boolean }) => [
+  { key: "Content-Security-Policy", value: contentSecurityPolicy(o) },
   // HSTS is only meaningful over HTTPS; Vercel terminates TLS for us.
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  // `payment` stays closed because checkout is hosted off-site; camera and
-  // microphone are closed until sessions are delivered in-app rather than via
-  // an external meeting link.
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+  // A meeting's address stays here, even when someone follows a link from chat.
+  { key: "Referrer-Policy", value: o.meet ? "no-referrer" : "strict-origin-when-cross-origin" },
+  // `payment` stays closed because checkout is hosted off-site. The camera,
+  // microphone and screen can be asked for by the meeting page and no other.
+  {
+    key: "Permissions-Policy",
+    value: o.meet
+      ? "camera=(self), microphone=(self), display-capture=(self), speaker-selection=(self), geolocation=(), payment=()"
+      : "camera=(), microphone=(), display-capture=(), geolocation=(), payment=()",
+  },
   { key: "X-DNS-Prefetch-Control", value: "on" },
 ];
 
@@ -96,7 +115,12 @@ const nextConfig: NextConfig = {
     turbopackFileSystemCacheForBuild: false,
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/((?!meet/).*)", headers: securityHeaders({ meet: false }) },
+      { source: "/meet/:path*", headers: [...securityHeaders({ meet: true }), { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      // Large, and only ever change when the package does.
+      { source: "/vision/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=2592000" }] },
+    ];
   },
 };
 

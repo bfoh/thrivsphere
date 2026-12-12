@@ -6,6 +6,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { CookieBanner } from "@/components/CookieBanner";
 import { Analytics } from "@/components/Analytics";
 import { CursorFX } from "@/components/CursorFX";
+import { NotInMeetings } from "@/components/NotInMeetings";
 import { brand } from "@/data/site";
 import { IntroCurtain, INTRO_HEAD_SCRIPT } from "@/components/IntroCurtain";
 import { corePages, SITE_URL, TITLE_SUFFIX } from "@/lib/seo";
@@ -135,9 +136,11 @@ export default function RootLayout({
           }}
         >
           {children}
-          <CursorFX />
-          <CookieBanner />
-          <Analytics />
+          <NotInMeetings>
+            <CursorFX />
+            <CookieBanner />
+            <Analytics />
+          </NotInMeetings>
         </ClerkProvider>
       </body>
     </html>

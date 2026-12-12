@@ -2,8 +2,10 @@
 
 import * as React from "react";
 import { useActionState } from "react";
-import { reassignAppointment, returnSession, setAppointmentStatus, setMeetingLink } from "@/app/actions/booking";
+import { reassignAppointment, returnSession, setAppointmentStatus, setMeetingRoom } from "@/app/actions/booking";
 import { initialBookingState } from "@/lib/booking-state";
+import { RoomFields } from "./RoomFields";
+import { useKeptForm } from "./useKeptForm";
 
 const btn: React.CSSProperties = {
   fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, cursor: "pointer",
@@ -11,7 +13,9 @@ const btn: React.CSSProperties = {
   background: "#fff", color: "var(--navy)",
 };
 
-export function StatusButtons({ appointmentId }: { appointmentId: string }) {
+type Outcome = "completed" | "no_show" | "cancelled_by_service";
+
+export function StatusButtons({ appointmentId, show = ["completed", "no_show", "cancelled_by_service"] }: { appointmentId: string; show?: Outcome[] }) {
   const [state, action, pending] = useActionState(setAppointmentStatus, initialBookingState);
   return (
     <form action={action} style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
@@ -22,9 +26,11 @@ export function StatusButtons({ appointmentId }: { appointmentId: string }) {
       <button name="status" value="no_show" disabled={pending} style={{ ...btn, borderColor: "#c8a24a", color: "var(--a-gold)" }}>
         No-show
       </button>
-      <button name="status" value="cancelled_by_service" disabled={pending} style={{ ...btn, borderColor: "#c86b52", color: "var(--a-danger)" }}>
-        Cancel
-      </button>
+      {show.includes("cancelled_by_service") && (
+        <button name="status" value="cancelled_by_service" disabled={pending} style={{ ...btn, borderColor: "#c86b52", color: "var(--a-danger)" }}>
+          Cancel
+        </button>
+      )}
       {state.status !== "idle" && (
         <span style={{ fontSize: 12, fontWeight: 700, color: state.status === "ok" ? "var(--teal-deep)" : "var(--a-danger)" }}>
           {state.message}
@@ -54,33 +60,26 @@ export function ReturnSessionButton({ appointmentId }: { appointmentId: string }
 }
 
 /**
- * Joining link.
+ * Where the session takes place.
  *
- * Stored encrypted and shown only inside the client's authenticated portal.
- * The reminder is on screen because the safe habit has to be the obvious one.
+ * A pasted link is stored encrypted and shown only inside the client's
+ * authenticated portal. The reminder is on screen because the safe habit has to
+ * be the obvious one.
  */
-export function MeetingLinkForm({ appointmentId, hasLink }: { appointmentId: string; hasLink: boolean }) {
-  const [state, action, pending] = useActionState(setMeetingLink, initialBookingState);
+export function MeetingRoomForm({ appointmentId, provider, hasLink, thrivMeet }: { appointmentId: string; provider: string; hasLink: boolean; thrivMeet: boolean }) {
+  const { state, saves, pending, onSubmit } = useKeptForm(setMeetingRoom, initialBookingState);
   return (
-    <form action={action} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+    <form onSubmit={onSubmit} style={{ display: "grid", gap: 10, marginTop: 10 }}>
       <input type="hidden" name="appointmentId" value={appointmentId} />
-      <input
-        name="meetingLink"
-        type="url"
-        placeholder={hasLink ? "Link saved — paste a new one to replace" : "https://… joining link"}
-        style={{
-          fontFamily: "inherit", fontSize: 13, padding: "8px 12px", borderRadius: 8,
-          border: "1px solid var(--a-line-strong)", minWidth: 280, flex: "1 1 280px",
-        }}
-      />
-      <button className="pill pill-teal" disabled={pending} style={{ padding: "8px 16px", fontSize: 12.5, opacity: pending ? 0.6 : 1 }}>
-        {pending ? "Saving…" : hasLink ? "Replace" : "Save link"}
-      </button>
-      <span style={{ fontSize: 12, color: "var(--navy-soft)", flexBasis: "100%" }}>
-        Encrypted, and shown only in the client&apos;s account — never emailed.
-      </span>
+      <RoomFields key={`${provider}-${hasLink}-${saves}`} id={appointmentId} provider={provider} hasLink={hasLink} thrivMeet={thrivMeet} />
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+        <button className="pill pill-teal" disabled={pending} style={{ padding: "8px 16px", fontSize: 12.5, opacity: pending ? 0.6 : 1 }}>
+          {pending ? "Saving…" : "Save"}
+        </button>
+        <span style={{ fontSize: 12, color: "var(--navy-soft)" }}>Shown only in the client&apos;s account, never emailed.</span>
+      </div>
       {state.status !== "idle" && (
-        <span style={{ fontSize: 12, fontWeight: 700, color: state.status === "ok" ? "var(--teal-deep)" : "var(--a-danger)" }}>
+        <span role="status" style={{ fontSize: 12, fontWeight: 700, color: state.status === "ok" ? "var(--teal-deep)" : "var(--a-danger)" }}>
           {state.message}
         </span>
       )}

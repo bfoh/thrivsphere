@@ -64,6 +64,8 @@ export type Capability =
   | "mail:use"
   // Shared mailboxes and who may open them. Founder only.
   | "mail:manage"
+  // ThrivMeet's usage, limits and everyone's meeting records.
+  | "meet:manage"
   | "discount:manage"
   | "catalogue:manage"
   | "report:read"
@@ -143,6 +145,7 @@ const ADMIN_CAPS: Capability[] = [
   "staff:read",
   "staff:remove",
   "brand:manage",
+  "meet:manage",
 ];
 
 /**
