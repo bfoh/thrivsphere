@@ -270,8 +270,9 @@ the pages, so they always need a redeploy.
       on **Staff**.
 - [x] Apply migration `0018_emergency_contact` (Emergency Contact / Next of
       Kin). It only adds columns. Applied 21 November 2026.
-- [ ] Apply migration `0019_lark_mail` (mail in the back office). It only adds
-      tables. Then follow `docs/lark-mail.md` to connect Lark.
+- [x] Apply migration `0019_lark_mail` (mail in the back office). It only adds
+      tables. Applied 12 December 2026.
+- [ ] Follow `docs/lark-mail.md` to connect Lark.
 - [ ] Patience checks the new *Your emergency contact* section of the Privacy
       Policy (1.5.0) and decides the §15.5 items: the lawful basis for holding
       contacts' details, and what to do when a client is outside the UK.
