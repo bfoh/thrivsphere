@@ -106,6 +106,10 @@ export function backgroundsReady(): Promise<boolean> {
     try {
       const { supportsBackgroundProcessors } = await import("@livekit/track-processors");
       if (!supportsBackgroundProcessors()) return false;
+      // Without a graphics chip to do it, the whole page slows to a crawl.
+      const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+      if (!gl) return false;
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
       return (await fetch(MODEL, { method: "HEAD" })).ok;
     } catch {
       return false;
@@ -114,8 +118,45 @@ export function backgroundsReady(): Promise<boolean> {
   return ready;
 }
 
-/** Blur or replace what's behind someone. Runs on their own device: no picture is sent anywhere for it. */
-export async function applyBackground(track: LocalVideoTrack, to: Background): Promise<void> {
+/**
+ * Blur or replace what's behind someone. Runs on their own device: no picture
+ * is sent anywhere for it.
+ *
+ * Never throws. If it can't be done, or makes this device too slow to use, it
+ * is taken off again and `failed` is called: they must be told, because they
+ * would otherwise believe their room couldn't be seen.
+ */
+export async function applyBackground(track: LocalVideoTrack, to: Background, failed: () => void): Promise<void> {
+  const drop = async () => {
+    await track.stopProcessor().catch(() => {});
+    failed();
+  };
+  try {
+    await setBackground(track, to);
+  } catch {
+    return drop();
+  }
+  // The first second or so is always slow, while it starts.
+  if (to !== "none") void new Promise((r) => setTimeout(r, 1500)).then(runsSmoothly).then((ok) => void (!ok && track.getProcessor() && drop()));
+}
+
+/** Whether the page still keeps time, over three seconds. A page nobody is looking at is slowed on purpose. */
+function runsSmoothly(): Promise<boolean> {
+  return new Promise((resolve) => {
+    let beats = 0;
+    let hidden = document.hidden;
+    const t = setInterval(() => {
+      beats++;
+      hidden ||= document.hidden;
+    }, 100);
+    setTimeout(() => {
+      clearInterval(t);
+      resolve(hidden || beats >= 15);
+    }, 3000);
+  });
+}
+
+async function setBackground(track: LocalVideoTrack, to: Background): Promise<void> {
   const current = track.getProcessor() as BackgroundProcessorWrapper | undefined;
   const mode = to === "blur" ? ({ mode: "background-blur", blurRadius: 12 } as const) : to === "light" ? ({ mode: "virtual-background", imagePath: LIGHT } as const) : ({ mode: "disabled" } as const);
   if (current?.switchTo) {
@@ -142,6 +183,9 @@ export type Media = {
   setCamera(on: boolean): Promise<boolean>;
   setMic(on: boolean): Promise<boolean>;
   choose(c: Partial<Choices>): Promise<void>;
+  /** They asked for a background and can't have it, so their real one shows. */
+  backgroundFailed: boolean;
+  dropBackground(): void;
   /** Hand the tracks to the call. The preview no longer owns them. */
   take(): { audio: LocalAudioTrack | null; video: LocalVideoTrack | null };
   stop(): void;
@@ -156,6 +200,12 @@ export function useMedia(): Media {
   const [camera, setCam] = React.useState(untried);
   const [mic, setMicState] = React.useState(untried);
   const [choices, setChoices] = React.useState<Choices>({ background: "none", mirror: true });
+  const [backgroundFailed, setBackgroundFailed] = React.useState(false);
+  const dropBackground = React.useCallback(() => {
+    setBackgroundFailed(true);
+    setChoices((c) => ({ ...c, background: "none" }));
+    saveChoices({ ...savedChoices(), background: "none" });
+  }, []);
   const live = React.useRef({ audio: null as LocalAudioTrack | null, video: null as LocalVideoTrack | null, gone: false, camTurn: 0, micTurn: 0, camStart: null as Promise<boolean> | null, micStart: null as Promise<boolean> | null });
 
   const stopVideo = () => {
@@ -201,7 +251,10 @@ export function useMedia(): Media {
       }
       stopVideo();
       live.current.video = track;
-      if (c.background !== "none" && (await backgroundsReady())) await applyBackground(track, c.background).catch(() => {});
+      if (c.background !== "none") {
+        if (await backgroundsReady()) await applyBackground(track, c.background, dropBackground);
+        else dropBackground();
+      }
       if (live.current.video !== track) return false;
       setVideo(track);
       setCam({ on: true, starting: false, tried: true, problem: null });
@@ -262,6 +315,8 @@ export function useMedia(): Media {
     camera,
     mic,
     choices,
+    backgroundFailed,
+    dropBackground,
     async setCamera(on) {
       if (on) return live.current.camStart ?? (live.current.video ? true : startCamera(current()));
       live.current.camTurn++;
@@ -282,8 +337,9 @@ export function useMedia(): Media {
       const next = { ...current(), ...change };
       setChoices(next);
       saveChoices(next);
+      if (change.background !== undefined) setBackgroundFailed(false);
       if (change.camera !== undefined && (camera.on || camera.starting)) await startCamera(next);
-      else if (change.background !== undefined && live.current.video) await applyBackground(live.current.video, next.background).catch(() => {});
+      else if (change.background !== undefined && live.current.video) await applyBackground(live.current.video, next.background, dropBackground);
       if (change.mic !== undefined && (mic.on || mic.starting)) await startMic(next);
     },
     take() {

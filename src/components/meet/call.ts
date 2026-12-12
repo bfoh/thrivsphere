@@ -9,6 +9,7 @@ import {
   Track,
   VideoPresets,
   VideoQuality,
+  createLocalVideoTrack,
   isE2EESupported,
   type LocalAudioTrack,
   type LocalVideoTrack,
@@ -94,11 +95,13 @@ export class Call {
   private meter = { sid: "", joinMs: 0, reconnects: 0, reconnectMs: 0, downAt: 0, received: 0, sent: 0, lost: 0, packets: 0, rtt: 0, last: new Map<string, number>() };
   private isHost: (identity: string) => boolean = () => false;
   private onNudge: () => void = () => {};
+  private onNoBackground: () => void = () => {};
   /**
    * `isHost` is from our server's list, never from anything a browser claims.
    * `onNudge` means the meeting changed: ask our server what's new.
    */
-  wire(o: { isHost: (identity: string) => boolean; onNudge: () => void }) {
+  wire(o: { isHost: (identity: string) => boolean; onNudge: () => void; onNoBackground: () => void }) {
+    this.onNoBackground = o.onNoBackground;
     this.isHost = o.isHost;
     this.onNudge = o.onNudge;
   }
@@ -384,9 +387,20 @@ export class Call {
     // Turning a camera on is a clear wish to be seen, even if we'd dropped to sound only.
     if (on && this.state.quality === "sound") this.setQuality("low", this.state.automatic);
     try {
-      const pub = await this.room.localParticipant.setCameraEnabled(on);
-      const track = pub?.videoTrack as LocalVideoTrack | undefined;
-      if (on && track && this.choices.background !== "none" && !track.getProcessor()) await applyBackground(track, this.choices.background).catch(() => {});
+      const me = this.room.localParticipant;
+      if (on && this.choices.background !== "none" && !me.getTrackPublication(Track.Source.Camera)) {
+        // Blurred before anyone sees it: their room never shows, even for a moment.
+        const track = await createLocalVideoTrack({ resolution: VideoPresets.h720.resolution, deviceId: this.choices.camera });
+        await applyBackground(track, this.choices.background, () => this.onNoBackground());
+        if (this.finished || !this.want.camera || me.getTrackPublication(Track.Source.Camera)) {
+          await track.stopProcessor().catch(() => {});
+          return track.stop();
+        }
+        await me.publishTrack(track).catch((err) => {
+          void track.stopProcessor().catch(() => {}).finally(() => track.stop());
+          throw err;
+        });
+      } else await me.setCameraEnabled(on);
       if (on) this.applyQuality();
     } catch (err) {
       this.want.camera = false;
@@ -405,7 +419,12 @@ export class Call {
     if (c.camera) await r.switchActiveDevice("videoinput", c.camera);
     if (c.speaker) await r.switchActiveDevice("audiooutput", c.speaker);
     const camera = r.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as LocalVideoTrack | undefined;
-    if (c.background !== undefined && camera) await applyBackground(camera, c.background);
+    if (c.background !== undefined && camera) await applyBackground(camera, c.background, () => this.onNoBackground());
+  }
+
+  noBackground() {
+    this.choices.background = "none";
+    this.notify("Your device couldn't hide your background, so your real one is showing. You can turn your camera off.", { tone: "warn", ms: 15_000 });
   }
 
   async flipCamera(): Promise<void> {

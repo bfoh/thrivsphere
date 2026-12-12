@@ -162,6 +162,7 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
         clearTimeout(t);
         t = setTimeout(() => void refresh(), 150 + Math.random() * 350);
       },
+      onNoBackground: () => now.current.media.dropBackground(),
     });
     const gone = () => call.pageGone();
     const back = () => document.visibilityState === "visible" && call.resumed();
@@ -173,6 +174,9 @@ export function MeetApp({ id, initial, practitioner, sheets, signInUrl }: {
       document.removeEventListener("visibilitychange", back);
     };
   }, [call, refresh]);
+  React.useEffect(() => {
+    if (media.backgroundFailed) call?.noBackground();
+  }, [call, media.backgroundFailed]);
   /* Leaving this page any other way still lets go of the camera. */
   React.useEffect(() => () => now.current.call?.leave(), []);
 

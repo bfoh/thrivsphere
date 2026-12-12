@@ -300,7 +300,7 @@ function InCall({ id, call, state, snap, offset, media, panel, sheets, doHost, o
       </nav>
 
       <Dialog open={dialog === "settings"} onClose={() => setDialog(null)} title="Settings">
-        <DeviceSettings choices={media.choices} ready={camOn} cameraOn={camOn} onChange={(c) => { void media.choose(c); void call.choose(c).catch(() => call.notify("That couldn't be used. Is it plugged in?", { tone: "warn" })); }} />
+        <DeviceSettings choices={media.choices} failed={media.backgroundFailed} ready={camOn} cameraOn={camOn} onChange={(c) => { void media.choose(c); void call.choose(c).catch(() => call.notify("That couldn't be used. Is it plugged in?", { tone: "warn" })); }} />
         <QualityChoice quality={state.quality} automatic={state.automatic} onChange={(q, auto) => call.setQuality(q, auto)} />
       </Dialog>
       <Dialog open={dialog === "keys"} onClose={() => setDialog(null)} title="Keyboard shortcuts">

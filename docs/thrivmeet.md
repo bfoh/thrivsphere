@@ -174,8 +174,10 @@ session.
 - Link to `/meet/…` with a plain `<a>`, never `<Link>`: the camera is allowed on
   those pages alone, and browsers decide that on a full load.
 - `scripts/copy-vision.mjs` puts the background-blur program in `public/vision`
-  before each build. It also needs the model file `selfie_segmenter.tflite`
-  there; without it the blur choice isn't shown.
+  before each build. The model beside it, `selfie_segmenter.tflite`, is Google's
+  and is kept in the repository. Backgrounds aren't offered on a computer with no
+  graphics acceleration, and switch themselves off, saying so, if they make the
+  page slow.
 - Tests: `npx tsx --test 'src/lib/meet/*.test.ts' 'src/components/meet/*.test.ts'`.
 - To run it all locally, start LiveKit's own server with `livekit-server --dev`
   and set `LIVEKIT_URL=ws://localhost:7880`, key `devkey`, secret `secret`. Point

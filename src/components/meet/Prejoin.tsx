@@ -92,6 +92,7 @@ export function Prejoin({ id, snap, offset, media, practitioner, busy, error, on
             <IconButton icon="settings" label="Camera, microphone and speaker" onClick={() => setSettings(true)} />
           </div>
         </div>
+        {media.backgroundFailed && !settings && <p className="tm-error" role="status">{NO_BACKGROUND}</p>}
         <div className="tm-level" role="meter" aria-label="Microphone volume" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>
           <Icon name={media.mic.on ? "mic" : "micOff"} size={17} />
           <span>{Array.from({ length: 16 }, (_, i) => <i key={i} data-on={level * 16 > i || undefined} />)}</span>
@@ -150,7 +151,7 @@ export function Prejoin({ id, snap, offset, media, practitioner, busy, error, on
       </section>
 
       <Dialog open={settings} onClose={() => setSettings(false)} title="Camera, microphone and speaker">
-        <DeviceSettings choices={media.choices} ready={`${media.camera.on}${media.mic.on}`} onChange={(c) => void media.choose(c)} cameraOn={media.camera.on} />
+        <DeviceSettings choices={media.choices} failed={media.backgroundFailed} ready={`${media.camera.on}${media.mic.on}`} onChange={(c) => void media.choose(c)} cameraOn={media.camera.on} />
       </Dialog>
     </main>
   );
@@ -204,6 +205,8 @@ function SpeakerTest({ speaker }: { speaker?: string }) {
   );
 }
 
+const NO_BACKGROUND = "Your device couldn't do that smoothly, so it's off and your real background is showing.";
+
 const VERDICT = {
   good: "Your connection is good for video.",
   fair: "Your connection is fine, though the picture may soften at times.",
@@ -229,7 +232,7 @@ function ConnectionTest({ address }: { address: string | null }) {
   );
 }
 
-export function DeviceSettings({ choices, ready, onChange, cameraOn }: { choices: Choices; ready: unknown; onChange: (c: Partial<Choices>) => void; cameraOn: boolean }) {
+export function DeviceSettings({ choices, failed, ready, onChange, cameraOn }: { choices: Choices; failed: boolean; ready: unknown; onChange: (c: Partial<Choices>) => void; cameraOn: boolean }) {
   const devices = useDevices(ready);
   const [backgrounds, setBackgrounds] = React.useState(false);
   React.useEffect(() => void backgroundsReady().then(setBackgrounds), []);
@@ -250,6 +253,7 @@ export function DeviceSettings({ choices, ready, onChange, cameraOn }: { choices
               </label>
             ))}
           </div>
+          {failed && <p className="tm-error" role="alert">{NO_BACKGROUND}</p>}
           <small>{cameraOn ? "Done on your own device. It can slow an older one down." : "Used when your camera is on."}</small>
         </fieldset>
       )}
