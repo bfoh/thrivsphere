@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { AUTHORIZE_URL, REVOKE_URL, TOKEN_URL } from "../lark-oauth";
-import { LARK_BASE, type LarkMessage } from "../lark-client";
+import { APP_TOKEN_URL } from "../lark-admin";
+import { LARK_BASE, PERSON_BASE, type LarkMessage } from "../lark-client";
 
 /**
  * A stand-in for Lark, for automated tests only. It follows Lark's published
@@ -13,10 +14,15 @@ type Person = { address: string; member: string[] };
 
 export const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64url");
 
+const APP = "t-app";
 const SYSTEM = ["INBOX", "SENT", "DRAFT", "ARCHIVED", "SPAM", "TRASH", "SCHEDULED"];
 
 export class FakeLark {
   people = new Map<string, Person>();
+  /** Public mailboxes in the organisation. */
+  shared = new Set<string>();
+  /** Whether the app has been given mail:public_mailbox. */
+  mayManage = true;
   boxes = new Map<string, FakeMailbox>();
   /** access token -> who */
   access = new Map<string, string>();
@@ -38,6 +44,7 @@ export class FakeLark {
   }
   addPerson(address: string, member: string[] = []) {
     this.people.set(address, { address, member });
+    member.forEach((a) => this.shared.add(a));
     [address, ...member].forEach((a) => this.box(a));
   }
   addMessage(address: string, m: Partial<LarkMessage> & { html?: string; text?: string }): LarkMessage {
@@ -93,6 +100,15 @@ export class FakeLark {
       if (request.headers.has("authorization")) throw new Error("a token was sent with a file download");
       return file ? new Response(new Uint8Array(file)) : new Response("gone", { status: 404 });
     }
+    if (url.href === APP_TOKEN_URL) {
+      const b = await request.json();
+      const right = b.app_id === "cli_test" && b.app_secret === "secret_test";
+      return Response.json(right ? { code: 0, msg: "ok", tenant_access_token: APP, expire: 7200 } : { code: 10014, msg: "app secret invalid" });
+    }
+    if (url.href === `${PERSON_BASE}/user_info`) {
+      const who = this.access.get((request.headers.get("authorization") ?? "").replace("Bearer ", ""));
+      return who ? Response.json({ code: 0, data: { name: who, open_id: `ou_${who}` } }) : Response.json({ code: 99991668 }, { status: 400 });
+    }
     if (!url.href.startsWith(LARK_BASE)) throw new Error(`unexpected request to ${url.hostname}`);
     const path = url.pathname.slice(new URL(LARK_BASE).pathname.length);
     const body = request.method === "GET" || request.method === "DELETE" ? null : await request.json().catch(() => null);
@@ -126,9 +142,40 @@ export class FakeLark {
     return Response.json(this.issue(r.who));
   }
 
+  /** Shared mailboxes, as the app. Off until the app has the permission, as in Lark. */
+  private admin(request: Request, path: string, body: unknown, ok: (data?: unknown) => Response, fail: (status: number, code: number) => Response): Response {
+    // Only the app's own pass works here, never a person's.
+    if (request.headers.get("authorization") !== `Bearer ${APP}`) return fail(400, 99991663);
+    if (!this.mayManage) return fail(400, 99991672);
+    const [, , mailbox, part, memberId] = path.split("/").map(decodeURIComponent);
+    const b = (body ?? {}) as Record<string, string>;
+    if (!mailbox) {
+      if (request.method === "GET") return ok({ items: [...this.shared].map((email) => ({ public_mailbox_id: `pm-${email}`, email })), has_more: false });
+      if (this.shared.has(b.email) || this.people.has(b.email)) return fail(409, 1234006);
+      this.shared.add(b.email);
+      this.box(b.email);
+      return ok({ public_mailbox_id: `pm-${b.email}`, email: b.email, name: b.name });
+    }
+    if (!this.shared.has(mailbox)) return fail(404, 1234016);
+    if (!part) return ok({ email: mailbox });
+    const members = [...this.people.values()].filter((p) => p.member.includes(mailbox));
+    if (request.method === "GET") return ok({ items: members.map((p) => ({ member_id: `m-${p.address}`, user_id: `ou_${p.address}`, type: "USER" })), has_more: false });
+    if (request.method === "POST") {
+      const p = [...this.people.values()].find((x) => `ou_${x.address}` === b.user_id);
+      if (!p) return fail(400, 1234008);
+      if (!p.member.includes(mailbox)) p.member.push(mailbox);
+      return ok({ member_id: `m-${p.address}`, user_id: b.user_id, type: "USER" });
+    }
+    const gone = members.find((p) => `m-${p.address}` === memberId);
+    if (!gone) return fail(404, 1234040);
+    gone.member = gone.member.filter((a) => a !== mailbox);
+    return ok();
+  }
+
   private api(request: Request, url: URL, path: string, body: unknown): Response {
     const fail = (status: number, code: number) => Response.json({ code, msg: "no" }, { status });
     const ok = (data: unknown = {}) => Response.json({ code: 0, msg: "success", data });
+    if (path.startsWith("/public_mailboxes")) return this.admin(request, path, body, ok, fail);
     const who = this.access.get((request.headers.get("authorization") ?? "").replace("Bearer ", ""));
     const person = who && this.people.get(who);
     if (!person) return fail(400, 99991668);

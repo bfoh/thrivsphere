@@ -9,6 +9,8 @@ import { MailError, fromLark } from "./errors";
  */
 export const LARK_BASE = "https://open.larksuite.com/open-apis/mail/v1";
 
+export const PERSON_BASE = "https://open.larksuite.com/open-apis/authen/v1";
+
 export type LarkAddress = { mail_address: string; name?: string };
 
 export type LarkAttachment = { id?: string; filename: string; attachment_type?: number; is_inline?: boolean; cid?: string };
@@ -66,6 +68,7 @@ const BUSY = new Set([99991400, 1236006]);
 const ATTEMPTS = 3;
 
 type CallOptions = {
+  base?: string;
   method?: "GET" | "POST" | "PUT" | "DELETE";
   query?: Record<string, string | number | boolean | null | undefined | string[]>;
   body?: unknown;
@@ -75,7 +78,8 @@ type CallOptions = {
   timeoutMs?: number;
 };
 
-export class LarkMail {
+/** One careful request to Lark: retries, limits and errors in one place. */
+export class LarkCaller {
   private readonly fetcher: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
   constructor(private readonly options: LarkClientOptions) {
@@ -83,10 +87,10 @@ export class LarkMail {
     this.sleep = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
-  private async call<T>(path: string, o: CallOptions = {}): Promise<T> {
+  protected async call<T>(path: string, o: CallOptions = {}): Promise<T> {
     const method = o.method ?? "GET";
     const repeatable = o.repeatable ?? method === "GET";
-    const url = new URL(`${LARK_BASE}${path}`);
+    const url = new URL(`${o.base ?? LARK_BASE}${path}`);
     for (const [k, v] of Object.entries(o.query ?? {})) {
       if (Array.isArray(v)) v.forEach((x) => url.searchParams.append(k, x));
       else if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
@@ -128,7 +132,17 @@ export class LarkMail {
     }
   }
 
+}
+
+export class LarkMail extends LarkCaller {
   // ── The person and their mailboxes ───────────────────────────────────────
+
+  /** This person's id within our app. Lark gives it with their own sign-in and no further permission. */
+  async openId(): Promise<string> {
+    const d = await this.call<{ open_id?: string }>("/user_info", { base: PERSON_BASE });
+    if (!d.open_id) throw new MailError("unavailable", "Lark didn't say who this is. Please try again.");
+    return d.open_id;
+  }
 
   async profileAddress(): Promise<string | null> {
     const d = await this.call<{ primary_email_address?: string }>("/user_mailboxes/me/profile");

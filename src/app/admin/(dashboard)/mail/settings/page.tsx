@@ -9,7 +9,7 @@ import { getDb } from "@/db";
 import { can } from "@/lib/authz";
 import { requireCapability } from "@/lib/guard";
 import { readSignatures, sharedMailboxOverview } from "@/lib/mail/accounts";
-import { missingVariables, webhookConfig } from "@/lib/mail/config";
+import { larkConfig, missingVariables, webhookConfig } from "@/lib/mail/config";
 import { open } from "@/lib/mail/encryption";
 import { listMailboxes } from "@/lib/mail/mailboxes";
 import { NOTICE_COOKIE, type MailNotice } from "@/lib/mail/notice";
@@ -107,12 +107,12 @@ export default async function MailSettingsPage() {
       )}
 
       {shared && (
-        <Card id="shared" title="Shared mailboxes" subtitle="Only the founder sees this. A person needs access here and membership of the mailbox in Lark.">
+        <Card id="shared" title="Shared mailboxes" subtitle="Only the founder sees this. Ticking someone adds them to the mailbox here and in Lark. Unticking removes them from both.">
           <div style={{ display: "grid", gap: 20 }}>
             {shared.boxes.map((b) => (
               <SharedMailboxCard key={b.id} box={b} staff={shared.staff} />
             ))}
-            {missing.length === 0 && (active ? <AddSharedMailbox /> : <p className="adm-empty">Connect your own Lark account first, then add info@ or another shared mailbox here.</p>)}
+            {missing.length === 0 && (active ? <AddSharedMailbox staff={shared.staff} me={actor.userId} domain={larkConfig()?.mailDomain ?? ""} /> : <p className="adm-empty">Connect your own Lark account first, then add info@ or another shared mailbox here.</p>)}
           </div>
         </Card>
       )}

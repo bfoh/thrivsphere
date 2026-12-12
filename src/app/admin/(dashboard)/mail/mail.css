@@ -1346,6 +1346,27 @@
 .mail-shared small {
   color: var(--a-muted);
 }
+.mail-shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mail-shared fieldset + .mail-shared-actions {
+  margin-top: 14px;
+}
+.mail-address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mail-address input {
+  flex: 1 1 0;
+  min-width: 80px;
+}
+.mail-address span {
+  font-size: var(--fs-sm);
+  color: var(--a-muted);
+}
 .mail-add {
   display: grid;
   grid-template-columns: 1fr 1fr auto;

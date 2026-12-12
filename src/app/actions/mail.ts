@@ -5,10 +5,10 @@ import { getDb } from "@/db";
 import { recordAudit } from "@/lib/audit";
 import { ForbiddenError, UnauthenticatedError, type Actor, type Capability } from "@/lib/authz";
 import { requireCapability } from "@/lib/guard";
-import { addSharedMailbox, disconnect, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd, type Signature } from "@/lib/mail/accounts";
+import { addSharedMailbox, createSharedMailbox, disconnect, joinInLark, leaveInLark, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd, type Signature } from "@/lib/mail/accounts";
 import { MailError } from "@/lib/mail/errors";
 import { isUuid, listMailboxes } from "@/lib/mail/mailboxes";
-import { requireMailContext } from "@/lib/mail/server";
+import { mailContext, requireMailContext } from "@/lib/mail/server";
 
 /** Mail settings. Reading and sending are routes under /api/admin/mail, because an email can be larger than an action accepts. */
 
@@ -56,7 +56,7 @@ export async function findSharedMailboxes(): Promise<MailActionState & { address
   let addresses: string[] = [];
   const state = await run("mail:manage", "looked for Lark public mailboxes", async (actor) => {
     addresses = await sharedMailboxesToAdd(requireMailContext(), actor);
-    return addresses.length > 0 ? "" : "Lark doesn't list any other public mailboxes you belong to. Create one in the Lark Admin Console and add yourself as a member, then look again.";
+    return addresses.length > 0 ? "" : "Lark doesn't have any other shared mailboxes. Create one instead.";
   });
   return { ...state, addresses };
 }
@@ -66,7 +66,30 @@ export async function addShared(_prev: MailActionState, fd: FormData): Promise<M
   return run("mail:manage", "add a shared mailbox requested", async (actor) => {
     const box = await addSharedMailbox(requireMailContext(), actor, { address, name: str(fd, "name") });
     await recordAudit({ actorId: actor.userId, action: "create", entity: "mail_shared_mailboxes", entityId: box.id, detail: `shared mailbox ${box.address} set up` });
+    if (box.joined !== "done") return `${box.address} is set up here, but you couldn't be added to it in Lark. ${BY_HAND}`;
     return `${box.address} is ready. Choose who can use it below.`;
+  });
+}
+
+const BY_HAND = "Do that in the Lark Admin Console, under Product Settings → Mail → Address Management → Public Mailbox.";
+
+/** Makes a real address in Lark. The page asks the founder to confirm first. */
+export async function createShared(input: { localPart: string; name: string; userIds: string[] }): Promise<MailActionState> {
+  return run("mail:manage", "create a shared mailbox requested", async (actor) => {
+    const { localPart, name, userIds } = input ?? {};
+    if (typeof localPart !== "string" || typeof name !== "string" || !Array.isArray(userIds) || userIds.length > 100 || !userIds.every(isUuid)) {
+      throw new MailError("invalid", "That request wasn't understood. Please refresh and try again.");
+    }
+    const box = await createSharedMailbox(requireMailContext(), actor, { localPart, name, userIds });
+    await recordAudit({ actorId: actor.userId, action: "create", entity: "mail_shared_mailboxes", entityId: box.id, detail: `shared mailbox ${box.address} created in Lark for ${box.people.map((p) => p.who).join(", ")}` });
+    const names = (joined: string) => box.people.filter((p) => p.joined === joined).map((p) => p.who).join(", ");
+    return [
+      `${box.address} has been created. It can take a few minutes before email arrives.`,
+      names("waiting") && `Added once they connect their Lark account: ${names("waiting")}.`,
+      names("failed") && `Couldn't be added in Lark: ${names("failed")}. Untick and tick them below to try again.`,
+    ]
+      .filter(Boolean)
+      .join(" ");
   });
 }
 
@@ -76,7 +99,13 @@ export async function changeSharedAccess(input: { mailboxId: string; userId: str
     const allowed = input.allowed === true;
     const { address, who } = await setSharedAccess(getDb(), actor, { mailboxId: input.mailboxId, userId: input.userId, allowed });
     await recordAudit({ actorId: actor.userId, action: "update", entity: "mail_shared_mailboxes", entityId: input.mailboxId, detail: `${who} ${allowed ? "given" : "lost"} access to ${address}` });
-    return allowed ? `${who} can use ${address}.` : `${who} can no longer use ${address} here.`;
+    const ctx = mailContext();
+    const lark = !ctx ? "failed" : await (allowed ? joinInLark : leaveInLark)(ctx, input.userId, [address]);
+    if (allowed) {
+      if (lark === "waiting") return `${who} can use ${address} once they connect their Lark account.`;
+      return lark === "done" ? `${who} can use ${address}.` : `${who} has access here, but also needs adding to ${address} in Lark. ${BY_HAND}`;
+    }
+    return lark === "done" ? `${who} can no longer use ${address}.` : `${who} can no longer use ${address} here, but may still see it in the Lark app. Remove them there too. ${BY_HAND}`;
   });
 }
 

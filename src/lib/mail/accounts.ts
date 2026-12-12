@@ -6,6 +6,7 @@ import { mailConnections, mailDrafts, mailMailboxAccess, mailMailboxState, mailS
 import { webhookConfig } from "./config";
 import { open } from "./encryption";
 import { MailError } from "./errors";
+import { LarkAdmin } from "./lark-admin";
 import { LarkMail } from "./lark-client";
 import { revokeToken, type TokenSet } from "./lark-oauth";
 import { PERSONAL, type MailboxSummary } from "./mailboxes";
@@ -73,6 +74,8 @@ export async function completeConnection(ctx: Ctx, actor: Actor, tokens: TokenSe
     .returning();
 
   await prepareMailbox(ctx, saved, "me", address).catch((err) => console.warn("[mail] first check failed", err instanceof MailError ? err.code : err));
+  // Shared mailboxes they were given before connecting.
+  await joinInLark(ctx, actor.userId, await sharedWith(db, actor.userId));
   return { address, reconnected: !!existing };
 }
 
@@ -117,41 +120,168 @@ async function forget(db: Db, c: { userId: string; address: string }): Promise<v
  */
 export async function removeMailAccess(db: Db, userId: string, ctx?: Ctx | null): Promise<void> {
   const c = await findConnection(db, userId);
+  const shared = await sharedWith(db, userId);
+  await db.delete(mailMailboxAccess).where(eq(mailMailboxAccess.userId, userId));
   if (c) {
+    if (ctx) await leaveInLark(ctx, userId, shared);
     if (ctx) await disconnect(ctx, userId).catch(() => forget(db, c));
     else await forget(db, c);
   }
-  await db.delete(mailMailboxAccess).where(eq(mailMailboxAccess.userId, userId));
   await db.delete(mailSignatures).where(eq(mailSignatures.userId, userId));
 }
 
 // ── Shared mailboxes (founder only; checked by the caller) ───────────────────
 
-/** Lark public mailboxes the founder belongs to and that aren't set up here yet. */
+/** Runs some work as the app, counting what it asks of Lark. */
+async function asApp<T>(ctx: Ctx, work: (admin: LarkAdmin, onCall: () => void) => Promise<T>): Promise<T> {
+  let calls = 0;
+  const onCall = () => void calls++;
+  try {
+    return await work(new LarkAdmin(ctx.config, { fetcher: ctx.fetcher, sleep: ctx.sleep, onCall }), onCall);
+  } finally {
+    await addUsage(ctx.db, calls, clock(ctx));
+  }
+}
+
+const isPublic = (m: { email_type: string }) => m.email_type === "PUBLIC_MAILBOX";
+const lower = (a: string) => a.trim().toLowerCase();
+
+/** Lark public mailboxes that aren't set up here yet: all of them if the app may ask, otherwise the founder's own. */
 export async function sharedMailboxesToAdd(ctx: Ctx, actor: Actor): Promise<string[]> {
   const c = await findConnection(ctx.db, actor.userId);
   if (!c || c.status !== "active") throw new MailError("not_connected", "Connect your own Lark Mail account first.");
-  let calls = 0;
-  const found = await client(ctx, c, () => calls++).accessibleMailboxes();
-  await addUsage(ctx.db, calls, clock(ctx));
-  const known = new Set((await ctx.db.select({ address: mailSharedMailboxes.address }).from(mailSharedMailboxes)).map((r) => r.address));
-  // Only public mailboxes: a colleague's own mailbox can never be shared from here.
-  return [...new Set(found.filter((m) => m.email_type === "PUBLIC_MAILBOX").map((m) => m.email_address.trim().toLowerCase()))].filter((a) => a && !known.has(a)).sort();
+  const found = await asApp(ctx, async (admin, onCall) => {
+    // Only public mailboxes: a colleague's own mailbox can never be shared from here.
+    const mine = (await client(ctx, c, onCall).accessibleMailboxes()).filter(isPublic).map((m) => lower(m.email_address));
+    return [...mine, ...(await admin.mailboxes().catch(() => []))];
+  });
+  const [here, people] = await Promise.all([ctx.db.select({ address: mailSharedMailboxes.address }).from(mailSharedMailboxes), ctx.db.select({ address: mailConnections.address }).from(mailConnections)]);
+  const known = new Set([...here, ...people].map((r) => r.address));
+  return [...new Set(found)].filter((a) => a.endsWith(`@${ctx.config.mailDomain}`) && !known.has(a)).sort();
 }
 
-export async function addSharedMailbox(ctx: Ctx, actor: Actor, input: { address: string; name: string }): Promise<{ id: string; address: string }> {
-  const address = input.address.trim().toLowerCase();
-  const name = input.name.replace(/\s+/g, " ").trim().slice(0, 80);
+const tidyName = (raw: string) => {
+  const name = raw.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ").trim().slice(0, 80);
   if (!name) throw new MailError("invalid", "Give the mailbox a name. People see it when you write to them.");
+  return name;
+};
+
+export async function addSharedMailbox(ctx: Ctx, actor: Actor, input: { address: string; name: string }): Promise<{ id: string; address: string; joined: LarkMembership }> {
+  const address = lower(input.address);
+  const name = tidyName(input.name);
   if (!(await sharedMailboxesToAdd(ctx, actor)).includes(address)) {
-    throw new MailError("invalid", "Lark doesn't list that as a public mailbox you belong to, or it is already set up here.");
+    throw new MailError("invalid", "Lark doesn't list that as a shared mailbox, or it is already set up here.");
   }
-  const [box] = await ctx.db.insert(mailSharedMailboxes).values({ address, name, createdBy: actor.userId }).returning();
-  await ctx.db.insert(mailMailboxAccess).values({ mailboxId: box.id, userId: actor.userId, grantedBy: actor.userId });
-  const c = await findConnection(ctx.db, actor.userId);
-  if (c) await prepareMailbox(ctx, c, address, address).catch((err) => console.warn("[mail] shared mailbox first check failed", err instanceof MailError ? err.code : err));
-  return { id: box.id, address };
+  const { id } = await keepSharedMailbox(ctx, actor, { address, name, userIds: [actor.userId] });
+  const joined = await joinInLark(ctx, actor.userId, [address]);
+  await firstLook(ctx, actor, address);
+  return { id, address, joined };
 }
+
+async function keepSharedMailbox(ctx: Ctx, actor: Actor, box: { address: string; name: string; userIds: string[] }): Promise<{ id: string }> {
+  const [row] = await ctx.db.insert(mailSharedMailboxes).values({ address: box.address, name: box.name, createdBy: actor.userId }).returning();
+  await ctx.db.insert(mailMailboxAccess).values(box.userIds.map((userId) => ({ mailboxId: row.id, userId, grantedBy: actor.userId })));
+  return { id: row.id };
+}
+
+async function firstLook(ctx: Ctx, actor: Actor, address: string): Promise<void> {
+  const c = await findConnection(ctx.db, actor.userId);
+  if (c?.status === "active") await prepareMailbox(ctx, c, address, address).catch((err) => console.warn("[mail] shared mailbox first check failed", err instanceof MailError ? err.code : "error"));
+}
+
+/** The part before the @, as people write it on paper. */
+const LOCAL_PART = /^[a-z0-9](?:[a-z0-9]|[._-](?=[a-z0-9])){0,62}$/;
+
+/**
+ * Makes a new shared mailbox in Lark and sets it up here. Lark first: if that
+ * fails nothing has changed, and if we fail after it, the mailbox is offered
+ * under "already in Lark".
+ */
+export async function createSharedMailbox(
+  ctx: Ctx,
+  actor: Actor,
+  input: { localPart: string; name: string; userIds: string[] }
+): Promise<{ id: string; address: string; people: { who: string; joined: LarkMembership }[] }> {
+  const { db, config } = ctx;
+  const name = tidyName(input.name);
+  const local = lower(input.localPart);
+  if (!LOCAL_PART.test(local)) throw new MailError("invalid", "Type only the part before the @, using letters, numbers, dots or dashes.");
+  const address = `${local}@${config.mailDomain}`;
+  const userIds = [...new Set(input.userIds)];
+  if (userIds.length === 0) throw new MailError("invalid", "Choose at least one person who can use it.");
+  const people = await db.select({ id: users.id, displayName: users.displayName, email: users.email }).from(users).where(and(inArray(users.id, userIds), eq(users.status, "active"), inArray(users.role, STAFF_ROLES)));
+  if (people.length !== userIds.length) throw new MailError("invalid", "Only active members of staff can use a shared mailbox.");
+  const [[here], [person]] = await Promise.all([
+    db.select({ id: mailSharedMailboxes.id }).from(mailSharedMailboxes).where(eq(mailSharedMailboxes.address, address)).limit(1),
+    db.select({ id: mailConnections.userId }).from(mailConnections).where(eq(mailConnections.address, address)).limit(1),
+  ]);
+  if (here) throw new MailError("duplicate", `${address} is already set up here.`);
+  if (person) throw new MailError("duplicate", `${address} is someone's own mailbox. Choose a different address.`);
+
+  await asApp(ctx, async (admin) => {
+    try {
+      await admin.create(address, name);
+    } catch (err) {
+      // The answer may have been lost on the way back.
+      if (!(err instanceof MailError && err.uncertain) || !(await admin.exists(address))) throw err;
+    }
+  });
+  const { id } = await keepSharedMailbox(ctx, actor, { address, name, userIds });
+  const joined = [];
+  for (const p of people) joined.push({ who: p.displayName?.trim() || p.email, joined: await joinInLark(ctx, p.id, [address]) });
+  if (userIds.includes(actor.userId)) await firstLook(ctx, actor, address);
+  return { id, address, people: joined };
+}
+
+/**
+ * How Lark's own member list was left. "waiting": they haven't connected, so
+ * we can't tell Lark who they are; they're added when they do. "failed": it
+ * has to be done in the Lark Admin Console, or tried again.
+ */
+export type LarkMembership = "done" | "waiting" | "failed";
+
+const noteFailure = (err: unknown) => console.warn("[mail] shared mailbox membership not changed", err instanceof MailError ? `${err.code} ${err.larkCode ?? ""}` : "error");
+
+/** Adds someone to shared mailboxes in Lark, where they aren't already. Never throws: access here is already saved. */
+export async function joinInLark(ctx: Ctx, userId: string, addresses: string[]): Promise<LarkMembership> {
+  if (addresses.length === 0) return "done";
+  try {
+    const c = await findConnection(ctx.db, userId);
+    if (c?.status !== "active") return "waiting";
+    await asApp(ctx, async (admin, onCall) => {
+      const own = client(ctx, c, onCall);
+      const already = new Set((await own.accessibleMailboxes()).filter(isPublic).map((m) => lower(m.email_address)));
+      const missing = addresses.filter((a) => !already.has(a));
+      if (missing.length === 0) return;
+      const openId = await own.openId();
+      for (const address of missing) await admin.addMember(address, openId);
+    });
+    return "done";
+  } catch (err) {
+    noteFailure(err);
+    return "failed";
+  }
+}
+
+/** Takes someone off shared mailboxes in Lark too. They have already lost them here. */
+export async function leaveInLark(ctx: Ctx, userId: string, addresses: string[]): Promise<LarkMembership> {
+  if (addresses.length === 0) return "done";
+  try {
+    const c = await findConnection(ctx.db, userId);
+    if (c?.status !== "active") return "waiting";
+    await asApp(ctx, async (admin, onCall) => {
+      const openId = await client(ctx, c, onCall).openId();
+      for (const address of addresses) await admin.removeMember(address, openId);
+    });
+    return "done";
+  } catch (err) {
+    noteFailure(err);
+    return "failed";
+  }
+}
+
+const sharedWith = async (db: Db, userId: string) =>
+  (await db.select({ address: mailSharedMailboxes.address }).from(mailMailboxAccess).innerJoin(mailSharedMailboxes, eq(mailSharedMailboxes.id, mailMailboxAccess.mailboxId)).where(eq(mailMailboxAccess.userId, userId))).map((r) => r.address);
 
 export async function setSharedAccess(db: Db, actor: Actor, input: { mailboxId: string; userId: string; allowed: boolean }): Promise<{ address: string; who: string }> {
   const [[box], [person]] = await Promise.all([

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Actor } from "@/lib/authz";
-import { addSharedMailbox, disconnect, readSignatures, removeMailAccess, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd, signatureHtml, upkeep } from "./accounts";
+import { addSharedMailbox, createSharedMailbox, disconnect, joinInLark, leaveInLark, readSignatures, removeMailAccess, removeSharedMailbox, saveSignature, setSharedAccess, sharedMailboxesToAdd, signatureHtml, upkeep } from "./accounts";
 import { composeSchema, type ComposeInput } from "./compose";
 import { MailError } from "./errors";
 import { MAX_TOTAL_BYTES, PART_BYTES } from "./files";
@@ -533,5 +533,84 @@ describe("signatures", () => {
       assert.equal((await read()).kind, "none");
       assert.equal(signatureHtml(await read(), PATIENCE), "");
     }
+  });
+});
+
+describe("looking after shared mailboxes from here", () => {
+  const BOOKINGS = "bookings@thrivsphere.org";
+  const make = (over: object = {}) => createSharedMailbox(w.ctx, patience, { localPart: " Bookings ", name: "ThriveSphere Bookings", userIds: [patience.userId, lucy.userId], ...over });
+  const members = (address: string) => [...w.lark.people.values()].filter((p) => p.member.includes(address)).map((p) => p.address);
+  const created = () => w.lark.calls.filter((c) => c.path === "/public_mailboxes" && c.method === "POST").length;
+
+  it("makes the address in Lark with the people chosen, ready to use", async () => {
+    await connectBoth();
+    const box = await make();
+    assert.deepEqual([box.address, box.people.map((p) => p.joined)], [BOOKINGS, ["done", "done"]]);
+    assert.deepEqual(members(BOOKINGS), [PATIENCE, LUCY]);
+    for (const who of [patience, lucy]) await w.as(who).list(box.id, { folder: "INBOX", unread: false });
+  });
+  it("adds someone who hasn't connected as soon as they do", async () => {
+    await w.connect(patience, PATIENCE);
+    const box = await make();
+    assert.deepEqual(box.people.find((p) => p.who === "Lucy"), { who: "Lucy", joined: "waiting" });
+    assert.deepEqual(members(BOOKINGS), [PATIENCE]);
+    await w.connect(lucy, LUCY);
+    assert.deepEqual(members(BOOKINGS), [PATIENCE, LUCY]);
+  });
+  it("asks Lark for nothing when the request is wrong", async () => {
+    await connectBoth();
+    const client = await w.staff("Client", "client");
+    for (const localPart of ["", "a@b", "a b", "a..b", ".a", "a-", "a/../b", "x\r\ny", "é", "a".repeat(80)]) await assert.rejects(make({ localPart }), refused("invalid"), localPart);
+    for (const userIds of [[], [client.userId], [patience.userId, randomUUID()]]) await assert.rejects(make({ userIds }), refused("invalid"));
+    await assert.rejects(make({ name: " \n " }), refused("invalid"));
+    await assert.rejects(make({ localPart: "lucy" }), refused("duplicate"));
+    await shareInfo();
+    await assert.rejects(make({ localPart: "info" }), refused("duplicate"));
+    assert.equal(created(), 0);
+  });
+  it("says so when Lark already has the address, or the app lacks the permission", async () => {
+    await w.connect(patience, PATIENCE);
+    await assert.rejects(make({ localPart: "info" }), refused("duplicate"));
+    w.lark.mayManage = false;
+    await assert.rejects(make(), (err: MailError) => err.code === "not_configured" && err.message.includes("mail:public_mailbox"));
+    assert.equal((await w.db.select().from(w.schema.mailSharedMailboxes)).length, 0);
+  });
+  it("makes it once when Lark's answer is lost", async () => {
+    await connectBoth();
+    w.lark.faults.push({ match: (m, p) => m === "POST" && p === "/public_mailboxes", reply: () => Promise.reject(new Error("dropped")), after: true });
+    assert.equal((await make()).address, BOOKINGS);
+    assert.equal(created(), 1);
+    // And when it never got there, nothing is kept here.
+    w.lark.faults.push({ match: (m, p) => m === "POST" && p === "/public_mailboxes", reply: () => Promise.reject(new Error("dropped")) });
+    await assert.rejects(make({ localPart: "hello" }), refused("unavailable"));
+    assert.equal((await w.db.select().from(w.schema.mailSharedMailboxes)).length, 1);
+  });
+  it("offers one already in Lark to a founder who isn't in it, and joins them", async () => {
+    w.lark.people.get(PATIENCE)!.member = [];
+    await w.connect(patience, PATIENCE);
+    assert.deepEqual(await sharedMailboxesToAdd(w.ctx, patience), [INFO]);
+    const box = await addSharedMailbox(w.ctx, patience, { address: INFO, name: "ThriveSphere" });
+    assert.equal(box.joined, "done");
+    assert.ok(members(INFO).includes(PATIENCE));
+  });
+  it("adds and removes people in Lark as well", async () => {
+    await shareInfo();
+    assert.equal(await leaveInLark(w.ctx, lucy.userId, [INFO]), "done");
+    assert.deepEqual(members(INFO), [PATIENCE]);
+    assert.equal(await leaveInLark(w.ctx, lucy.userId, [INFO]), "done");
+    assert.equal(await joinInLark(w.ctx, lucy.userId, [INFO]), "done");
+    assert.deepEqual(members(INFO), [PATIENCE, LUCY]);
+    w.lark.mayManage = false;
+    assert.equal(await leaveInLark(w.ctx, lucy.userId, [INFO]), "failed");
+  });
+  it("takes a leaver off in Lark, and closes everything here even if Lark won't", async () => {
+    const id = await shareInfo();
+    await setSharedAccess(w.db, patience, { mailboxId: id, userId: lucy.userId, allowed: true });
+    await removeMailAccess(w.db, lucy.userId, w.ctx);
+    assert.deepEqual(members(INFO), [PATIENCE]);
+    w.lark.mayManage = false;
+    await removeMailAccess(w.db, patience.userId, w.ctx);
+    assert.equal(await findConnection(w.db, patience.userId), null);
+    assert.equal((await w.db.select().from(w.schema.mailMailboxAccess)).length, 0);
   });
 });

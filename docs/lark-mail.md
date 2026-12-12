@@ -42,12 +42,16 @@ You need to be an administrator of the business's Lark organisation.
    | `mail:user_mailbox.event.mail_address:read` | Know which mailbox it arrived in |
    | `offline_access` | Stay connected. Without it nobody can |
 
+   Then add one *tenant* permission, `mail:public_mailbox`. It lets a founder
+   create shared mailboxes and choose who is in them from Mail settings. It
+   can't read email.
+
    To add them all at once, use **Batch import/export scopes** on that page:
 
    ```json
    {
      "scopes": {
-       "tenant": [],
+       "tenant": ["mail:public_mailbox"],
        "user": [
          "mail:user_mailbox:readonly",
          "mail:user_mailbox.message:readonly",
@@ -94,15 +98,26 @@ Vercel → Project → Settings → Environment Variables → **Production**:
 Then redeploy. Never paste these into a chat, an email or the code. Leave them
 out of Preview, so test versions of the site can't reach real mailboxes.
 
-## 3. Create the shared mailbox in Lark
+## 3. Shared mailboxes
 
-1. Lark **Admin Console → Product Settings → Mail → Address Management → Public
-   Mailbox → Create**.
-2. Address `info@thrivsphere.org`, name "ThriveSphere Wellbeing".
-3. Add Patience and Lucy as members.
+After connecting your own account (step 4), a founder goes to **Mail settings →
+Shared mailboxes → Create a shared mailbox**: type the address, such as `info`,
+the name people see, tick who can use it, and confirm. The site makes it in Lark
+as a *public mailbox* and adds those people there too. Someone who hasn't
+connected yet is added to it in Lark when they do.
+
+Ticking or unticking someone later changes both places. If Lark doesn't accept
+the change, the page says so and what to do by hand.
+
+- **Already made in Lark?** Use **Add one that's already in Lark**.
+- **Without the `mail:public_mailbox` permission**, make it in the Lark Admin
+  Console (Product Settings → Mail → Address Management → Public Mailbox), add
+  its members there, then use **Add one that's already in Lark**.
+- **Deleting a mailbox** is only done in the Lark Admin Console. **Remove** here
+  just stops using it on the website.
 
 If `info@` already exists as a person's own mailbox or as an alias, free the
-address first; it has to be a *public mailbox*.
+address first; it has to be a public mailbox.
 
 ## 4. Connect each person
 
@@ -112,17 +127,12 @@ address first; it has to be a *public mailbox*.
 3. Allow the permissions. You come back to Mail settings, which says
    "Connected as …".
 
-Then Patience, who is the only one who sees it:
-
-4. **Shared mailboxes → Add a shared mailbox**, choose `info@thrivsphere.org`.
-5. Tick who may use it.
-
 **A new member of staff:** give them a Lark account, add them to the app's
-Availability and (if they need it) to the public mailbox in Lark, then steps 1–3
-and 5.
+Availability, then steps 1–3. Tick them on any shared mailbox they need.
 
 **When someone leaves:** removing or blocking them under **Staff** ends their
-mail here straight away. Close their Lark account too, in the Lark Admin
+mail here straight away, and takes them off shared mailboxes in Lark where it
+can. Close their Lark account too, in the Lark Admin
 Console; the website can't do that.
 
 ## 5. Check it works
@@ -175,7 +185,9 @@ Use a private address of your own for the outside end.
   once a day by `/api/cron/mail`.
 - Every request checks the person again. The browser names a mailbox as
   "personal" or by a shared mailbox's id, so there is no address to change.
-- Lark is always called as that person, so it applies its own rules as well.
+- Mail is always read and sent as that person, so Lark applies its own rules as
+  well. Only creating shared mailboxes and changing their members is done as the
+  app, and only for a founder.
 - Incoming email is cleaned and shown in a frame that can't run scripts. Pictures
   from the web are hidden, and come through our server when asked for.
 - Email text isn't kept in our database. The log says what was done in the shared
@@ -189,5 +201,6 @@ Use a private address of your own for the outside end.
 | Lark says the redirect address is wrong | The address in step 1.3 and `LARK_REDIRECT_URI` must be identical |
 | Lark says the app isn't available to you | Add the person to Availability and release a version |
 | "Needs reconnecting" for everyone | The app was changed or switched off, or `MAIL_ENCRYPTION_KEY` changed. Everyone connects again |
-| `info@` isn't offered | Patience must be a member of the public mailbox in Lark |
+| "The Lark app needs one more permission" | Add `mail:public_mailbox` as a tenant permission and release a new version |
+| `info@` isn't offered | It must be a public mailbox in Lark. Without the permission above, the founder must also be a member of it |
 | Someone is refused `info@` though ticked | They aren't a member of it in Lark |
