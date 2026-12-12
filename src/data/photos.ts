@@ -11,9 +11,10 @@ import lucyActionPlan from "@/assets/photos/lucy-wellbeing-action-plan-session.j
 /**
  * Photographs used on the public site, with their alt text.
  *
- * The practitioners are Patience and Lucy, who approved these images of
- * themselves. Everyone shown on a laptop screen is illustrative, so alt text
- * describes them only as people on a video call and never as clients.
+ * The practitioners are Patience and Lucy. The images are AI-generated from a
+ * real photo of each of them (12 December 2026), keeping their own looks.
+ * Everyone shown on a laptop screen is illustrative, so alt text describes
+ * them only as people on a video call and never as clients.
  *
  * Statically imported, so next/image knows each file's size (no layout shift),
  * serves resized WebP copies for each screen, and shows a blurred preview
