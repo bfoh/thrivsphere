@@ -4,6 +4,10 @@ All transactional email goes through `src/lib/email.ts`, which posts to Brevo's
 transactional endpoint. There is one provider boundary — no feature sends mail
 directly.
 
+The exception is **Mail** in the back office, where staff write to people from
+their own business mailboxes. That goes through Lark (`docs/lark-mail.md`) and
+never through Brevo.
+
 ## What email is used for
 
 Notifications that carry **no personal content**:

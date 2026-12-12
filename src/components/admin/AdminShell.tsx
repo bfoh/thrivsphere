@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { Logo } from "@/components/icons";
 import { activeNavHref, type NavIconName } from "@/lib/admin-nav";
 import { NavIcon } from "./NavIcon";
+import { useUnreadMail } from "./mail/useUnreadMail";
 
 export type ShellItem = {
   label: string;
@@ -49,6 +50,9 @@ export function AdminShell({
   const [open, setOpen] = React.useState(false);
   const menuButton = React.useRef<HTMLButtonElement>(null);
   const closeButton = React.useRef<HTMLButtonElement>(null);
+
+  const mail = groups.flatMap((g) => g.items).find((i) => i.href === "/admin/mail");
+  const unreadMail = useUnreadMail(mail ? (mail.count ?? 0) : null);
 
   const all = groups.flatMap((g) => g.items.map((i) => ({ ...i, group: g.label })));
   const activeHref = activeNavHref(pathname, all.map((i) => i.href));
@@ -102,7 +106,7 @@ export function AdminShell({
                 {g.label}
               </p>
               <ul className="adm-nav-list" aria-labelledby={`nav-${g.key}`}>
-                {g.items.map((item) => (
+                {g.items.map((i) => (i.href === "/admin/mail" ? { ...i, count: unreadMail } : i)).map((item) => (
                   <li key={item.href}>
                     <Link
                       href={item.href}
@@ -115,7 +119,7 @@ export function AdminShell({
                       {item.count ? (
                         <span className="adm-nav-count" data-tone={item.tone}>
                           {item.count > 99 ? "99+" : item.count}
-                          <span className="visually-hidden"> waiting</span>
+                          <span className="visually-hidden">{item.href === "/admin/mail" ? " unread" : " waiting"}</span>
                         </span>
                       ) : null}
                     </Link>

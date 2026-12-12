@@ -35,6 +35,12 @@ const PATHS: Record<Name, React.ReactNode> = {
       <path d="M3.5 13.5h4.8l1.4 2.4h4.6l1.4-2.4h4.8" />
     </>
   ),
+  mail: (
+    <>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2.2" />
+      <path d="M4.2 7.2 12 13l7.8-5.8" />
+    </>
+  ),
   users: (
     <>
       <circle cx="9" cy="8.5" r="3.5" />

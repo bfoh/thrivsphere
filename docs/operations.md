@@ -16,7 +16,7 @@ a member who can be removed.
 | Stripe | Card payments (webhook: `docs/stripe-webhook.md`) |
 | Brevo | The website's emails (confirmations, reminders, receipts) |
 | GitHub (`bfoh/thrivsphere`) | The code — currently the developer's account |
-| Business email provider | See `docs/business-email.md` |
+| Lark (free Starter plan) | Business email: `patience@`, `lucy@` and the shared `info@` (`docs/lark-mail.md`) |
 
 ## Inside the website
 
@@ -186,6 +186,8 @@ the pages, so they always need a redeploy.
 | `ANTHROPIC_API_KEY` | AI help in the blog and marketing hub (see `docs/marketing.md`). Use a key from an Anthropic account owned by the business, with a spending limit set there too |
 | `RECRAFT_API_KEY` | AI images in the marketing hub (not set yet) |
 | `AI_MONTHLY_BUDGET_USD` | The monthly limit on AI spending, in US dollars. Optional; $50 if not set. AI help pauses when it is reached |
+| `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_REDIRECT_URI`, `MAIL_ENCRYPTION_KEY` | Mail in the back office (`docs/lark-mail.md`). If the encryption key changes, everyone has to connect Lark again; nothing else is lost |
+| `LARK_WEBHOOK_VERIFICATION_TOKEN`, `LARK_WEBHOOK_ENCRYPT_KEY`, `LARK_MAIL_DOMAIN`, `LARK_MONTHLY_CALL_LIMIT` | Optional settings for mail, explained in `.env.example` |
 | `BOOKING_REQUIRES_PAYMENT` | `true` means clients must buy a session before choosing a time. Anything else (the default) lets them book and pay afterwards. The first appointment is the Initial Wellbeing Needs Review: Review credit pays only for it, and the Review can be bought once |
 
 ## Backups and recovery
@@ -268,6 +270,8 @@ the pages, so they always need a redeploy.
       on **Staff**.
 - [x] Apply migration `0018_emergency_contact` (Emergency Contact / Next of
       Kin). It only adds columns. Applied 21 November 2026.
+- [ ] Apply migration `0019_lark_mail` (mail in the back office). It only adds
+      tables. Then follow `docs/lark-mail.md` to connect Lark.
 - [ ] Patience checks the new *Your emergency contact* section of the Privacy
       Policy (1.5.0) and decides the §15.5 items: the lawful basis for holding
       contacts' details, and what to do when a client is outside the UK.

@@ -1,0 +1,169 @@
+# Mail in the back office (Lark)
+
+Staff read and send their business email at **/admin/mail**. The email stays in
+Lark; the website shows it and acts on it through Lark's own API, using each
+person's own sign-in.
+
+- Each person opens **their own mailbox** and no one else's.
+- **info@** is shared. It opens only for staff the founder has chosen who are
+  also members of it in Lark.
+
+## 1. Set up the app in Lark (once)
+
+You need to be an administrator of the business's Lark organisation.
+
+1. Go to <https://open.larksuite.com/app> and choose **Create Custom App**. Name
+   it "ThriveSphere back office".
+2. **Credentials & Basic Info:** copy the **App ID** and **App Secret** for
+   step 2 below.
+3. **Security Settings → Redirect URLs:** add exactly
+
+   ```
+   https://thrivsphere.org/api/lark/callback
+   ```
+
+   To try it on a computer, also add `http://localhost:3000/api/lark/callback`.
+4. **Security Settings:** turn on **refresh user_access_token** (the wording can
+   differ a little). Without it nobody can stay connected.
+5. **Permissions & Scopes:** add these as *user* permissions:
+
+   | Permission | Why |
+   |---|---|
+   | `mail:user_mailbox:readonly` | Whose mailbox this is, and which shared ones they belong to |
+   | `mail:user_mailbox.message:readonly` | Read email |
+   | `mail:user_mailbox.message.subject:read` | Show subjects |
+   | `mail:user_mailbox.message.address:read` | Show who it is from and to |
+   | `mail:user_mailbox.message.body:read` | Show the text |
+   | `mail:user_mailbox.message:modify` | Mark read, star, move, bin, save drafts |
+   | `mail:user_mailbox.message:send` | Send |
+   | `mail:user_mailbox.folder:read` | Folders and unread totals |
+   | `mail:event` | Be told when mail arrives |
+   | `mail:user_mailbox.event.mail_address:read` | Know which mailbox it arrived in |
+   | `offline_access` | Stay connected |
+
+6. **Events & Callbacks** (optional; new mail then shows within a minute instead
+   of about fifteen). Do step 2 below first, because Lark checks the address as
+   you save it.
+   - *Encryption Strategy:* create an **Encrypt Key**, and copy it and the
+     **Verification Token**.
+   - *Event configuration:* choose to send events to a **developer's server**,
+     at `https://thrivsphere.org/api/lark/webhook`.
+   - Add the event `mail.user_mailbox.event.message_received_v1`.
+7. **Version Management & Release:** create a version, include Patience, Lucy and
+   any other mail users under **Availability**, and submit it. Approve it in the
+   Lark **Admin Console**. Nothing above works until a version is released, and
+   any later change to permissions needs a new version.
+
+## 2. Add the settings in Vercel
+
+Vercel → Project → Settings → Environment Variables → **Production**:
+
+| Variable | Value |
+|---|---|
+| `LARK_APP_ID` | From step 1.2 |
+| `LARK_APP_SECRET` | From step 1.2. Mark it *Sensitive* |
+| `LARK_REDIRECT_URI` | `https://thrivsphere.org/api/lark/callback` |
+| `MAIL_ENCRYPTION_KEY` | Run `openssl rand -base64 32`. Mark it *Sensitive* |
+| `LARK_WEBHOOK_VERIFICATION_TOKEN` | Optional, from step 1.6 |
+| `LARK_WEBHOOK_ENCRYPT_KEY` | Optional, from step 1.6 |
+
+Then redeploy. Never paste these into a chat, an email or the code. Leave them
+out of Preview, so test versions of the site can't reach real mailboxes.
+
+## 3. Create the shared mailbox in Lark
+
+1. Lark **Admin Console → Product Settings → Mail → Address Management → Public
+   Mailbox → Create**.
+2. Address `info@thrivsphere.org`, name "ThriveSphere Wellbeing".
+3. Add Patience and Lucy as members.
+
+If `info@` already exists as a person's own mailbox or as an alias, free the
+address first; it has to be a *public mailbox*.
+
+## 4. Connect each person
+
+1. Sign in to the back office and open **Mail → Mail settings**.
+2. Press **Connect Lark Mail** and sign in to Lark with your own
+   `@thrivsphere.org` account. Accounts at any other domain are refused.
+3. Allow the permissions. You come back to Mail settings, which says
+   "Connected as …".
+
+Then Patience, who is the only one who sees it:
+
+4. **Shared mailboxes → Add a shared mailbox**, choose `info@thrivsphere.org`.
+5. Tick who may use it.
+
+**A new member of staff:** give them a Lark account, add them to the app's
+Availability and (if they need it) to the public mailbox in Lark, then steps 1–3
+and 5.
+
+**When someone leaves:** removing or blocking them under **Staff** ends their
+mail here straight away. Close their Lark account too, in the Lark Admin
+Console; the website can't do that.
+
+## 5. Check it works
+
+Use a private address of your own for the outside end.
+
+- [ ] Patience connects. Her inbox matches the Lark app.
+- [ ] Lucy connects, and sees only her own mailbox and `info@`.
+- [ ] Signing in to Lark with the wrong account is refused.
+- [ ] Send to the outside address. It arrives once, and shows once in Sent, here
+      and in Lark.
+- [ ] Reply from outside. It joins the same conversation, and the badge goes up.
+- [ ] Reply, reply all and forward. The outside address sees one conversation.
+- [ ] Send with a Bcc. The other recipients can't see it.
+- [ ] Send a file of about 10 MB, and receive one. Both open.
+- [ ] Start an email, close it, and reopen it from Drafts with its files.
+- [ ] Read, star, archive and bin an email. The Lark app shows the same.
+- [ ] Search for an old email.
+- [ ] Open a newsletter. Its pictures stay hidden until **Show pictures**.
+- [ ] Reply from `info@`. It comes from `info@`, and the other person can see who
+      handled it.
+- [ ] Patience unticks Lucy for `info@`. Lucy can't open it. Tick her again.
+- [ ] Disconnect and connect again.
+- [ ] Do the first few on a phone.
+- [ ] The next day, everyone is still connected.
+
+## What the free plan limits
+
+- **10,000 requests a month** for all custom apps in the organisation together,
+  starting again on the 1st. Opening a folder takes about three and an email one
+  or two. Mail settings shows Patience the count, with a warning at 80%. At 90%
+  the background checks stop, to leave the rest for people. If it runs out, mail
+  stops here until the 1st but carries on in the Lark app. A paid plan removes
+  the limit; then set `LARK_MONTHLY_CALL_LIMIT=0`.
+- **20 people and 100 GB** for the whole organisation.
+- Lark also limits how much each mailbox can send outside the organisation in a
+  day. We stop at 20 emails in ten minutes and 200 a day for each person.
+
+## Things to know
+
+- Sending takes at most 25 MB of files in one email.
+- Trash is as far as this goes. Deleting for good is done in the Lark app.
+  Drafts are the exception: a discarded draft is gone.
+- Pictures can be attached but not placed in the text.
+- Folders are made and renamed in the Lark app, and show here.
+
+## How it is kept safe
+
+- Lark sign-ins are stored encrypted, never reach the browser, and are renewed
+  once a day by `/api/cron/mail`.
+- Every request checks the person again. The browser names a mailbox as
+  "personal" or by a shared mailbox's id, so there is no address to change.
+- Lark is always called as that person, so it applies its own rules as well.
+- Incoming email is cleaned and shown in a frame that can't run scripts. Pictures
+  from the web are hidden, and come through our server when asked for.
+- Email text isn't kept in our database. The log says what was done in the shared
+  mailbox and by whom, without subjects or addresses.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "Mail isn't set up yet" | Mail settings shows Patience which variables are missing. Add them and redeploy |
+| Lark says the redirect address is wrong | The address in step 1.3 and `LARK_REDIRECT_URI` must be identical |
+| Lark says the app isn't available to you | Add the person to Availability and release a version |
+| "Needs reconnecting" for everyone | The app was changed or switched off, or `MAIL_ENCRYPTION_KEY` changed. Everyone connects again |
+| `info@` isn't offered | Patience must be a member of the public mailbox in Lark |
+| Someone is refused `info@` though ticked | They aren't a member of it in Lark |

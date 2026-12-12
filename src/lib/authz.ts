@@ -60,6 +60,10 @@ export type Capability =
   | "marketing:write"
   // Editing the Brand Kit. Only the founder approves it.
   | "brand:manage"
+  // Their own Lark mailbox, and any shared one they have been given.
+  | "mail:use"
+  // Shared mailboxes and who may open them. Founder only.
+  | "mail:manage"
   | "discount:manage"
   | "catalogue:manage"
   | "report:read"
@@ -116,6 +120,9 @@ const PRACTITIONER_CAPS: Capability[] = [
   // The marketing hub: anyone who writes can draft; approval follows the
   // blog's rule (owner's decision, 21 November 2026).
   "marketing:write",
+  // Every member of staff has a business mailbox. Which shared ones they may
+  // open is decided for each person, in Mail settings.
+  "mail:use",
 ];
 
 const SUPERVISOR_CAPS: Capability[] = [
@@ -150,6 +157,7 @@ const FOUNDER_CAPS: Capability[] = [
   ...ADMIN_CAPS,
   "staff:manage",
   "role:assign",
+  "mail:manage",
   "revenue:read",
   "analytics:read",
   "hr:read",

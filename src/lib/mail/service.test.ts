@@ -1,0 +1,499 @@
+import { before, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import type { Actor } from "@/lib/authz";
+import { addSharedMailbox, disconnect, removeMailAccess, removeSharedMailbox, setSharedAccess, sharedMailboxesToAdd, upkeep } from "./accounts";
+import { composeSchema, type ComposeInput } from "./compose";
+import { MailError } from "./errors";
+import { MAX_TOTAL_BYTES, PART_BYTES } from "./files";
+import { SEND_LIMITS, proxiedImage } from "./service";
+import { noteNewMail, usageThisMonth } from "./state";
+import { world } from "./testing/setup";
+import { findConnection } from "./token-manager";
+import { purgeUploads, startUpload, storePart } from "./uploads";
+
+type World = Awaited<ReturnType<typeof world>>;
+const INFO = "info@thrivsphere.org";
+const PATIENCE = "patience@thrivsphere.org";
+const LUCY = "lucy@thrivsphere.org";
+
+let w: World;
+let patience: Actor;
+let lucy: Actor;
+
+const refused = (code: string) => (err: unknown) => err instanceof MailError && err.code === code;
+const write = (over: Partial<ComposeInput> = {}) => composeSchema.parse({ kind: "new", to: "ann@example.org", subject: "Hi", html: "<p>Hello</p>", ...over });
+const sending = (over: Partial<ComposeInput> = {}) => ({ ...write(over), sendId: randomUUID() });
+const calls = (path: RegExp, method?: string) => w.lark.calls.filter((c) => path.test(c.path) && (!method || c.method === method));
+
+before(() => {
+  // Nothing here may read real settings.
+  for (const name of Object.keys(process.env)) if (name.startsWith("LARK_")) delete process.env[name];
+});
+
+beforeEach(async () => {
+  w = await world();
+  patience = await w.staff("Patience", "founder");
+  lucy = await w.staff("Lucy");
+  w.lark.addPerson(PATIENCE, [INFO]);
+  w.lark.addPerson(LUCY, [INFO]);
+});
+
+const connectBoth = async () => {
+  await w.connect(patience, PATIENCE);
+  await w.connect(lucy, LUCY);
+};
+const shareInfo = async () => {
+  await connectBoth();
+  const { id } = await addSharedMailbox(w.ctx, patience, { address: INFO, name: "ThriveSphere Wellbeing" });
+  return id;
+};
+
+describe("connecting an account", () => {
+  it("keeps the mailbox Lark names, with tokens encrypted", async () => {
+    assert.deepEqual(await w.connect(patience, PATIENCE), { address: PATIENCE, reconnected: false });
+    const row = (await findConnection(w.db, patience.userId))!;
+    assert.equal(row.address, PATIENCE);
+    assert.ok(!JSON.stringify(row).includes("u-access") && !JSON.stringify(row).includes("ur-refresh"));
+  });
+  it("refuses a mailbox elsewhere, and ends that sign-in", async () => {
+    w.lark.addPerson("patience@gmail.test");
+    await assert.rejects(w.connect(patience, "patience@gmail.test"), /@thrivsphere\.org account/);
+    assert.equal(await findConnection(w.db, patience.userId), null);
+    assert.equal(w.lark.revoked.length, 1);
+  });
+  it("refuses a colleague's mailbox that is already connected", async () => {
+    await w.connect(patience, PATIENCE);
+    await assert.rejects(w.connect(lucy, PATIENCE), /already connected/);
+  });
+  it("won't quietly swap one mailbox for another", async () => {
+    await w.connect(patience, PATIENCE);
+    await assert.rejects(w.connect(patience, LUCY), /Disconnect first/);
+    assert.equal((await findConnection(w.db, patience.userId))!.address, PATIENCE);
+  });
+  it("disconnecting deletes the tokens here and ends them at Lark", async () => {
+    await w.connect(patience, PATIENCE);
+    assert.deepEqual(await disconnect(w.ctx, patience.userId), { address: PATIENCE });
+    assert.equal(await findConnection(w.db, patience.userId), null);
+    assert.equal(w.lark.revoked.length, 1);
+    await assert.rejects(w.as(patience).folders("personal"), refused("not_connected"));
+  });
+});
+
+describe("keeping the sign-in alive", () => {
+  beforeEach(() => w.connect(patience, PATIENCE));
+  const later = (hours: number) => (w.clock.now = new Date(w.clock.now.getTime() + hours * 3_600_000));
+
+  it("renews once when many requests arrive together", async () => {
+    later(3);
+    await Promise.all(Array.from({ length: 8 }, () => w.as(patience).folders("personal")));
+    assert.equal(w.lark.refreshes, 1);
+    assert.equal((await findConnection(w.db, patience.userId))!.tokenVersion, 2);
+  });
+  it("renews when Lark refuses a token early", async () => {
+    w.lark.access.clear();
+    await w.as(patience).folders("personal");
+    assert.equal(w.lark.refreshes, 1);
+  });
+  it("asks for a reconnection when the sign-in is over, and works after it", async () => {
+    w.lark.access.clear();
+    w.lark.refresh.clear();
+    await assert.rejects(w.as(patience).folders("personal"), refused("reconnect"));
+    assert.equal((await findConnection(w.db, patience.userId))!.status, "needs_reconnect");
+    const before = w.lark.refreshes;
+    await assert.rejects(w.as(patience).folders("personal"), refused("reconnect"));
+    assert.equal(w.lark.refreshes, before, "doesn't keep asking Lark");
+    assert.equal((await w.connect(patience, PATIENCE)).reconnected, true);
+    await w.as(patience).folders("personal");
+  });
+  it("a bad minute at Lark doesn't end the connection", async () => {
+    later(3);
+    const broken = { ...w.ctx, fetcher: (async () => new Response("bad gateway", { status: 502 })) as typeof fetch };
+    const { refreshConnection } = await import("./token-manager");
+    await assert.rejects(refreshConnection(w.db, (await findConnection(w.db, patience.userId))!, broken), refused("unavailable"));
+    assert.equal((await findConnection(w.db, patience.userId))!.status, "active");
+    await w.as(patience).folders("personal");
+  });
+  it("the daily job renews unused sign-ins", async () => {
+    later(24);
+    const r = await upkeep(w.ctx, w.files);
+    assert.equal(r.renewed, 1);
+    later(24 * 6);
+    await w.as(patience).folders("personal");
+  });
+});
+
+describe("reading", () => {
+  beforeEach(() => w.connect(patience, PATIENCE));
+
+  it("lists a folder newest first, in pages, in two calls", async () => {
+    for (let i = 0; i < 25; i++) w.lark.addMessage(PATIENCE, { subject: `No ${i}` });
+    w.lark.calls = [];
+    const first = await w.as(patience).list("personal", { folder: "INBOX", unread: false });
+    assert.equal(w.lark.calls.length, 2);
+    assert.equal(first.messages.length, 20);
+    assert.equal(first.messages[0].subject, "No 24");
+    assert.equal(first.messages[0].unread, true);
+    const second = await w.as(patience).list("personal", { folder: "INBOX", unread: false, page: first.nextPage! });
+    assert.equal(second.messages.length, 5);
+    assert.equal(second.nextPage, null);
+    assert.equal(new Set([...first.messages, ...second.messages].map((m) => m.id)).size, 25);
+  });
+  it("opens a conversation, oldest first, cleaned, with pictures held back", async () => {
+    w.lark.addMessage(PATIENCE, { message_id: "a", thread_id: "t", html: "<p>First</p>" });
+    w.lark.addMessage(PATIENCE, {
+      message_id: "b",
+      thread_id: "t",
+      html: `<p>Second</p><script>alert(1)</script><img src="https://track.test/o.gif"><img src="cid:logo">`,
+      attachments: [
+        { id: "att1", filename: "logo.png", is_inline: true, cid: "logo" },
+        { id: "att2", filename: "invoice.pdf.exe" },
+        { id: "att3", filename: "letter.pdf" },
+      ],
+    });
+    w.lark.addMessage(PATIENCE, { message_id: "c", thread_id: "t", message_state: 3 });
+    const { messages, handling } = await w.as(patience).thread("personal", { threadId: "t", messageId: "b", folder: "INBOX" });
+    assert.deepEqual(messages.map((m) => m.id), ["a", "b"]);
+    const b = messages[1];
+    assert.doesNotMatch(b.document, /alert|<script/);
+    assert.equal(b.remoteImages, 1);
+    assert.ok(b.document.includes(proxiedImage("https://track.test/o.gif").replace("&", "&amp;")));
+    assert.doesNotMatch(b.document, /\ssrc="http/);
+    assert.deepEqual(b.inlineImages, [{ cid: "logo", attachmentId: "att1" }]);
+    assert.deepEqual(b.attachments.map((a) => [a.filename, a.risky, a.preview]), [["invoice.pdf.exe", true, false], ["letter.pdf", false, true]]);
+    assert.equal(handling, null);
+  });
+  it("still opens a message when the conversation can't be fetched", async () => {
+    w.lark.addMessage(PATIENCE, { message_id: "a" });
+    w.lark.faults.push({ match: (_m, p) => p.includes("/threads/"), reply: () => Response.json({ code: 1234034 }, { status: 404 }) });
+    assert.equal((await w.as(patience).thread("personal", { threadId: "t-a", messageId: "a", folder: "INBOX" })).messages.length, 1);
+  });
+  it("searches, keeping Lark's order", async () => {
+    w.lark.addMessage(PATIENCE, { message_id: "x1", subject: "Invoice one" });
+    w.lark.addMessage(PATIENCE, { message_id: "x2", subject: "Other" });
+    w.lark.addMessage(PATIENCE, { message_id: "x3", subject: "Invoice two" });
+    const r = await w.as(patience).search("personal", { text: "invoice", folder: "INBOX", after: "2026-12-01", hasAttachment: true });
+    assert.deepEqual(r.messages.map((m) => m.id), ["x1", "x3"]);
+    assert.deepEqual(calls(/\/search$/)[0].body, { query: "invoice", filter: { folder: ["inbox"], has_attachment: true, create_time: { start_time: "2026-12-01T00:00:00Z", end_time: "2026-12-12T10:00:00Z" } } });
+  });
+  it("passes attachments through without the token, and only with our own link", async () => {
+    w.lark.addMessage(PATIENCE, { message_id: "a", attachments: [{ id: "att", filename: "letter.pdf" }] });
+    w.lark.files.set("att", Buffer.from("%PDF"));
+    const { messages } = await w.as(patience).thread("personal", { threadId: "t-a", messageId: "a", folder: "INBOX" });
+    const file = await w.as(patience).attachment("personal", "a", "att", messages[0].attachments[0].token);
+    assert.equal(file.filename, "letter.pdf");
+    assert.equal(await new Response(file.body).text(), "%PDF");
+    await assert.rejects(w.as(patience).attachment("personal", "a", "other", messages[0].attachments[0].token), refused("not_found"));
+  });
+  it("marks, stars, files and bins, and keeps the badge right", async () => {
+    const ids = Array.from({ length: 25 }, () => w.lark.addMessage(PATIENCE, {}).message_id!);
+    const mail = w.as(patience);
+    await mail.folders("personal");
+    const unread = async () => (await mail.status()).mailboxes[0].unread;
+    assert.equal(await unread(), 25);
+    await mail.modify("personal", { ids, threadIds: [], action: "read", inboxUnread: 25 });
+    assert.equal(calls(/batch_modify$/).length, 2, "in twenties, as Lark allows");
+    assert.equal(await unread(), 0);
+    await mail.modify("personal", { ids: [ids[0]], threadIds: [], action: "star", inboxUnread: 0 });
+    assert.equal((await mail.list("personal", { folder: "FLAGGED", unread: false })).messages[0].id, ids[0]);
+    await mail.modify("personal", { ids: [ids[1]], threadIds: [], action: "archive", inboxUnread: 0 });
+    await mail.modify("personal", { ids: [ids[2]], threadIds: [], action: "trash", inboxUnread: 0 });
+    const where = (id: string) => w.lark.box(PATIENCE).messages.find((m) => m.message_id === id)!.folder_id;
+    assert.deepEqual([where(ids[1]), where(ids[2])], ["ARCHIVED", "TRASH"]);
+    await assert.rejects(mail.modify("personal", { ids: [ids[3]], threadIds: [], action: "move", folder: "gone", inboxUnread: 0 }), refused("not_found"));
+  });
+});
+
+describe("who can open what", () => {
+  it("a person's own mailbox is the only private one they can name", async () => {
+    await connectBoth();
+    w.lark.addMessage(PATIENCE, { message_id: "secret", subject: "Private" });
+    const mail = w.as(lucy);
+    assert.equal((await mail.list("personal", { folder: "INBOX", unread: false })).messages.length, 0);
+    for (const key of [PATIENCE, patience.userId, "me", "", "../me", randomUUID()]) await assert.rejects(mail.list(key, { folder: "INBOX", unread: false }), refused("no_access"), key);
+    await assert.rejects(mail.message("personal", "secret"), refused("not_found"));
+    // Lark was only ever asked about Lucy's own mailbox.
+    assert.ok(w.lark.calls.filter((c) => !c.path.startsWith("/user_mailboxes/me/")).length === 0);
+  });
+  it("a shared mailbox needs a grant here", async () => {
+    const id = await shareInfo();
+    await w.as(patience).list(id, { folder: "INBOX", unread: false });
+    await assert.rejects(w.as(lucy).list(id, { folder: "INBOX", unread: false }), refused("no_access"));
+    await assert.rejects(w.as(lucy).send(id, sending()), refused("no_access"));
+    await setSharedAccess(w.db, patience, { mailboxId: id, userId: lucy.userId, allowed: true });
+    await w.as(lucy).list(id, { folder: "INBOX", unread: false });
+    await setSharedAccess(w.db, patience, { mailboxId: id, userId: lucy.userId, allowed: false });
+    await assert.rejects(w.as(lucy).list(id, { folder: "INBOX", unread: false }), refused("no_access"));
+  });
+  it("and membership in Lark, checked every time", async () => {
+    const id = await shareInfo();
+    await setSharedAccess(w.db, patience, { mailboxId: id, userId: lucy.userId, allowed: true });
+    w.lark.people.get(LUCY)!.member = [];
+    await assert.rejects(w.as(lucy).list(id, { folder: "INBOX", unread: false }), refused("no_access"));
+  });
+  it("someone blocked or no longer staff can do nothing, whatever is stored", async () => {
+    const id = await shareInfo();
+    for (const actor of [{ ...patience, status: "suspended" as const }, { ...patience, role: "client" as const }]) {
+      await assert.rejects(w.as(actor).list("personal", { folder: "INBOX", unread: false }), refused("no_access"));
+      await assert.rejects(w.as(actor).list(id, { folder: "INBOX", unread: false }), refused("no_access"));
+      assert.deepEqual((await w.as(actor).status()).mailboxes, []);
+    }
+  });
+  it("leaving removes the connection and every grant", async () => {
+    const id = await shareInfo();
+    await removeMailAccess(w.db, patience.userId, w.ctx);
+    assert.equal(await findConnection(w.db, patience.userId), null);
+    await assert.rejects(w.as(patience).list(id, { folder: "INBOX", unread: false }), refused("no_access"));
+  });
+  it("the daily job catches anyone missed", async () => {
+    await connectBoth();
+    await w.db.update(w.schema.users).set({ status: "deleted" }).where(eq(w.schema.users.id, lucy.userId));
+    assert.equal((await upkeep(w.ctx, w.files)).removed, 1);
+    assert.equal(await findConnection(w.db, lucy.userId), null);
+  });
+  it("a colleague's own mailbox can't be set up as shared", async () => {
+    await connectBoth();
+    assert.deepEqual(await sharedMailboxesToAdd(w.ctx, patience), [INFO]);
+    await assert.rejects(addSharedMailbox(w.ctx, patience, { address: LUCY, name: "Lucy" }), refused("invalid"));
+  });
+  it("clients and former staff can't be given a shared mailbox", async () => {
+    const id = await shareInfo();
+    for (const other of [await w.staff("Client", "client"), await w.staff("Gone", "practitioner", "deleted")]) {
+      await assert.rejects(setSharedAccess(w.db, patience, { mailboxId: id, userId: other.userId, allowed: true }), refused("invalid"));
+    }
+  });
+  it("removing a shared mailbox here closes it for everyone", async () => {
+    const id = await shareInfo();
+    assert.equal(await removeSharedMailbox(w.db, id), INFO);
+    await assert.rejects(w.as(patience).folders(id), refused("no_access"));
+  });
+});
+
+describe("sending", () => {
+  beforeEach(() => w.connect(patience, PATIENCE));
+  const sent = (address = PATIENCE) => w.lark.box(address).sent;
+
+  it("sends from the person's own address", async () => {
+    assert.deepEqual(await w.as(patience).send("personal", sending({ cc: "Bob <bob@example.org>" })), { alreadySent: false });
+    assert.match(sent()[0], /^From: Patience <patience@thrivsphere\.org>/m);
+    assert.match(sent()[0], /^Cc: Bob <bob@example\.org>/m);
+  });
+  it("pressing Send twice sends once", async () => {
+    const email = sending();
+    assert.deepEqual(await w.as(patience).send("personal", email), { alreadySent: false });
+    assert.deepEqual(await w.as(patience).send("personal", email), { alreadySent: true });
+    assert.equal(sent().length, 1);
+  });
+  it("two presses at the same moment send once", async () => {
+    const email = sending();
+    const results = await Promise.allSettled([w.as(patience).send("personal", email), w.as(patience).send("personal", email)]);
+    assert.ok(results.some((r) => r.status === "fulfilled"));
+    assert.equal(sent().length, 1);
+  });
+  it("an answer lost on the way back doesn't send it again", async () => {
+    w.lark.faults.push({ match: (_m, p) => p.endsWith("/send"), after: true, reply: () => Promise.reject(new TypeError("network")) });
+    assert.deepEqual(await w.as(patience).send("personal", sending()), { alreadySent: true });
+    assert.equal(sent().length, 1);
+  });
+  it("says so when it can't be sure, and the next press settles it", async () => {
+    const email = sending();
+    const lost = { match: (_m: string, p: string) => p.endsWith("/send"), reply: () => new Response("bad gateway", { status: 502 }) };
+    w.lark.faults.push({ ...lost, after: true }, lost);
+    await assert.rejects(w.as(patience).send("personal", email), /won't go out twice/);
+    assert.deepEqual(await w.as(patience).send("personal", email), { alreadySent: true });
+    assert.equal(sent().length, 1);
+  });
+  it("a refusal from Lark can be put right and tried again", async () => {
+    const email = sending();
+    w.lark.faults.push({ match: (_m, p) => p.endsWith("/send"), reply: () => Response.json({ code: 1236018 }, { status: 400 }) });
+    await assert.rejects(w.as(patience).send("personal", email), refused("rejected"));
+    assert.deepEqual(await w.as(patience).send("personal", { ...email, to: "right@example.org" }), { alreadySent: false });
+    assert.equal(sent().length, 1);
+  });
+  it("nobody can use someone else's send", async () => {
+    await w.connect(lucy, LUCY);
+    const email = sending();
+    await w.as(patience).send("personal", email);
+    await assert.rejects(w.as(lucy).send("personal", email), refused("no_access"));
+  });
+  it("limits how many go out in a short time, on every server at once", async () => {
+    for (let i = 0; i < SEND_LIMITS.burst; i++) await w.as(patience).send("personal", sending());
+    await assert.rejects(w.as(patience).send("personal", sending()), refused("rate_limited"));
+    w.clock.now = new Date(w.clock.now.getTime() + SEND_LIMITS.burstMs + 1000);
+    await w.as(patience).send("personal", sending());
+  });
+  it("replies in the same conversation, quoting the cleaned original", async () => {
+    w.lark.addMessage(PATIENCE, { message_id: "a", smtp_message_id: "<orig@example.org>", references: "<first@example.org>", html: `<p>Question?</p><script>alert(1)</script>` });
+    await w.as(patience).send("personal", sending({ kind: "reply", sourceMessageId: "a", html: "<p>Answer</p>" }));
+    const eml = sent()[0].replace(/\r\n[ \t]+/g, " ");
+    assert.match(eml, /^In-Reply-To: <orig@example\.org>/m);
+    assert.match(eml, /^References: <first@example\.org> <orig@example\.org>/m);
+    assert.match(eml, /Answer[\s\S]*wrote:[\s\S]*Question\?/);
+    assert.doesNotMatch(eml, /alert/);
+  });
+  it("forwards with the original's files and the pictures inside it", async () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from("rest")]);
+    w.lark.addMessage(PATIENCE, {
+      message_id: "a",
+      html: `<p>Look <img src="cid:logo"></p>`,
+      attachments: [{ id: "f1", filename: "letter.pdf" }, { id: "i1", filename: "logo.png", is_inline: true, cid: "logo" }],
+    });
+    w.lark.files.set("f1", Buffer.from("%PDF-file"));
+    w.lark.files.set("i1", png);
+    const { uploads, skipped } = await w.as(patience).copyAttachments("personal", "a");
+    assert.deepEqual([uploads.map((u) => u.filename), skipped], [["letter.pdf"], []]);
+    await w.as(patience).send("personal", sending({ kind: "forward", sourceMessageId: "a", uploads: uploads.map((u) => u.id) }));
+    const eml = sent()[0];
+    assert.match(eml, /Forwarded message/);
+    assert.ok(eml.includes(Buffer.from("%PDF-file").toString("base64")));
+    assert.match(eml, /Content-Disposition: inline/);
+    assert.doesNotMatch(eml, /^In-Reply-To/m);
+    assert.equal(w.files.map.size, 0, "files are deleted once sent");
+  });
+});
+
+describe("attachments being sent", () => {
+  beforeEach(() => w.connect(patience, PATIENCE));
+  it("arrive in pieces and go out whole", async () => {
+    const file = Buffer.alloc(PART_BYTES + 1234, 5);
+    const u = await startUpload(w.db, patience.userId, { filename: "big.bin", contentType: "", bytes: file.length });
+    assert.equal(u.parts, 2);
+    await storePart(w.db, w.files, patience.userId, u.id, 0, file.subarray(0, PART_BYTES));
+    await assert.rejects(w.as(patience).send("personal", sending({ uploads: [u.id] })), /hasn't finished uploading/);
+    await assert.rejects(storePart(w.db, w.files, patience.userId, u.id, 1, Buffer.alloc(5)), refused("invalid"));
+    await storePart(w.db, w.files, patience.userId, u.id, 1, file.subarray(PART_BYTES));
+    await w.as(patience).send("personal", sending({ uploads: [u.id] }));
+    const encoded = /filename=big\.bin\r\n\r\n([\s\S]*?)\r\n--/.exec(w.lark.box(PATIENCE).sent[0])![1];
+    assert.ok(Buffer.from(encoded, "base64").equals(file));
+  });
+  it("can't be used by anyone else", async () => {
+    await w.connect(lucy, LUCY);
+    const u = await startUpload(w.db, patience.userId, { filename: "a.txt", contentType: "text/plain", bytes: 3 });
+    await assert.rejects(storePart(w.db, w.files, lucy.userId, u.id, 0, Buffer.from("abc")), refused("not_found"));
+    await storePart(w.db, w.files, patience.userId, u.id, 0, Buffer.from("abc"));
+    await assert.rejects(w.as(lucy).send("personal", sending({ uploads: [u.id] })), refused("invalid"));
+  });
+  it("are limited in size, and cleared after two days", async () => {
+    await assert.rejects(startUpload(w.db, patience.userId, { filename: "a.zip", contentType: "", bytes: MAX_TOTAL_BYTES + 1 }), refused("invalid"));
+    const u = await startUpload(w.db, patience.userId, { filename: "a.txt", contentType: "text/plain", bytes: 3 });
+    await storePart(w.db, w.files, patience.userId, u.id, 0, Buffer.from("abc"));
+    assert.equal(await purgeUploads(w.db, w.files, new Date()), 0);
+    assert.equal(await purgeUploads(w.db, w.files, new Date(Date.now() + 3 * 86_400_000)), 1);
+    assert.equal(w.files.map.size, 0);
+  });
+});
+
+describe("drafts", () => {
+  beforeEach(() => w.connect(patience, PATIENCE));
+  it("save to Lark, change in place, reopen, and go when sent", async () => {
+    w.lark.addMessage(PATIENCE, { message_id: "a", html: "<p>Question?</p>" });
+    const mail = w.as(patience);
+    const { draftId } = await mail.saveDraft("personal", write({ kind: "reply", sourceMessageId: "a", to: "ann@example.org, half-typed", html: "<p>Ans</p>" }));
+    assert.equal((await mail.saveDraft("personal", write({ kind: "reply", sourceMessageId: "a", html: "<p>Answer</p>", draftId }))).draftId, draftId);
+    assert.equal(w.lark.box(PATIENCE).drafts.size, 1);
+    const draft = await mail.openDraft("personal", draftId);
+    assert.deepEqual([draft.kind, draft.sourceMessageId, draft.includeOriginal, draft.html, draft.to], ["reply", "a", true, "<p>Answer</p>", "ann@example.org"]);
+    await mail.send("personal", sending({ kind: "reply", sourceMessageId: "a", html: draft.html, draftId }));
+    assert.equal(w.lark.box(PATIENCE).drafts.size, 0);
+  });
+  it("keeps its files when it is reopened, changed and sent", async () => {
+    const mail = w.as(patience);
+    const content = Buffer.from("the whole file");
+    const u = await startUpload(w.db, patience.userId, { filename: "plan.txt", contentType: "text/plain", bytes: content.length });
+    await storePart(w.db, w.files, patience.userId, u.id, 0, content);
+    const { draftId } = await mail.saveDraft("personal", write({ uploads: [u.id] }));
+    const draft = await mail.openDraft("personal", draftId);
+    assert.deepEqual([draft.uploads.map((f) => [f.filename, f.bytes]), draft.notice], [[["plan.txt", content.length]], null]);
+    await mail.send("personal", sending({ draftId, uploads: draft.uploads.map((f) => f.id) }));
+    const encoded = /filename=plan\.txt[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/.exec(w.lark.box(PATIENCE).sent[0])![1];
+    assert.equal(Buffer.from(encoded, "base64").toString(), content.toString());
+  });
+  it("keeps the words when the draft was deleted in Lark", async () => {
+    const mail = w.as(patience);
+    const { draftId } = await mail.saveDraft("personal", write());
+    w.lark.box(PATIENCE).drafts.clear();
+    const again = await mail.saveDraft("personal", write({ draftId }));
+    assert.notEqual(again.draftId, draftId);
+    await mail.deleteDraft("personal", again.draftId);
+    await mail.deleteDraft("personal", again.draftId);
+  });
+});
+
+describe("the shared mailbox", () => {
+  it("sends as info@ and shows everyone who dealt with it", async () => {
+    const id = await shareInfo();
+    await setSharedAccess(w.db, patience, { mailboxId: id, userId: lucy.userId, allowed: true });
+    w.lark.addMessage(INFO, { message_id: "e1", thread_id: "t1", subject: "PRIVATE SUBJECT", html: "<p>Help</p>" });
+
+    assert.equal((await w.as(lucy).claim(id, "t1", true))!.claimedBy, "Lucy");
+    assert.deepEqual((await w.as(patience).list(id, { folder: "INBOX", unread: false })).handlers, { t1: "Lucy" });
+    await w.as(lucy).claim(id, "t1", false);
+    assert.deepEqual((await w.as(patience).list(id, { folder: "INBOX", unread: false })).handlers, {});
+
+    await w.as(patience).send(id, sending({ kind: "reply", sourceMessageId: "e1" }));
+    assert.match(w.lark.box(INFO).sent[0], /^From: ThriveSphere Wellbeing <info@thrivsphere\.org>/m);
+    assert.equal(w.lark.box(PATIENCE).sent.length, 0);
+    const { handling } = await w.as(lucy).thread(id, { threadId: "t1", messageId: "e1", folder: "INBOX" });
+    assert.equal(handling!.claimedBy, "Patience");
+    assert.deepEqual(handling!.events.map((e) => `${e.who} ${e.action}`), ["Patience replied", "Lucy stopped handling this", "Lucy is handling this"]);
+  });
+  it("records what happened but nothing that was written", async () => {
+    const id = await shareInfo();
+    w.lark.addMessage(INFO, { message_id: "e1", thread_id: "t1", subject: "PRIVATE SUBJECT", text: "PRIVATE WORDS" });
+    const mail = w.as(patience);
+    await mail.thread(id, { threadId: "t1", messageId: "e1", folder: "INBOX" });
+    await mail.saveDraft(id, write({ subject: "PRIVATE DRAFT" }));
+    await mail.send(id, sending({ kind: "reply", sourceMessageId: "e1", to: "private.person@example.org", html: "<p>PRIVATE ANSWER</p>" }));
+    await mail.modify(id, { ids: ["e1"], threadIds: ["t1"], action: "trash", inboxUnread: 1 });
+    assert.deepEqual(w.audits.map((a) => a.detail), ["opened a conversation in a shared mailbox", "replied from a shared mailbox", "moved to Trash 1 message in a shared mailbox"]);
+    const s = w.schema;
+    for (const table of [s.mailActivity, s.mailSends, s.mailDrafts, s.mailMailboxState, s.mailConnections]) {
+      assert.doesNotMatch(JSON.stringify(await w.db.select().from(table)), /PRIVATE|private\.person|u-access|ur-refresh/);
+    }
+  });
+});
+
+describe("staying inside Lark's free plan", () => {
+  beforeEach(() => w.connect(patience, PATIENCE));
+  it("counts calls by month", async () => {
+    const before = (await usageThisMonth(w.db, w.clock.now)).calls;
+    const mail = w.as(patience);
+    await mail.list("personal", { folder: "INBOX", unread: false });
+    await mail.finish();
+    assert.equal((await usageThisMonth(w.db, w.clock.now)).calls, before + 1, "an empty folder needs only one");
+    assert.equal((await usageThisMonth(w.db, new Date("2027-01-02"))).calls, 0);
+  });
+  it("asking how things stand costs Lark nothing between checks", async () => {
+    w.lark.calls = [];
+    for (let i = 0; i < 10; i++) await w.as(patience).status();
+    assert.equal(w.lark.calls.length, 0);
+    w.clock.now = new Date(w.clock.now.getTime() + 16 * 60_000);
+    await Promise.all(Array.from({ length: 5 }, () => w.as(patience).status()));
+    assert.equal(w.lark.calls.length, 1);
+  });
+  it("stops background checks near the limit, but not what people do", async () => {
+    await w.db.insert(w.schema.mailApiUsage).values({ month: "2026-12", calls: 9_500 }).onConflictDoUpdate({ target: w.schema.mailApiUsage.month, set: { calls: 9_500 } });
+    w.clock.now = new Date(w.clock.now.getTime() + 16 * 60_000);
+    w.lark.calls = [];
+    await w.as(patience).status();
+    assert.equal(w.lark.calls.length, 0);
+    await w.as(patience).folders("personal");
+  });
+  it("new mail shows on the next look", async () => {
+    const at = new Date("2026-12-12T10:05:00Z");
+    assert.equal(await noteNewMail(w.db, PATIENCE, at), true);
+    assert.equal(await noteNewMail(w.db, "stranger@example.org", at), false);
+    assert.deepEqual((await w.as(patience).status()).mailboxes, [{ key: "personal", unread: 1, lastEventAt: at.toISOString() }]);
+  });
+  it("explains the monthly limit, and doesn't hammer Lark", async () => {
+    w.lark.calls = [];
+    w.lark.faults.push({ match: () => true, reply: () => Response.json({ code: 99991403 }, { status: 429 }) });
+    await assert.rejects(w.as(patience).folders("personal"), refused("quota"));
+    assert.equal(w.lark.calls.length, 1);
+  });
+  it("waits and tries again when Lark is busy or drops out", async () => {
+    w.lark.faults.push({ match: () => true, reply: () => Response.json({ code: 99991400 }, { status: 400 }) }, { match: () => true, reply: () => Promise.reject(new TypeError("network")) });
+    assert.ok((await w.as(patience).folders("personal")).length > 0);
+  });
+});

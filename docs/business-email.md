@@ -9,66 +9,44 @@ The checklist asks for:
 - MFA, business ownership of the admin account, and website enquiries
   delivered to the business mailbox.
 
-## Where things stand (checked 31 October 2026)
+## Where things stand (checked 12 December 2026)
 
-- `thrivsphere.org` has **no MX record**, so no address at the domain can
-  receive mail yet, including `hello@thrivsphere.org`.
-- **Since 21 November 2026** the website shows `patbarning@yahoo.co.uk` as the
-  contact address, and outgoing emails use it as their reply-to address. The
-  owner's IT handover (15 November, §16.1) names it as the approved contact
-  address until she confirms a domain address. It is `brand.email` in
-  `src/data/site.ts`.
-- Website enquiries are delivered to the address in `ENQUIRY_TO_EMAIL`, or to
-  `brand.email` when that variable is not set. It is a Gmail inbox, which the
-  business decided on 21 November 2026 to keep for enquiries.
-- Sending is already set up. Brevo sends the website's emails from
-  `no-reply@thrivsphere.org`, and its SPF, DKIM and DMARC records are
-  published. Nothing below may remove them.
+- Business email is with **Lark**, on the free Starter plan. The domain's MX
+  records point to Lark, so `@thrivsphere.org` addresses can receive mail.
+- Staff can read and send it inside the back office, under **Mail**. Setting
+  that up, including the shared `info@` mailbox, is in `docs/lark-mail.md`.
+- The website still shows `patbarning@yahoo.co.uk` as the contact address, and
+  its emails use it as their reply-to address, until the owner confirms a
+  domain address. It is `brand.email` in `src/data/site.ts`.
+- Website enquiries go to the address in `ENQUIRY_TO_EMAIL`, a Gmail inbox the
+  business decided on 21 November 2026 to keep.
+- The website's own emails are sent by Brevo from `no-reply@thrivsphere.org`.
 
-## 1. Choose a provider
+## 1. Accounts in Lark
 
-Either works, priced per user per month:
+1. **Users:** `patience@thrivsphere.org` and `lucy@thrivsphere.org`, each with
+   their own sign-in. Never share one.
+2. **Shared mailbox:** `info@thrivsphere.org` as a *public mailbox*, with both
+   as members.
+3. **MFA:** turn on two-step verification for every user in the Lark Admin
+   Console.
+4. **Admin:** the owner is the main administrator. A developer, if needed, gets
+   a limited role that can be removed.
 
-| | Google Workspace (Business Starter) | Microsoft 365 (Business Basic) |
-|---|---|---|
-| Shared `info@` with separate logins | A Google Group set up as a *collaborative inbox* | A *shared mailbox* (no extra licence) |
-| Individual mailboxes | One licence each for Patience and Lucy | One licence each for Patience and Lucy |
-| More staff later | Add a user | Add a user |
+## 2. DNS
 
-The owner signs up, using the business's own details and payment. That makes
-the business the owner of the account (§8 "business ownership and administrator
-access").
-
-## 2. Accounts
-
-1. **Users:** `patience@thrivsphere.org` and `lucy@thrivsphere.org` (or the
-   addresses the owner confirms).
-2. **Shared mailbox:** `info@thrivsphere.org`. Give both users access.
-3. **Alias:** add `hello@thrivsphere.org` as an alias of `info@`, so older
-   emails that still carry it as their reply-to address reach the business.
-   Once the owner confirms the domain address, change `brand.email` in
-   `src/data/site.ts`. The website, policies and email replies all follow it.
-4. **MFA:** turn on two-step verification and enforce it for every user in the
-   admin console.
-5. **Admin:** keep the owner as the only super administrator. A developer, if
-   needed, gets a separate, limited admin role that can be removed.
-
-## 3. DNS at the domain registrar
-
-The provider's setup wizard gives exact values. When adding them:
-
-- **MX:** add the provider's MX records. This is what makes mail arrive.
-- **SPF:** a domain may have only **one** SPF record. Edit the existing one to
-  include both senders rather than adding a second:
-  - Google: `v=spf1 include:spf.brevo.com include:_spf.google.com ~all`
-  - Microsoft: `v=spf1 include:spf.brevo.com include:spf.protection.outlook.com ~all`
-- **DKIM:** add the provider's DKIM record alongside Brevo's (they use different
-  names and do not clash), then switch DKIM signing on in the admin console.
-- **DMARC:** keep the existing `_dmarc` record. Once mail has flowed cleanly for
-  a few weeks, tighten `p=none` to `p=quarantine`.
+- **MX:** Lark's three records. Already in place.
+- **SPF:** a domain may have only **one** SPF record. The present one names
+  Lark alone: `v=spf1 +include:spf.onlarksuite.com -all`. To cover the website's
+  emails as well, change it to
+  `v=spf1 include:spf.onlarksuite.com include:spf.brevo.com ~all`.
+- **DKIM:** check in the Lark Admin Console that the domain's DKIM record is
+  verified. It sits beside Brevo's; they use different names.
+- **DMARC:** keep the `_dmarc` record. Once mail has flowed cleanly for a few
+  weeks, tighten `p=none` to `p=quarantine`.
 - **Keep:** the `brevo-code` TXT record and Brevo's DKIM records.
 
-## 4. Point the website at the shared mailbox
+## 3. Point the website at the shared mailbox
 
 Once `info@` receives mail:
 

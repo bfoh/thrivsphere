@@ -1,3 +1,4 @@
+import { endMailAccess } from "@/lib/mail/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
@@ -176,6 +177,7 @@ export async function POST(request: Request) {
     .update(users)
     .set({ status: "deleted", updatedAt: new Date() })
     .where(eq(users.id, user.id));
+  await endMailAccess(user.id);
 
   await recordAudit({
     actorId: user.id,
