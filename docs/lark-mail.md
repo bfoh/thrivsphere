@@ -23,8 +23,9 @@ You need to be an administrator of the business's Lark organisation.
    ```
 
    To try it on a computer, also add `http://localhost:3000/api/lark/callback`.
-4. **Security Settings:** turn on **refresh user_access_token** (the wording can
-   differ a little). Without it nobody can stay connected.
+4. If **Security Settings** also shows a switch for refreshing
+   `user_access_token`, turn it on. Newer apps don't have one (checked 12
+   December 2026); for them the `offline_access` permission below does the job.
 5. **Permissions & Scopes:** add these as *user* permissions:
 
    | Permission | Why |
@@ -39,7 +40,30 @@ You need to be an administrator of the business's Lark organisation.
    | `mail:user_mailbox.folder:read` | Folders and unread totals |
    | `mail:event` | Be told when mail arrives |
    | `mail:user_mailbox.event.mail_address:read` | Know which mailbox it arrived in |
-   | `offline_access` | Stay connected |
+   | `offline_access` | Stay connected. Without it nobody can |
+
+   To add them all at once, use **Batch import/export scopes** on that page:
+
+   ```json
+   {
+     "scopes": {
+       "tenant": [],
+       "user": [
+         "mail:user_mailbox:readonly",
+         "mail:user_mailbox.message:readonly",
+         "mail:user_mailbox.message.subject:read",
+         "mail:user_mailbox.message.address:read",
+         "mail:user_mailbox.message.body:read",
+         "mail:user_mailbox.message:modify",
+         "mail:user_mailbox.message:send",
+         "mail:user_mailbox.folder:read",
+         "mail:event",
+         "mail:user_mailbox.event.mail_address:read",
+         "offline_access"
+       ]
+     }
+   }
+   ```
 
 6. **Events & Callbacks** (optional; new mail then shows within a minute instead
    of about fifteen). Do step 2 below first, because Lark checks the address as
