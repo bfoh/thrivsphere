@@ -125,6 +125,8 @@
   white-space: nowrap;
 }
 .adm-side-nav {
+  /* Keeps the folded menu's hidden words inside it, or they stretch the page. */
+  position: relative;
   flex: 1 1 auto;
   overflow-y: auto;
   scrollbar-width: thin;
