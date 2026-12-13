@@ -26,8 +26,8 @@ switch, also off.
 | Our own signalling, with no extra service | Implemented and verified |
 | Recovering a dropped direct call | Implemented and verified |
 | LiveKit to direct | Implemented and verified against a local relay, with LiveKit unreachable |
-| Direct to LiveKit, and a third person joining a direct call | Partially verified: the move itself is tested, the LiveKit end is not yet (see 22) |
-| LiveKit calls after the rewrite | Implemented. Type-checked and unit-tested; **browser tests must be repeated before release** |
+| Direct to LiveKit, and a third person joining a direct call | Implemented and verified against local servers |
+| LiveKit calls after the rewrite | Implemented and verified against a local LiveKit server |
 | Choosing a service automatically | Implemented and verified |
 | Settings, tests panel, usage, warnings, call quality figures | Implemented and verified |
 | Emails with a Join meeting button; calendar file | Implemented and verified. No real email was sent |
@@ -199,13 +199,32 @@ An independent review of the code found 13 faults, all fixed: among them a call
 that could end just as the other person came back, a mute that did nothing in the
 first seconds of a LiveKit call, a shared screen that vanished for someone on
 sound only, and relay passes that weren't all cancelled. Those our server decides
-have tests of their own; the rest were tried again in the browser, except the
-LiveKit mute, which needs the LiveKit test below.
+have tests of their own; the rest were tried again in the browser.
+
+### LiveKit, repeated after the rewrite
+
+13 December, against LiveKit 1.14.0 running on the same computer. 58 of 59 checks
+pass: the waiting room, every in-call feature, guests, files, drawing, muting,
+removal, ending, filing notes, encryption (refused without it, and nothing
+readable on the wire), phone size, and the pages around a call.
+
+| What | Result |
+|---|---|
+| LiveKit frozen for 9 seconds | Told; sound and picture back 6 seconds after it returned |
+| LiveKit restarted mid-call | Both back by themselves in 9 seconds, still encrypted |
+| Third person let in to a direct call | All three see and hear each other on LiveKit after 11 seconds |
+| Cloudflare's end fails mid-call, moving allowed | Sound back on LiveKit after 32 seconds, by itself |
+| The same, pressing *Try backup connection* | Offered after 16 seconds, back 3 seconds later |
+| Cloudflare's end down before anyone joins | Host in on LiveKit after 31 seconds |
+| Muting before the sound has gone out | Nothing is heard, on either service |
+
+The one miss: on a very poor line (200 kbit/s, 15% of it lost) sound is broken for
+the first 20 to 40 seconds, until the picture has been given up. The version live
+before this work, tested side by side, does the same.
 
 ## 22. Still to test
 
-- **LiveKit in a real browser after the rewrite**, a guest as third person, and
-  moving from direct to LiveKit. Needs a local LiveKit server or a test project.
+- LiveKit's own cloud after the rewrite: one real team call, straight after release.
 - Cloudflare's real relay: *Meetings → Run the tests*, once the key is in.
 - Real phones: iPhone to Android, each to a computer, two networks, both ways up.
 - A phone call arriving, the screen locking, Bluetooth, Wi-Fi to mobile data.
