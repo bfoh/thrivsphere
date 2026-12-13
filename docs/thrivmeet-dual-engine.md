@@ -1,7 +1,7 @@
 # ThrivMeet with two video services: what was built
 
-Written 13 December 2026, on the branch `thrivmeet-dual`. Not live, and
-migration 0022 not applied. Setting up and everyday use are in
+Written 13 December 2026, and live since that day with migration 0022
+applied. Direct calls and moving between services are off. Setting up and everyday use are in
 [`thrivmeet.md`](thrivmeet.md); this is the report on the work.
 
 ## 1. Summary
@@ -241,7 +241,7 @@ before this work, tested side by side, does the same.
 
 ## 24 and 25. What you need to do
 
-1. Approve migration 0022, then the deployment.
+1. Done 13 December: migration 0022 and the deployment.
 2. For direct calls: the Cloudflare key and two Vercel variables.
 3. Run the tests on the Meetings page, then a call on two devices.
 

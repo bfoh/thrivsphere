@@ -268,7 +268,7 @@ meeting, and don't help one-to-one sessions.
   internet addresses and encryption fingerprints.
 - With *Keep internet addresses private* on, `direct.ts` also strips anything but
   relayed routes from what it passes on, so an altered page can't give them away.
-- Migration `0022_thrivmeet_direct` must be applied before this code is deployed.
+- Migration `0022_thrivmeet_direct` was applied on 13 December 2026, before the code went live.
   It only adds things, so the version before it goes on working.
 - Tests: `npx tsx --test 'src/lib/meet/*.test.ts' 'src/components/meet/*.test.ts'`.
 - To run it all locally, start LiveKit's own server with `livekit-server --dev`
