@@ -79,6 +79,19 @@ export const bookCta: NavItem & { short: string } = {
 export const callbackCta: NavItem = { label: "Request a Callback", href: "/book#callback" };
 
 /**
+ * The free introductory chat (Patience, December 2026), in her words: "a free
+ * 20-minute introductory chat for potential clients to connect with a
+ * practitioner, ask questions and learn more about our services before
+ * committing to a paid session". The length is `INTRO_MINUTES` in
+ * src/lib/allocation.ts; change both together.
+ */
+export const introChat = {
+  title: "Free 20-minute introductory chat",
+  text: "Connect with a practitioner, ask questions and learn more about our services before committing to a paid session.",
+  cta: "Book a free chat",
+};
+
+/**
  * Scope of practice — what ThriveSphere is and is not.
  * ThriveSphere is a non-clinical service: it does not assess, diagnose or treat.
  * Surfaced on About, Services and Book, and inside the intake flow.
@@ -638,6 +651,9 @@ export const faqs = [
   { q: "Is ThriveSphere a counselling or psychotherapy service?", a: "No. We provide non-clinical wellbeing support, psychoeducation and practical coping skills development." },
   { q: "Can I have more than six sessions?", a: "Yes. Support is flexible and can continue according to individual needs, suitability and agreed goals." },
   { q: "Can I book without purchasing a package?", a: "Yes. Individual sessions are available, and packages are optional." },
+  // Added December 2026 at Patience's request.
+  { q: "Can I talk to a practitioner before paying for a session?", a: "Yes. We offer a free 20-minute introductory chat for potential clients to connect with a practitioner, ask questions and learn more about our services before committing to a paid session." },
+  { q: "Can I see prices in US dollars or euros?", a: "Yes. You can view prices in pounds (£), US dollars ($) or euros (€). Our prices are set in pounds sterling and you always pay in pounds; dollar and euro amounts are approximate." },
   { q: "Do you offer evening and weekend appointments?", a: "Yes, subject to availability." },
   { q: "Are sessions confidential?", a: "We respect confidentiality and handle personal information securely, subject to clearly explained safeguarding and legal obligations." },
   { q: "What happens if I need urgent mental health support?", a: "ThriveSphere is not an emergency service. Clients requiring urgent or emergency support should contact appropriate local emergency or healthcare services." },

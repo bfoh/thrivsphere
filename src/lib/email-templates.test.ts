@@ -276,3 +276,17 @@ describe("staffAppointmentNotice", () => {
     assert.ok(!/not an emergency or crisis service/i.test(e.html));
   });
 });
+
+describe("the free introductory chat's emails", () => {
+  it("say 20 minutes, and never that a session counts as used", () => {
+    const confirm = bookingConfirmation(when, 20);
+    const reminder = reminder24h(when, 20, true);
+    for (const e of [confirm, reminder]) assert.match(e.text, /20 minutes, online\. UK time\./);
+    for (const part of [reminder.html, reminder.text]) {
+      assert.ok(!/counts as used/.test(part), "a free chat has no session to lose");
+      assert.match(part, /cancel or move it in your account/);
+    }
+    // A paid session's reminder keeps its notice wording.
+    assert.match(reminder24h(when).text, /counts as used/);
+  });
+});

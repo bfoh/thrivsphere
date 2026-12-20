@@ -148,12 +148,19 @@ export function sessionsRemaining(
 
 export const INITIAL_REVIEW = "Initial Wellbeing Needs Review";
 export const SUPPORT_SESSION = "Wellbeing support session";
+export const INTRO_CHAT = "Free introductory chat";
 
-export type AppointmentKind = "initial" | "session";
+/**
+ * `intro` is the free 20-minute introductory chat Patience asked for in
+ * December 2026: a chance to meet a practitioner, ask questions and learn
+ * about the service before paying for anything. It is not the initial
+ * consultation and decides nothing about suitability.
+ */
+export type AppointmentKind = "intro" | "initial" | "session";
 
 /** What the client sees an appointment called. */
 export function kindLabel(kind: string): string {
-  return kind === "initial" ? INITIAL_REVIEW : SUPPORT_SESSION;
+  return kind === "intro" ? INTRO_CHAT : kind === "initial" ? INITIAL_REVIEW : SUPPORT_SESSION;
 }
 
 /** The kind of appointment a booking makes. */
@@ -180,6 +187,30 @@ export const RESCHEDULED_REASON = "Rescheduled by client";
 
 /** Every session is 50 minutes (checklist §6). Fixed here, never taken from a form. */
 export const SESSION_MINUTES = 50;
+
+/** The free introductory chat is 20 minutes (Patience, December 2026). */
+export const INTRO_MINUTES = 20;
+
+/**
+ * How long an appointment of this kind lasts. An introductory chat starts at
+ * one of the usual session times and takes only the first part of it, so the
+ * diary keeps its 50-minute rhythm and no gap too short for a session is left.
+ */
+export function minutesFor(kind: AppointmentKind): number {
+  return kind === "intro" ? INTRO_MINUTES : SESSION_MINUTES;
+}
+
+/**
+ * Whether a client may book the free introductory chat.
+ *
+ * Once per client, and only before their paid initial consultation: the chat
+ * is for deciding whether to start. A chat they cancelled, or one the service
+ * cancelled, doesn't count, so they can book another; one they missed does.
+ */
+export function introChatOpen(appointments: { kind: string; status: string }[]): boolean {
+  const hadChat = appointments.some((a) => a.kind === "intro" && ["scheduled", "completed", "no_show"].includes(a.status));
+  return !hadChat && nextKindFrom(appointments) === "review";
+}
 
 /**
  * The notice the Cancellation and Refund Policy asks for, to cancel or move an
@@ -209,21 +240,30 @@ export type CancellationOutcome =
 export function cancellationOutcome({
   startsAt,
   status,
+  kind,
   now = new Date(),
 }: {
   startsAt: Date;
   status: string;
+  kind?: string;
   now?: Date;
 }): CancellationOutcome {
   if (status !== "scheduled") return { allowed: false, reason: "This appointment is no longer booked." };
   if (startsAt <= now) return { allowed: false, reason: "This appointment has already started." };
+  // The free chat uses no session, so there is nothing to lose by short notice.
+  if (kind === "intro") return { allowed: true, late: false, returnsSession: false };
   const late = startsAt.getTime() - now.getTime() < NOTICE_HOURS * HOUR;
   return { allowed: true, late, returnsSession: !late };
 }
 
-/** Rescheduling keeps the session, so it needs the full notice period. */
-export function canReschedule({ startsAt, status, now = new Date() }: { startsAt: Date; status: string; now?: Date }): boolean {
-  return status === "scheduled" && startsAt.getTime() - now.getTime() >= NOTICE_HOURS * HOUR;
+/**
+ * Rescheduling keeps the session, so it needs the full notice period. The free
+ * chat has no session to keep, so it can be moved until it starts.
+ */
+export function canReschedule({ startsAt, status, kind, now = new Date() }: { startsAt: Date; status: string; kind?: string; now?: Date }): boolean {
+  if (status !== "scheduled") return false;
+  if (kind === "intro") return startsAt > now;
+  return startsAt.getTime() - now.getTime() >= NOTICE_HOURS * HOUR;
 }
 
 /**

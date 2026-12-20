@@ -62,7 +62,8 @@ export const availabilityExceptions = pgTable(
  * ongoing support session. Set when the appointment is booked, so the record
  * never depends on working it out from the order of appointments.
  */
-export const appointmentKind = pgEnum("appointment_kind", ["initial", "session"]);
+// `intro` (December 2026) is the free 20-minute introductory chat, before any payment.
+export const appointmentKind = pgEnum("appointment_kind", ["initial", "session", "intro"]);
 
 /**
  * `pending_payment` is a time held while the client pays for their initial

@@ -253,8 +253,16 @@ export function bookingConfirmation(startsAt: Date, minutes = SESSION_MINUTES): 
   };
 }
 
-export function reminder24h(startsAt: Date, minutes = SESSION_MINUTES): Email {
+export function reminder24h(startsAt: Date, minutes = SESSION_MINUTES, free = false): Email {
   const w = when(startsAt);
+  // The free introductory chat uses no session, so short notice costs nothing.
+  const lateHtml = free
+    ? "You can cancel or move it in your account."
+    : `As it is less than ${NOTICE_PERIOD} away, the session counts as used if cancelled, but if
+        something urgent has come up, message us and we will be fair.`;
+  const lateText = free
+    ? ["You can cancel or move it in your account."]
+    : [`As it is less than ${NOTICE_PERIOD} away, the session counts as used if cancelled, but if`, "something urgent has come up, message us and we will be fair."];
   return {
     subject: "Your appointment tomorrow",
     html: shell({
@@ -265,8 +273,7 @@ export function reminder24h(startsAt: Date, minutes = SESSION_MINUTES): Email {
         <p style="margin:0 0 14px;">When it's time, press the button and sign in. You can also
         <a href="${siteUrl()}/portal" style="color:${TEAL};">see it in your account</a>.</p>
         <p style="margin:0;">If you can no longer attend, please let us know as soon as you can.
-        As it is less than ${NOTICE_PERIOD} away, the session counts as used if cancelled, but if
-        something urgent has come up, message us and we will be fair.</p>`,
+        ${lateHtml}</p>`,
       cta: { label: "Join meeting", href: joinUrl() },
       footerNote: "You can turn these reminders off at any time in your account settings.",
     }),
@@ -278,8 +285,7 @@ export function reminder24h(startsAt: Date, minutes = SESSION_MINUTES): Email {
         `When it's time, join here and sign in: ${joinUrl()}`,
         "",
         "If you can no longer attend, please let us know as soon as you can.",
-        `As it is less than ${NOTICE_PERIOD} away, the session counts as used if cancelled, but if`,
-        "something urgent has come up, message us and we will be fair.",
+        ...lateText,
         "",
         `Your account: ${siteUrl()}/portal`,
       ],

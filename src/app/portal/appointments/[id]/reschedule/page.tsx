@@ -23,14 +23,14 @@ export default async function ReschedulePage({ params }: { params: Promise<{ id:
 
   // Scoped to the signed-in client, so another client's id is simply not found.
   const [appt] = await getDb()
-    .select({ id: appointments.id, startsAt: appointments.startsAt, status: appointments.status })
+    .select({ id: appointments.id, startsAt: appointments.startsAt, status: appointments.status, kind: appointments.kind })
     .from(appointments)
     .where(and(eq(appointments.id, id), eq(appointments.clientId, clientId)))
     .limit(1);
   if (!appt) notFound();
   await requireClientAccess(clientId, { entity: "appointments", entityId: id, action: "view" });
 
-  const movable = canReschedule({ startsAt: appt.startsAt, status: appt.status });
+  const movable = canReschedule({ startsAt: appt.startsAt, status: appt.status, kind: appt.kind });
   const groups = movable ? groupSlotsByDay(await getPooledSlots({ clientId, excludeAppointmentId: id })) : [];
 
   return (

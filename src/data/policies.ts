@@ -47,12 +47,11 @@ const FROM2 = "2026-11-01";
 const V3 = "1.2.0";
 const FROM3 = "2026-11-21";
 
-/**
- * Readers' likes and comments on the blog (21 November 2026): the privacy
- * and cookie policies say what is kept and why.
+/*
+ * 1.3.0 (21 November 2026): readers' likes and comments on the blog; the
+ * privacy and cookie policies say what is kept and why. Both have moved on
+ * since (privacy 1.5.0, cookies 1.6.0).
  */
-const V4 = "1.3.0";
-const FROM4 = "2026-11-21";
 
 /**
  * Privacy policy 1.5.0: Emergency Contact / Next of Kin (IT handover
@@ -62,6 +61,14 @@ const FROM4 = "2026-11-21";
  */
 const V6 = "1.5.0";
 const FROM6 = "2026-11-21";
+
+/**
+ * Cookie policy 1.6.0 (20 December 2026): prices can be shown in dollars or
+ * euros, and the browser remembers that choice. Not a consent clients give,
+ * so the new version brings nobody back to registration.
+ */
+const V7 = "1.6.0";
+const FROM7 = "2026-12-20";
 
 /** "ThriveSphere Wellbeing is a trading name of …", with the registered office. */
 const whoWeAre = `${legal.statement} Registered office: ${legal.registeredOffice}.`;
@@ -113,8 +120,8 @@ export const policies: Record<string, Policy> = {
   },
   cookies: {
     slug: "cookies",
-    version: V4,
-    effectiveFrom: FROM4,
+    version: V7,
+    effectiveFrom: FROM7,
     audience: "public",
     title: "Cookie Policy",
     eyebrow: "Cookies",
@@ -123,7 +130,7 @@ export const policies: Record<string, Policy> = {
       { heading: "What are cookies?", body: ["Cookies are small text files stored on your device that help websites function and understand how they are used."] },
       {
         heading: "How we use cookies",
-        bullets: ["Essential cookies — required for the site to work and to remember your cookie choice.", "A blog cookie — set only if you press Like on a blog post, so the site remembers that this browser liked it. It holds a random number, not who you are, and lasts a year.", "Analytics cookies (optional) — help us understand how the site is used so we can improve it. These are only set if you accept."],
+        bullets: ["Essential cookies — required for the site to work and to remember your cookie choice.", "A blog cookie — set only if you press Like on a blog post, so the site remembers that this browser liked it. It holds a random number, not who you are, and lasts a year.", "A currency choice — kept in your browser only if you choose to see prices in US dollars or euros, so the next page shows the same. It holds only the currency, and choosing pounds again removes it.", "Analytics cookies (optional) — help us understand how the site is used so we can improve it. These are only set if you accept."],
       },
       { heading: "Managing cookies", body: ["When you first visit, you can choose 'Accept all' or 'Essential only'. You can change your mind at any time by clearing your browser storage, and you can control cookies through your browser settings."] },
       { heading: "Contact", body: [`If you have questions about our use of cookies, email ${brand.email}. ${revised}.`] },

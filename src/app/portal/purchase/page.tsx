@@ -8,11 +8,11 @@ import { PlanButton } from "@/components/portal/PlanButton";
 import { Icon } from "@/components/icons";
 import { getOffer } from "@/lib/queries/discounts";
 import { normaliseCode } from "@/lib/discounts";
+import { CurrencyProvider, CurrencySwitch, Price } from "@/components/Currency";
+import { getExchangeRates } from "@/lib/queries/exchange-rates";
 
 export const metadata: Metadata = { title: "Buy sessions", robots: { index: false, follow: false } };
 
-const money = (pence: number, currency: string) =>
-  new Intl.NumberFormat("en-GB", { style: "currency", currency, minimumFractionDigits: 0 }).format(pence / 100);
 
 export default async function PurchasePage({ searchParams }: { searchParams: Promise<{ code?: string }> }) {
   const { clientId } = await requirePortalClient();
@@ -21,7 +21,7 @@ export default async function PurchasePage({ searchParams }: { searchParams: Pro
   // The initial consultation is paid for as it is booked (IT handover §19),
   // so it is not sold on its own here; everything else pays for ongoing
   // sessions, which open only after the practitioner records Suitable.
-  const [all, gate] = await Promise.all([getActivePlans(), getSessionGate(clientId)]);
+  const [all, gate, rates] = await Promise.all([getActivePlans(), getSessionGate(clientId), getExchangeRates()]);
   const plans = gate.open ? all.filter((p) => p.slug !== REVIEW_PLAN_SLUG) : [];
 
   // Each client's own price: with their concession, or a code they entered,
@@ -85,17 +85,19 @@ export default async function PurchasePage({ searchParams }: { searchParams: Pro
         </form>
       )}
 
+      <CurrencyProvider rates={rates}>
+      {plans.length > 0 && <CurrencySwitch align="start" />}
       <div className="prog-grid" style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(plans.length, 1)},1fr)`, gap: 16 }}>
         {plans.map((p, i) => (
           <div key={p.id} className={`price-card${p.featured ? " featured" : ""}`}>
             <h2 style={{ margin: "0 0 6px", fontSize: 17, color: "var(--navy)" }}>{p.name}</h2>
             <div style={{ display: "flex", alignItems: "baseline", gap: 6, margin: "6px 0 10px", flexWrap: "wrap" }}>
               {offers[i].discount && (
-                <s style={{ fontSize: 17, fontWeight: 600, color: "var(--navy-soft)" }}>{money(p.amountPence, p.currency)}</s>
+                <s style={{ fontSize: 17, fontWeight: 600, color: "var(--navy-soft)" }}>
+                  <Price pence={p.amountPence} />
+                </s>
               )}
-              <span style={{ fontSize: 30, fontWeight: 800, color: "var(--teal-deep)" }}>
-                {money(offers[i].pricePence, p.currency)}
-              </span>
+              <Price pence={offers[i].pricePence} large style={{ fontSize: 30, fontWeight: 800, color: "var(--teal-deep)" }} />
               <span style={{ fontSize: 13, color: "var(--navy-soft)" }}>
                 {p.sessions > 1 ? `${p.sessions} sessions` : "1 session"}
               </span>
@@ -118,6 +120,7 @@ export default async function PurchasePage({ searchParams }: { searchParams: Pro
           </div>
         ))}
       </div>
+      </CurrencyProvider>
     </div>
   );
 }

@@ -15,9 +15,10 @@ import { requireCapability } from "@/lib/guard";
 import { recordAudit } from "@/lib/audit";
 import { ForbiddenError, STAFF_ROLES, UnauthenticatedError } from "@/lib/authz";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { INITIAL_REVIEW, isOverlapViolation, kindFor } from "@/lib/allocation";
+import { INITIAL_REVIEW, INTRO_MINUTES, isOverlapViolation, kindFor } from "@/lib/allocation";
 import {
   bookingRequiresPayment,
+  canBookIntroChat,
   getSessionGate,
   nextBookingKind,
   notifyClient,
@@ -140,6 +141,53 @@ export async function bookAppointment(
     status: "ok",
     message: "Your session is booked. You'll find it, with your joining link, under Appointments.",
   };
+}
+
+/**
+ * Book the free 20-minute introductory chat (Patience, December 2026).
+ *
+ * Once per client, before their paid initial consultation, and never paid
+ * for: no package is used and nothing goes to Stripe. It is booked like any
+ * other appointment, with a practitioner of the client's choice or the first
+ * available, and gets the same confirmation, reminders and joining button.
+ */
+export async function bookIntroChat(_prev: BookingState, formData: FormData): Promise<BookingState> {
+  const actor = await getCurrentActor();
+  if (!actor) return { status: "error", message: "Please sign in to book." };
+  // Registration finished, including the 18+ gate and every consent.
+  const onboarding = await getOnboardingState(actor.userId);
+  if (onboarding.step !== "complete" || !onboarding.clientId) {
+    return { status: "error", message: "Please finish registering first." };
+  }
+  const clientId = onboarding.clientId;
+
+  const startsAt = new Date(str(formData, "startsAt"));
+  if (Number.isNaN(startsAt.getTime())) return { status: "error", message: "That appointment time wasn't valid." };
+  const practitionerId = str(formData, "practitionerId") || null;
+
+  if (!(await canBookIntroChat(clientId))) {
+    return { status: "error", message: "The free introductory chat is one per person, before your first paid consultation." };
+  }
+
+  const placed = await placeBooking({ clientId, startsAt, kind: "intro", packageId: null, onlyPractitionerId: practitionerId });
+  if (!placed.ok) return { status: "error", message: placed.message };
+
+  await recordAudit({
+    actorId: actor.userId,
+    action: "create",
+    entity: "appointments",
+    entityId: placed.appointmentId,
+    subjectClientId: clientId,
+    detail: `booked free introductory chat ${startsAt.toISOString()}`,
+  });
+
+  await Promise.all([
+    notifyClient(placed.appointmentId, clientId, bookingConfirmation(startsAt, INTRO_MINUTES), "booking_confirmation"),
+    notifyPractitioner(placed.practitionerId, "booked", startsAt),
+  ]);
+
+  revalidateDiaries();
+  return { status: "ok", message: "Your free introductory chat is booked. You'll find it, with your joining link, under Appointments." };
 }
 
 /**

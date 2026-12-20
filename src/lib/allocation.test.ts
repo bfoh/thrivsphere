@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import {
   CHECKOUT_MINUTES,
   INITIAL_REVIEW,
+  INTRO_CHAT,
+  INTRO_MINUTES,
   NOTICE_HOURS,
   NOTICE_PERIOD,
   SUPPORT_SESSION,
   kindFor,
+  introChatOpen,
   kindLabel,
+  minutesFor,
   nextKindFrom,
   bookingRoute,
   canReschedule,
@@ -253,5 +257,63 @@ describe("isOverlapViolation", () => {
     assert.equal(isOverlapViolation({ cause: { code: "23P01" } }), true);
     assert.equal(isOverlapViolation({ code: "23505" }), false);
     assert.equal(isOverlapViolation(new Error("network")), false);
+  });
+});
+
+describe("the free introductory chat", () => {
+  const now = at("2026-12-20T12:00:00Z");
+
+  it("is named and timed apart from sessions", () => {
+    assert.equal(kindLabel("intro"), INTRO_CHAT);
+    assert.equal(INTRO_MINUTES, 20);
+    assert.equal(minutesFor("intro"), 20);
+    assert.equal(minutesFor("initial"), 50);
+    assert.equal(minutesFor("session"), 50);
+  });
+
+  it("is open to someone who has booked nothing", () => {
+    assert.equal(introChatOpen([]), true);
+  });
+
+  it("is once per client: a booked, attended or missed chat closes it", () => {
+    for (const status of ["scheduled", "completed", "no_show"]) {
+      assert.equal(introChatOpen([{ kind: "intro", status }]), false, status);
+    }
+  });
+
+  it("can be booked again after a cancelled one", () => {
+    assert.equal(introChatOpen([{ kind: "intro", status: "cancelled_by_client" }]), true);
+    assert.equal(introChatOpen([{ kind: "intro", status: "cancelled_by_service" }]), true);
+  });
+
+  it("closes once the paid consultation is booked or done", () => {
+    assert.equal(introChatOpen([{ kind: "initial", status: "scheduled" }]), false);
+    assert.equal(introChatOpen([{ kind: "initial", status: "completed" }]), false);
+    // An unpaid hold or a cancelled consultation leaves it open.
+    assert.equal(introChatOpen([{ kind: "initial", status: "pending_payment" }]), true);
+    assert.equal(introChatOpen([{ kind: "initial", status: "cancelled_by_client" }]), true);
+  });
+
+  it("doesn't change what the next paid booking is", () => {
+    assert.equal(nextKindFrom([{ kind: "intro", status: "completed" }]), "review");
+  });
+
+  it("can be cancelled at short notice without anything counting as used", () => {
+    const soon = at("2026-12-20T13:00:00Z");
+    assert.deepEqual(cancellationOutcome({ startsAt: soon, status: "scheduled", kind: "intro", now }), {
+      allowed: true,
+      late: false,
+      returnsSession: false,
+    });
+    assert.deepEqual(cancellationOutcome({ startsAt: soon, status: "scheduled", kind: "session", now }), { allowed: true, late: true, returnsSession: false });
+    assert.equal(cancellationOutcome({ startsAt: at("2026-12-20T11:00:00Z"), status: "scheduled", kind: "intro", now }).allowed, false);
+  });
+
+  it("can be moved until it starts, unlike a session", () => {
+    const soon = at("2026-12-20T13:00:00Z");
+    assert.equal(canReschedule({ startsAt: soon, status: "scheduled", kind: "intro", now }), true);
+    assert.equal(canReschedule({ startsAt: soon, status: "scheduled", kind: "session", now }), false);
+    assert.equal(canReschedule({ startsAt: at("2026-12-20T11:00:00Z"), status: "scheduled", kind: "intro", now }), false);
+    assert.equal(canReschedule({ startsAt: soon, status: "cancelled_by_client", kind: "intro", now }), false);
   });
 });

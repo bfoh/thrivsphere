@@ -70,6 +70,7 @@ export async function GET(request: Request) {
       startsAt: appointments.startsAt,
       endsAt: appointments.endsAt,
       status: appointments.status,
+      kind: appointments.kind,
       email: clients.email,
       emailRemindersEnabled: clients.emailRemindersEnabled,
     })
@@ -124,7 +125,7 @@ export async function GET(request: Request) {
       item.kind === "booking_confirmation"
         ? bookingConfirmation(row.startsAt, minutes)
         : item.kind === "reminder_24h"
-          ? reminder24h(row.startsAt, minutes)
+          ? reminder24h(row.startsAt, minutes, row.kind === "intro")
           : reminder1h(row.startsAt, minutes);
 
     const result = await sendEmail({

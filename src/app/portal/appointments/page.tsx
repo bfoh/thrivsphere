@@ -30,8 +30,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /** What cancelling will mean, from the same rule the cancel action applies. */
-function cancelWarning(startsAt: Date, hasPackage: boolean, now: Date): string {
-  const outcome = cancellationOutcome({ startsAt, status: "scheduled", now });
+function cancelWarning(startsAt: Date, hasPackage: boolean, kind: string, now: Date): string {
+  if (kind === "intro") return "Your introductory chat is free, so there is no charge for cancelling.";
+  const outcome = cancellationOutcome({ startsAt, status: "scheduled", kind, now });
   if (outcome.allowed && outcome.late) {
     return `This appointment is less than ${NOTICE_PERIOD} away, so if you cancel now the session counts as used. If this is an emergency, please message us first — we will be fair.`;
   }
@@ -111,7 +112,7 @@ export default async function AppointmentsPage() {
           <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 14 }}>
             {upcoming.map((a) => {
               const link = links.get(a.id);
-              const movable = canReschedule({ startsAt: a.startsAt, status: a.status, now });
+              const movable = canReschedule({ startsAt: a.startsAt, status: a.status, kind: a.kind, now });
               const started = a.startsAt <= now;
               return (
                 <li key={a.id} style={{ padding: 16, borderRadius: 12, border: "1px solid rgba(31,58,95,0.12)", background: "#fff" }}>
@@ -121,7 +122,9 @@ export default async function AppointmentsPage() {
                   </div>
                   {movable && (
                     <div style={{ marginTop: 3, fontSize: 13, color: "var(--navy-soft)" }}>
-                      Free to cancel or move until {formatAppointment(noticeDeadline(a.startsAt))}
+                      {a.kind === "intro"
+                        ? "Free, and you can cancel or move it until it starts"
+                        : `Free to cancel or move until ${formatAppointment(noticeDeadline(a.startsAt))}`}
                     </div>
                   )}
 
@@ -153,7 +156,7 @@ export default async function AppointmentsPage() {
                         </span>
                       )
                     )}
-                    {!started && <CancelAppointment appointmentId={a.id} warning={cancelWarning(a.startsAt, !!a.packageId, now)} />}
+                    {!started && <CancelAppointment appointmentId={a.id} warning={cancelWarning(a.startsAt, !!a.packageId, a.kind, now)} />}
                   </div>
                 </li>
               );

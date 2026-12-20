@@ -9,7 +9,7 @@ import { Icon } from "@/components/icons";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 import { ScopeOfPractice } from "@/components/ScopeOfPractice";
 import { WhatsAppLink } from "@/components/WhatsAppLink";
-import { bookCta, brand, callbackCta } from "@/data/site";
+import { bookCta, brand, callbackCta, introChat } from "@/data/site";
 import { getCurrentActor } from "@/lib/session";
 import { getInitialConsultationPrice } from "@/lib/queries/catalogue";
 import { NOTICE_PERIOD } from "@/lib/allocation";
@@ -26,18 +26,23 @@ export default async function BookPage() {
   const [actor, price] = await Promise.all([getCurrentActor(), getInitialConsultationPrice()]);
   // New visitors create an account first; someone signed in goes straight to the times.
   const bookHref = actor ? "/portal/book" : "/sign-up";
+  // New visitors reach the chat from the booking page once they have registered.
+  const chatHref = actor ? "/portal/book?chat=1" : "/sign-up";
 
   const steps = [
     { title: "Create your account", text: "Sign up with your email address, or sign in if you already have an account." },
     { title: "A few details", text: "Confirm you are 18 or over, add your contact details and read how our service works. We'll also ask whether you'd like to give an emergency contact." },
     {
       title: "Choose and pay",
-      text: `Choose a practitioner and a time, accept the booking terms and ${NOTICE_PERIOD}' cancellation notice, and pay ${price.label} securely by card. You'll receive a confirmation and a receipt.`,
+      text: `Choose a practitioner and a time, accept the booking terms and ${NOTICE_PERIOD}' cancellation notice, and pay ${price.label} securely by card (always in pounds sterling; see Pricing for dollars and euros). You'll receive a confirmation and a receipt.`,
     },
   ];
 
   const graph = coreGraph("/book", {
-    nodes: [offer({ slug: "initial-consultation", name: "Initial Wellbeing Consultation", amountPence: price.pence, sessions: 1 })],
+    nodes: [
+      offer({ slug: "initial-consultation", name: "Initial Wellbeing Consultation", amountPence: price.pence, sessions: 1 }),
+      offer({ slug: "introductory-chat", name: introChat.title, amountPence: 0, sessions: 1, blurb: introChat.text }),
+    ],
   });
 
   return (
@@ -48,6 +53,18 @@ export default async function BookPage() {
       intro={`Support begins with a 50-minute online Initial Wellbeing Consultation, ${price.label}. Your practitioner carries out your Wellbeing Needs Review with you in it, so there is nothing to complete beforehand. ${brand.availabilityLine}`}
     >
       <JsonLd data={graph} />
+      <div className="card" style={{ padding: "22px 28px", marginBottom: 22, display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", border: "1px solid rgba(79,168,168,0.35)" }}>
+        <div style={{ flex: "1 1 380px" }}>
+          <h2 style={{ margin: "0 0 6px", fontSize: 20, color: "var(--navy)" }}>{introChat.title}</h2>
+          <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.6, color: "var(--ink)" }}>
+            {introChat.text} It&apos;s free, online and there is no card needed.
+            {!actor && " Create your account, then choose it when you book."}
+          </p>
+        </div>
+        <Link href={chatHref} className="pill pill-teal" style={{ padding: "13px 24px", fontSize: 14.5 }}>
+          {introChat.cta} <Icon name="arrow" size={16} />
+        </Link>
+      </div>
       <div className="support-grid" style={{ display: "grid", gridTemplateColumns: "1.25fr 0.75fr", gap: 22, alignItems: "stretch", marginBottom: 34 }}>
         <div className="card" style={{ padding: 28 }}>
           <h2 style={{ margin: "0 0 16px", fontSize: 21, color: "var(--navy)" }}>Book online</h2>

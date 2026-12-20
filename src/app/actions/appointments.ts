@@ -7,7 +7,7 @@ import { appointments } from "@/db/schema";
 import { getCurrentActor } from "@/lib/session";
 import { requireClientAccess } from "@/lib/guard";
 import { ForbiddenError, UnauthenticatedError } from "@/lib/authz";
-import { NOTICE_PERIOD, RESCHEDULED_REASON, canReschedule, cancellationOutcome } from "@/lib/allocation";
+import { NOTICE_PERIOD, RESCHEDULED_REASON, canReschedule, cancellationOutcome, minutesFor } from "@/lib/allocation";
 import { notifyClient, notifyPractitioner, placeBooking, releaseSession } from "@/lib/booking-engine";
 import { appointmentMoved } from "@/lib/email-templates";
 import { meetingFollowsAppointment } from "@/lib/meet/server";
@@ -69,7 +69,7 @@ export async function cancelOwnAppointment(
   const { appt } = found;
 
   const now = new Date();
-  const outcome = cancellationOutcome({ startsAt: appt.startsAt, status: appt.status, now });
+  const outcome = cancellationOutcome({ startsAt: appt.startsAt, status: appt.status, kind: appt.kind, now });
   if (!outcome.allowed) return { status: "error", message: outcome.reason };
 
   const [cancelled] = await getDb()
@@ -121,7 +121,7 @@ export async function rescheduleOwnAppointment(
   const { appt } = found;
 
   const now = new Date();
-  if (!canReschedule({ startsAt: appt.startsAt, status: appt.status, now })) {
+  if (!canReschedule({ startsAt: appt.startsAt, status: appt.status, kind: appt.kind, now })) {
     return {
       status: "error",
       message: `Appointments can be moved up to ${NOTICE_PERIOD} beforehand. Please message us if you need help.`,
@@ -157,7 +157,7 @@ export async function rescheduleOwnAppointment(
 
   const samePractitioner = placed.practitionerId === appt.practitionerId;
   await Promise.all([
-    notifyClient(placed.appointmentId, appt.clientId, appointmentMoved(startsAt), "booking_confirmation"),
+    notifyClient(placed.appointmentId, appt.clientId, appointmentMoved(startsAt, minutesFor(appt.kind)), "booking_confirmation"),
     samePractitioner
       ? notifyPractitioner(appt.practitionerId, "moved", startsAt)
       : Promise.all([

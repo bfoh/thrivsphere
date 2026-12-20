@@ -74,6 +74,15 @@ a member who can be removed.
   pay at Stripe while the time is held (`docs/stripe-webhook.md`). The
   consultation is no longer sold on its own under *Buy sessions*. Later
   sessions are bought there and booked from credit as before.
+- **Free introductory chat (December 2026):** before their first paid
+  consultation, a client may book one free 20-minute chat from the same page
+  (*Book a free chat*). Nothing is paid and no session is used. It starts at
+  one of the usual session times and takes only the first 20 minutes of it.
+  It shows in the diaries as *Free introductory chat*, gets the usual
+  confirmation, reminders and *Join meeting* button, and can be cancelled or
+  moved by the client until it starts. It decides nothing about suitability:
+  afterwards the client books and pays for the consultation as usual. A
+  cancelled chat can be booked again; one that took place or was missed can't.
 - **After the Initial Wellbeing Consultation:** on the client's record,
   under **Consultation outcome**, the practitioner records *Suitable*,
   *Clarification or further support needed* or *Not suitable — signpost*,
@@ -166,6 +175,12 @@ a member who can be removed.
   homepage and *Our Services*. Every change is recorded in **Activity**.
   The *Book Initial Wellbeing Consultation – £30* buttons are written in
   `src/data/site.ts` (`bookCta`); change them there if that price changes.
+- **Prices in dollars and euros:** the Pricing page and *Buy sessions* have
+  a £ / $ / € switch. Prices are set and charged in pounds only; dollar and
+  euro figures are approximate, at the European Central Bank's daily rate
+  (from frankfurter.dev, free, refreshed every six hours), and say so. If the
+  rate can't be fetched the switch hides and prices show in pounds. A
+  visitor's choice is kept in their browser only.
 
 ## Environment variables
 

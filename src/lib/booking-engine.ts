@@ -15,7 +15,9 @@ import {
 } from "@/db/schema";
 import {
   REVIEW_PLAN_SLUG,
+  introChatOpen,
   isOverlapViolation,
+  minutesFor,
   nextKindFrom,
   rankPractitioners,
   selectPackage,
@@ -70,6 +72,15 @@ export async function nextBookingKind(clientId: string): Promise<BookingKind> {
     .from(appointments)
     .where(and(eq(appointments.clientId, clientId), eq(appointments.kind, "initial")));
   return nextKindFrom(rows);
+}
+
+/** Whether the client may still book the free introductory chat (see `introChatOpen`). */
+export async function canBookIntroChat(clientId: string): Promise<boolean> {
+  const rows = await getDb()
+    .select({ kind: appointments.kind, status: appointments.status })
+    .from(appointments)
+    .where(and(eq(appointments.clientId, clientId), inArray(appointments.kind, ["intro", "initial"])));
+  return introChatOpen(rows);
 }
 
 /** The client's latest suitability decision, or null if none is recorded. */
@@ -200,7 +211,7 @@ export async function placeBooking({
 }: {
   clientId: string;
   startsAt: Date;
-  /** The initial consultation or an ongoing session. */
+  /** The free introductory chat, the initial consultation or an ongoing session. */
   kind: AppointmentKind;
   packageId: string | null;
   preferPractitionerId?: string | null;
@@ -282,7 +293,8 @@ export async function placeBooking({
           clientId,
           practitionerId,
           startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
+          // A chat takes only the start of the slot (see `minutesFor`).
+          endsAt: new Date(slot.startsAt.getTime() + minutesFor(kind) * 60_000),
           status: hold ? "pending_payment" : "scheduled",
           kind,
           packageId,

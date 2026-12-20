@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useActionState } from "react";
 import Link from "next/link";
-import { bookAppointment } from "@/app/actions/booking";
+import { bookAppointment, bookIntroChat } from "@/app/actions/booking";
 import { rescheduleOwnAppointment } from "@/app/actions/appointments";
 import { startBookingCheckout } from "@/app/actions/payments";
 import { AttributionFields } from "@/components/EnquiryFields";
@@ -26,6 +26,7 @@ type Practitioner = { id: string; name: string };
  * handover §19). With `checkout`, the session is the initial consultation and
  * is paid for at Stripe as it is booked: the price, the length and the
  * booking terms are shown, and the terms must be accepted, before paying.
+ * With `intro`, it books the free introductory chat: nothing to pay.
  */
 export function SlotPicker({
   groups,
@@ -33,6 +34,7 @@ export function SlotPicker({
   practitioners = [],
   defaultPractitionerId,
   checkout,
+  intro,
   noticePeriod,
 }: {
   groups: SlotGroup[];
@@ -51,13 +53,15 @@ export function SlotPicker({
     discountLabel: string | null;
     minutes: number;
   };
+  /** Book the free introductory chat. */
+  intro?: { name: string; minutes: number };
   noticePeriod?: string;
 }) {
   const [selected, setSelected] = React.useState<string | null>(null);
   const [practitionerId, setPractitionerId] = React.useState<string>(
     practitioners.some((p) => p.id === defaultPractitionerId) ? defaultPractitionerId! : ""
   );
-  const action = (rescheduleId ? rescheduleOwnAppointment : checkout ? startBookingCheckout : bookAppointment) as (
+  const action = (rescheduleId ? rescheduleOwnAppointment : checkout ? startBookingCheckout : intro ? bookIntroChat : bookAppointment) as (
     prev: BookingState,
     fd: FormData
   ) => Promise<BookingState>;
@@ -280,6 +284,30 @@ export function SlotPicker({
               {free
                 ? "There is nothing to pay, so your consultation is booked straight away."
                 : "You'll pay on Stripe's secure page; your card details never reach ThriveSphere. The time is held for you while you pay."}
+            </span>
+          </div>
+        </div>
+      ) : intro ? (
+        <div className="card" style={{ marginTop: 26, padding: "20px 22px", border: "1px solid rgba(79,168,168,0.35)" }}>
+          <h3 style={{ margin: "0 0 10px", fontSize: 17, color: "var(--navy)" }}>{intro.name}</h3>
+          <dl style={{ margin: "0 0 16px", display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 16px", fontSize: 14.5, color: "var(--ink)" }}>
+            <dt style={dt}>Price</dt>
+            <dd style={dd}>
+              <strong>Free</strong>
+            </dd>
+            <dt style={dt}>Length</dt>
+            <dd style={dd}>{intro.minutes} minutes, online</dd>
+            <dt style={dt}>When</dt>
+            <dd style={dd}>{whenText ? `${whenText} (UK time)` : "Choose a time above"}</dd>
+            <dt style={dt}>With</dt>
+            <dd style={dd}>{chosenName ?? "The first available practitioner"}</dd>
+          </dl>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+            <button className="pill pill-gold" disabled={!chosen || pending} style={{ padding: "14px 28px", fontSize: 15, opacity: !chosen || pending ? 0.55 : 1 }}>
+              {pending ? "Booking…" : "Book my free chat"}
+            </button>
+            <span style={{ fontSize: 13, lineHeight: 1.5, color: "var(--navy-soft)", maxWidth: 360 }}>
+              No card needed. You can cancel or move it until it starts.
             </span>
           </div>
         </div>
