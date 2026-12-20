@@ -39,7 +39,7 @@ export default async function PricingPage() {
       <JsonLd data={graph} />
       <div className="card" style={{ padding: "18px 24px", marginBottom: 24, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
         <p style={{ margin: 0, flex: "1 1 380px", fontSize: 14.5, lineHeight: 1.6, color: "var(--ink)" }}>
-          <strong style={{ color: "var(--navy)" }}>{introChat.title}, free.</strong> {introChat.text}
+          <strong style={{ color: "var(--navy)" }}>{introChat.title}.</strong> {introChat.text}
         </p>
         <Link href="/book" className="pill pill-teal" style={{ padding: "11px 22px", fontSize: 14 }}>
           {introChat.cta} <Icon name="arrow" size={16} />
