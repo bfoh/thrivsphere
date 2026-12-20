@@ -236,3 +236,4 @@ Use a private address of your own for the outside end.
 | "The Lark app needs one more permission" | Add `mail:public_mailbox` as a tenant permission and release a new version |
 | `info@` isn't offered | It must be a public mailbox in Lark. Without the permission above, the founder must also be a member of it |
 | Someone is refused `info@` though ticked | They aren't a member of it in Lark |
+| "Lark is still keeping that address for someone who was deleted" | A deleted person keeps their address until both of their records go. In the Lark Admin Console: **Organization › Member and Department › Member › Deleted Members**, remove them; then **Mail › Address Management › Email Recycle Bin**, delete their mailbox (this throws away its mail; use **Transfer emails** first if any should be kept). Then create the address again |

@@ -42,7 +42,8 @@ const STAFF_CODES: Record<number, [MailErrorCode, string]> = {
   41034: ["duplicate", IN_USE],
   44024: ["duplicate", IN_USE],
   41035: ["invalid", "Lark doesn't allow that address. Please change it and try again."],
-  41069: ["duplicate", "That address was deleted in Lark not long ago and can't be used yet."],
+  // Seen 20 Dec 2026: a deleted person keeps their address until both of their records go.
+  41069: ["duplicate", "Lark is still keeping that address for someone who was deleted. In the Lark Admin Console, remove them from Member and Department › Deleted Members, and delete their mailbox in Mail › Email Recycle Bin. Then try again, or choose a different address."],
   41007: ["rejected", "Your Lark plan's limit for people has been reached."],
   41008: ["rejected", "Your Lark plan's limit for people has been reached."],
   44023: ["rejected", "Your Lark plan's limit for people has been reached."],
