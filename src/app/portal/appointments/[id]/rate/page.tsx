@@ -8,7 +8,7 @@ import { getDb } from "@/db";
 import { appointments, clients, sessionRatings } from "@/db/schema";
 import { kindLabel } from "@/lib/allocation";
 import { formatAppointment } from "@/lib/slot-groups";
-import { canEdit, canRate, clientStatusLine, publicName, starsLabel, type NameStyle, type ReviewStatus } from "@/lib/rating-rules";
+import { canEdit, canRate, clientStatusLine, publicName, ratingThanks, starsLabel, type NameStyle, type ReviewStatus } from "@/lib/rating-rules";
 import { RatingForm, WithdrawReview } from "@/components/portal/RatingForm";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 
@@ -72,6 +72,12 @@ export default async function RateSessionPage({ params }: { params: Promise<{ id
               <Link href="/reviews" style={{ color: "var(--teal-deep)", fontWeight: 700 }}>See it</Link>
             )}
           </p>
+          {/* Sharing refreshes this page without the form, so the help that goes with a worrying comment is here too. */}
+          {rating.needsAttention && (
+            <p role="note" style={{ margin: "12px 0 0", padding: "12px 14px", borderRadius: 10, background: "rgba(189,149,31,0.1)", fontSize: 14, lineHeight: 1.6, color: "var(--navy)" }}>
+              {ratingThanks(false, true)}
+            </p>
+          )}
           {(status === "pending" || status === "published") && (
             <div style={{ marginTop: 12 }}>
               <WithdrawReview appointmentId={id} published={status === "published"} />
