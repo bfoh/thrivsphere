@@ -124,6 +124,7 @@ const PATHS: Record<Name, React.ReactNode> = {
     </>
   ),
   pulse: <path d="M3 12h4l2.6-6.5 4.8 13 2.6-6.5h4" />,
+  star: <path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" />,
   lock: (
     <>
       <rect x="5" y="10.5" width="14" height="10" rx="2" />

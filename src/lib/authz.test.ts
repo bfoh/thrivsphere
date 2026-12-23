@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { can, canAccessClient, isStaff, type Actor } from "./authz";
+import { can, canAccessClient, isStaff, type Actor, type Role } from "./authz";
 
 /**
  * Tests for the authorisation policy.
@@ -155,3 +155,18 @@ describe("isStaff", () => {
     assert.equal(isStaff(suspendedAdmin), false);
   });
 });
+
+describe("ratings and reviews", () => {
+  const actor = (role: Role): Actor => ({ userId: "u", role, status: "active" });
+  it("lets every practitioner read ratings of their own sessions", () => {
+    for (const role of ["practitioner", "supervisor", "admin", "founder"] as Role[]) assert.ok(can(actor(role), "rating:read:own"), role);
+  });
+  it("keeps vetting reviews to the founder and admins", () => {
+    assert.ok(can(actor("founder"), "review:moderate"));
+    assert.ok(can(actor("admin"), "review:moderate"));
+    assert.ok(!can(actor("practitioner"), "review:moderate"));
+    assert.ok(!can(actor("supervisor"), "review:moderate"));
+    assert.ok(!can(actor("client"), "rating:read:own"));
+  });
+});
+

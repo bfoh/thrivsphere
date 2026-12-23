@@ -777,6 +777,29 @@ export function blogCommentNotice(o: { needsAttention: boolean }): Email {
   };
 }
 
+/**
+ * A client rated a session and asked to share it, or wrote something that suggests they may be at
+ * risk. Nothing about the client or what they wrote is in the email.
+ */
+export function ratingNotice(o: { needsAttention: boolean }): Email {
+  const href = `${siteUrl()}/admin/ratings`;
+  const subject = o.needsAttention ? "A session rating may need attention soon" : "A client review is waiting to be read";
+  const line = o.needsAttention
+    ? "A client has rated a session and written something that suggests they may be at risk. Please read it soon and follow the safeguarding procedure."
+    : "A client has rated a session and asked for it to go on the website. It isn't published until someone on the team reads it.";
+  return {
+    subject,
+    html: shell({
+      preheader: subject,
+      heading: subject,
+      body: `<p style="margin:0 0 14px;">${line}</p><p style="margin:0;">The rating is in the admin dashboard, not in this email.</p>`,
+      cta: { label: "Open ratings", href },
+      showCrisis: false,
+    }),
+    text: textShell([line, "", `Open ratings: ${href}`], { crisis: false, footer: "The rating is in the admin dashboard, not in this email." }),
+  };
+}
+
 /** The author hears what the reviewer decided. The comment stays in the dashboard. */
 export function blogReviewDecision(o: { postId: string; approved: boolean }): Email {
   const href = `${siteUrl()}/admin/blog/${o.postId}`;

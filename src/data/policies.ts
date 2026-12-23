@@ -53,14 +53,12 @@ const FROM3 = "2026-11-21";
  * since (privacy 1.5.0, cookies 1.6.0).
  */
 
-/**
- * Privacy policy 1.5.0: Emergency Contact / Next of Kin (IT handover
- * §15.2–15.4; 21 November 2026) says what is held about the person a client
- * names. It supersedes 1.4.0 ("How did you hear about us?" and campaign links,
- * the same day).
+/*
+ * Privacy policy 1.5.0 (21 November 2026): Emergency Contact / Next of Kin (IT
+ * handover §15.2–15.4) says what is held about the person a client names. It
+ * superseded 1.4.0 ("How did you hear about us?" and campaign links, the same
+ * day), and is superseded by 1.6.0 below.
  */
-const V6 = "1.5.0";
-const FROM6 = "2026-11-21";
 
 /**
  * Cookie policy 1.6.0 (20 December 2026): prices can be shown in dollars or
@@ -70,6 +68,15 @@ const FROM6 = "2026-11-21";
 const V7 = "1.6.0";
 const FROM7 = "2026-12-20";
 
+/**
+ * Session ratings and client reviews (23 December 2026): the new Review Policy, and privacy policy
+ * 1.6.0, which says what a rating keeps and who sees it. Neither brings anyone back to registration:
+ * consent to publish a review is asked for on the review itself, against the Review Policy version.
+ */
+const V8 = "1.6.0";
+const FROM8 = "2026-12-23";
+export const REVIEW_POLICY_VERSION = "1.0.0";
+
 /** "ThriveSphere Wellbeing is a trading name of …", with the registered office. */
 const whoWeAre = `${legal.statement} Registered office: ${legal.registeredOffice}.`;
 
@@ -77,8 +84,8 @@ export const policies: Record<string, Policy> = {
   privacy: {
     slug: "privacy",
     requiresConsent: true,
-    version: V6,
-    effectiveFrom: FROM6,
+    version: V8,
+    effectiveFrom: FROM8,
     audience: "public",
     title: "Privacy Policy",
     eyebrow: "Privacy · UK GDPR",
@@ -89,7 +96,7 @@ export const policies: Record<string, Policy> = {
       {
         heading: "What we collect",
         body: ["We only collect information you choose to share with us, which may include:"],
-        bullets: ["Your name and contact details", "Information you provide in our enquiry form — please keep this brief and avoid detailed health information", "The registration details, consents and session records kept in your secure ThriveSphere account", "Payment confirmations (card details are handled by our payment provider and never reach us)", "Messages you send us by email or WhatsApp", "If you comment on a blog post: the name you give, your email address and your comment", "How you heard about us, if you choose to tell us, and the campaign name in a link you followed to one of our forms (this is read from the link itself; no cookie is used)", "Website analytics data (only with your consent)"],
+        bullets: ["Your name and contact details", "Information you provide in our enquiry form — please keep this brief and avoid detailed health information", "The registration details, consents and session records kept in your secure ThriveSphere account", "Payment confirmations (card details are handled by our payment provider and never reach us)", "Messages you send us by email or WhatsApp", "If you comment on a blog post: the name you give, your email address and your comment", "If you rate a session: your star rating and any comment, and, if you choose to share it, how your name should appear and when you agreed", "How you heard about us, if you choose to tell us, and the campaign name in a link you followed to one of our forms (this is read from the link itself; no cookie is used)", "Website analytics data (only with your consent)"],
       },
       {
         heading: "How we use your information",
@@ -104,6 +111,14 @@ export const policies: Record<string, Policy> = {
           "If you comment on a blog post, your comment and the name you give are published once our team has approved them. Your email address is never shown; it is stored encrypted and used only if we need to contact you about your comment, including if it suggests you may be at risk. We may decide not to publish a comment. Comments we don't publish are deleted after 90 days.",
           `You can ask us to remove your comment at any time by emailing ${brand.email}. Please don't include health details or anything that could identify you or someone else in a comment.`,
           "If you like a post, we keep only an anonymous record that this browser liked it, so you can't like a post twice. Nothing else about you is kept.",
+        ],
+      },
+      {
+        heading: "Session ratings and reviews",
+        body: [
+          "After a session you attended, you can rate it and add a comment if you like. Your rating is seen only by our founder, our administrators and the practitioner who gave the session. Practitioners see the rating and comment without your name.",
+          "If you tick “Share on our website” and agree, our team reads your review first and then publishes it with your star rating, your comment, the kind of session and the month, and your name as you chose it (first name and initial, initials, or anonymously). Publishing it shows that you used a wellbeing service, so we only do so with your explicit consent. You can remove it from the website at any time in your account, and we then stop showing it straight away. See our Review Policy for how reviews are checked.",
+          "Ratings are kept with your client record, in line with our Records Retention Policy.",
         ],
       },
       {
@@ -273,6 +288,56 @@ export const policies: Record<string, Policy> = {
       },
       { heading: "Why we may break confidentiality", body: ["Where we believe there is a serious and immediate risk to your life or someone else's, we may share information without your consent. We do this only to keep people safe, we share only what is necessary, and we record what we did and why."] },
       { heading: "Between sessions", body: [`We do not monitor messages around the clock and cannot respond to crisis contact outside working hours. Please use the emergency contacts above — they are staffed 24/7 and we are not. ${updated}.`] },
+    ],
+  },
+  "review-policy": {
+    slug: "review-policy",
+    version: REVIEW_POLICY_VERSION,
+    effectiveFrom: FROM8,
+    audience: "public",
+    title: "Review Policy",
+    eyebrow: "Client reviews",
+    intro: "How we collect, check and publish reviews from the people we support, so you can trust what you read.",
+    sections: [
+      {
+        heading: "Who can leave a review",
+        body: [`Only clients can review us, and only about a session they actually attended. A review is written in the client's own secure ThriveSphere account, up to 30 days after a session our practitioner has marked as attended, and there is one review per session. We never write reviews ourselves, ask anyone else to, or post reviews from other websites. ${legal.companyName} does not pay for reviews or offer anything in return for one.`],
+      },
+      {
+        heading: "Your choice to share",
+        body: [
+          "Every client is invited to rate their sessions in the same way. A rating stays private to our team unless the client ticks “Share on our website” and gives their explicit consent. They choose how their name appears: first name and initial, initials, or anonymously as “A ThriveSphere client”.",
+          "A published review shows the star rating, the comment, the kind of session and the month. It never shows the date, the practitioner or anything else from the client's record.",
+        ],
+      },
+      {
+        heading: "How we check reviews",
+        body: ["A member of our team reads every review before it is published. We publish reviews whatever their star rating, including critical ones, and we never edit what a client wrote. We hold a review back only if:"],
+        bullets: [
+          "it contains personal details that could identify the client or someone else",
+          "it shares private health details we don't think the client would want on a public website",
+          "it describes a health outcome, such as a condition being cured or treated, which advertising rules don't let a non-clinical service publish",
+          "it raises a concern for someone's safety, which we follow up privately instead",
+          "it is abusive, offensive or unlawful",
+          "it isn't about a ThriveSphere session",
+        ],
+      },
+      {
+        heading: "When a review isn't published",
+        body: ["We tell the client why in their account. Where they can fix it, for example by taking out a name, they can edit their comment and send it again. If a review is taken down after it was published, the same reasons apply and the client is told."],
+      },
+      {
+        heading: "Removing a review",
+        body: [`A client can remove their review from our website at any time from their account, and it stops showing straight away. They can also email ${brand.email}.`],
+      },
+      {
+        heading: "Ratings shown on our website",
+        body: ["The average rating and the number of reviews we show are worked out from every review that is published, with nothing left out. Clients who keep their rating private are not included, because they chose not to share it."],
+      },
+      {
+        heading: "Concerns about a review",
+        body: [`If you think a review on our website is not genuine or breaks this policy, email ${brand.email}. ThriveSphere is a non-clinical wellbeing service and not an emergency service. If you need urgent help, call 999 or Samaritans on 116 123.`],
+      },
     ],
   },
   complaints: {

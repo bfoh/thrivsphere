@@ -66,6 +66,10 @@ export type Capability =
   | "mail:manage"
   // ThrivMeet's usage, limits and everyone's meeting records.
   | "meet:manage"
+  // Ratings clients give their sessions: a practitioner reads those of their own sessions.
+  | "rating:read:own"
+  // Every rating, and vetting the reviews clients ask to share on the website.
+  | "review:moderate"
   | "discount:manage"
   | "catalogue:manage"
   | "report:read"
@@ -125,6 +129,8 @@ const PRACTITIONER_CAPS: Capability[] = [
   // Every member of staff has a business mailbox. Which shared ones they may
   // open is decided for each person, in Mail settings.
   "mail:use",
+  // Ratings of their own sessions, without the client's name (owner's decision, 23 December 2026).
+  "rating:read:own",
 ];
 
 const SUPERVISOR_CAPS: Capability[] = [
@@ -146,6 +152,9 @@ const ADMIN_CAPS: Capability[] = [
   "staff:remove",
   "brand:manage",
   "meet:manage",
+  // Reading every rating and publishing reviews: the founder and admins, never a practitioner
+  // vetting reviews of their own sessions alone (owner's decision, 23 December 2026).
+  "review:moderate",
 ];
 
 /**

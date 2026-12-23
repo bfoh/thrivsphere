@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requirePortalClient } from "@/lib/portal-guard";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import { requireClientAccess } from "@/lib/guard";
 import { getDb } from "@/db";
-import { appointments, clients, packages } from "@/db/schema";
+import { appointments, clients, packages, sessionRatings } from "@/db/schema";
 import { Icon } from "@/components/icons";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 import { ReminderToggle } from "@/components/portal/ReminderToggle";
 import { sessionsRemaining } from "@/lib/allocation";
 import { formatAppointment } from "@/lib/slot-groups";
 import { countMyOpenWorksheets } from "@/lib/queries/worksheets";
+import { RATING_WINDOW_DAYS } from "@/lib/rating-rules";
+import { kindLabel } from "@/lib/allocation";
 
 export const metadata: Metadata = {
   title: "Your account",
@@ -26,7 +28,7 @@ export default async function PortalPage() {
 
   const db = getDb();
   const now = new Date();
-  const [upcoming, balances, me, openWorksheets] = await Promise.all([
+  const [upcoming, balances, me, openWorksheets, toRate] = await Promise.all([
     db
       .select({ id: appointments.id, startsAt: appointments.startsAt })
       .from(appointments)
@@ -46,6 +48,21 @@ export default async function PortalPage() {
       .where(eq(clients.id, state.clientId))
       .limit(1),
     countMyOpenWorksheets(state.clientId),
+    // The latest attended session they haven't rated, while it can still be rated.
+    db
+      .select({ id: appointments.id, startsAt: appointments.startsAt, kind: appointments.kind })
+      .from(appointments)
+      .leftJoin(sessionRatings, eq(sessionRatings.appointmentId, appointments.id))
+      .where(
+        and(
+          eq(appointments.clientId, state.clientId),
+          eq(appointments.status, "completed"),
+          gt(appointments.endsAt, new Date(now.getTime() - RATING_WINDOW_DAYS * 86_400_000)),
+          isNull(sessionRatings.id)
+        )
+      )
+      .orderBy(desc(appointments.startsAt))
+      .limit(1),
   ]);
 
   const remaining = sessionsRemaining(balances, now);
@@ -117,6 +134,20 @@ export default async function PortalPage() {
             Your practitioner has set {openWorksheets === 1 ? "a worksheet" : `${openWorksheets} worksheets`} for you
           </span>
           <span style={{ fontSize: 14, fontWeight: 700, color: "var(--teal-deep)" }}>Open →</span>
+        </Link>
+      )}
+
+      {toRate[0] && (
+        <Link
+          href={`/portal/appointments/${toRate[0].id}/rate`}
+          className="card"
+          style={{ marginTop: 18, padding: "18px 22px", display: "flex", gap: 12, alignItems: "center", textDecoration: "none" }}
+        >
+          <Icon name="heart" size={20} stroke="var(--teal)" />
+          <span style={{ fontSize: 15, color: "var(--navy)", fontWeight: 700, flex: 1 }}>
+            How was your {kindLabel(toRate[0].kind).toLowerCase()} on {formatAppointment(toRate[0].startsAt)}?
+          </span>
+          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--teal-deep)" }}>Rate it →</span>
         </Link>
       )}
 

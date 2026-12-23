@@ -24,3 +24,4 @@ export * from "./blog";
 export * from "./marketing";
 export * from "./mail";
 export * from "./meetings";
+export * from "./reviews";

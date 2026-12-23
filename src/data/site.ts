@@ -129,6 +129,7 @@ export const policyLinks = [
   { label: "Suicide, Self-Harm & Crisis", href: "/crisis" },
   { label: "Cancellation and Refunds", href: "/payments" },
   { label: "Complaints Procedure", href: "/complaints" },
+  { label: "Review Policy", href: "/review-policy" },
   { label: "Equality, Diversity & Inclusion", href: "/edi" },
   { label: "Accessibility Statement", href: "/accessibility" },
 ];
@@ -145,6 +146,8 @@ export const footerPolicyLinks = [
   { label: "Service Boundaries", href: "/scope-of-practice" },
   { label: "Complaints Procedure", href: "/complaints" },
   { label: "Safeguarding Information", href: "/safeguarding" },
+  // Client reviews (23 December 2026): the reviews themselves, which link to the Review Policy.
+  { label: "Client Reviews", href: "/reviews" },
 ];
 
 /*

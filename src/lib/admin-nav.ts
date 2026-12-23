@@ -28,7 +28,7 @@ export const NAV_GROUPS: { key: NavGroup; label: string }[] = [
 
 export type NavIconName =
   | "dashboard" | "calendar" | "clock" | "inbox" | "mail" | "users" | "shield" | "clipboard" | "book"
-  | "pen" | "video" | "megaphone" | "tag" | "percent" | "trend" | "receipt" | "chart" | "team" | "briefcase" | "pulse";
+  | "pen" | "star" | "video" | "megaphone" | "tag" | "percent" | "trend" | "receipt" | "chart" | "team" | "briefcase" | "pulse";
 
 export type NavItem = {
   label: string;
@@ -60,6 +60,8 @@ export const ADMIN_NAV: NavItem[] = [
   { label: "Resources", href: "/admin/resources", capability: "worksheet:manage", group: "care", icon: "clipboard" },
   // Practitioner guides, teaching slides and client materials for every session.
   { label: "Library", href: "/admin/library", capability: "library:read", group: "care", icon: "book" },
+  // Ratings of sessions, and the reviews clients ask to share on the website.
+  { label: "Ratings", href: "/admin/ratings", capability: "rating:read:own", group: "care", icon: "star" },
 
   // Writing, reviewing and publishing blog posts.
   { label: "Blog", href: "/admin/blog", capability: "blog:write", group: "content", icon: "pen" },

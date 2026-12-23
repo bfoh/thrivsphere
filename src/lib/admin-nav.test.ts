@@ -23,7 +23,7 @@ describe("navFor", () => {
 
   it("gives a practitioner service pages only", () => {
     const l = labels("practitioner");
-    assert.deepEqual(l, ["Dashboard", "Appointments", "Meetings", "Availability", "Enquiries", "Mail", "Clients", "Safeguarding", "Resources", "Library", "Blog", "Marketing"]);
+    assert.deepEqual(l, ["Dashboard", "Appointments", "Meetings", "Availability", "Enquiries", "Mail", "Clients", "Safeguarding", "Resources", "Library", "Ratings", "Blog", "Marketing"]);
     for (const forbidden of ["Staff", "Activity", "Services & prices", "Discounts", "Revenue", "HR", "Accounting", "Reports"]) {
       assert.ok(!l.includes(forbidden), `practitioner must not see ${forbidden}`);
     }

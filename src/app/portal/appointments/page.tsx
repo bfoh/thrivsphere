@@ -4,7 +4,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { requirePortalClient } from "@/lib/portal-guard";
 import { requireClientAccess } from "@/lib/guard";
 import { getDb } from "@/db";
-import { appointments, orders, packages, users } from "@/db/schema";
+import { appointments, orders, packages, sessionRatings, users } from "@/db/schema";
 import { joinHref } from "@/lib/meet/server";
 import {
   NOTICE_PERIOD,
@@ -17,6 +17,7 @@ import {
 } from "@/lib/allocation";
 import { formatAppointment } from "@/lib/slot-groups";
 import { CancelAppointment } from "@/components/portal/CancelAppointment";
+import { canRate, starsLabel, type ReviewStatus } from "@/lib/rating-rules";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 
 export const metadata: Metadata = { title: "Your appointments", robots: { index: false, follow: false } };
@@ -46,13 +47,14 @@ export default async function AppointmentsPage() {
   await requireClientAccess(clientId, { entity: "appointments", action: "view" });
 
   const db = getDb();
-  const [rows, ownedRows] = await Promise.all([
+  const [rows, ownedRows, ratingRows] = await Promise.all([
     db
       .select({
         id: appointments.id,
         startsAt: appointments.startsAt,
         endsAt: appointments.endsAt,
         status: appointments.status,
+        attendedAt: appointments.attendedAt,
         kind: appointments.kind,
         cancellationReason: appointments.cancellationReason,
         packageId: appointments.packageId,
@@ -69,7 +71,12 @@ export default async function AppointmentsPage() {
       .from(packages)
       .leftJoin(orders, eq(orders.id, packages.orderId))
       .where(eq(packages.clientId, clientId)),
+    db
+      .select({ appointmentId: sessionRatings.appointmentId, stars: sessionRatings.stars, status: sessionRatings.status })
+      .from(sessionRatings)
+      .where(eq(sessionRatings.clientId, clientId)),
   ]);
+  const ratings = new Map(ratingRows.map((r) => [r.appointmentId, r]));
   const owned = ownedRows.map((r) => ({ ...r.pkg, complimentary: r.complimentary === true }));
 
   const now = new Date();
@@ -201,6 +208,7 @@ export default async function AppointmentsPage() {
                   : a.status.startsWith("cancelled")
                     ? STATUS_LABEL[a.status]
                     : `${kindLabel(a.kind)}, ${STATUS_LABEL[a.status]?.toLowerCase() ?? a.status}`}
+                <RateLink id={a.id} rating={ratings.get(a.id)} open={canRate(a, now).ok} />
               </li>
             ))}
           </ul>
@@ -209,5 +217,31 @@ export default async function AppointmentsPage() {
 
       <NotCrisisNotice style={{ marginTop: 26 }} />
     </div>
+  );
+}
+
+const REVIEW_WORD: Partial<Record<ReviewStatus, string>> = {
+  pending: "waiting to be read",
+  published: "on our website",
+  declined: "not published",
+};
+
+/** "Rate this session" while the window is open; afterwards, the rating they gave. */
+function RateLink({ id, rating, open }: { id: string; rating?: { stars: number; status: string }; open: boolean }) {
+  const link = { marginLeft: 8, fontSize: 13.5, fontWeight: 700, color: "var(--teal-deep)" } as const;
+  if (rating) {
+    const word = REVIEW_WORD[rating.status as ReviewStatus];
+    return (
+      <Link href={`/portal/appointments/${id}/rate`} style={link} aria-label={`Your rating: ${starsLabel(rating.stars)}${word ? `, ${word}` : ""}`}>
+        · {"★".repeat(rating.stars)}
+        {word ? ` ${word}` : ""}
+      </Link>
+    );
+  }
+  if (!open) return null;
+  return (
+    <Link href={`/portal/appointments/${id}/rate`} style={link}>
+      · Rate this session
+    </Link>
   );
 }

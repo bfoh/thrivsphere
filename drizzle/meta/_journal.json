@@ -169,6 +169,13 @@
       "when": 1797775074750,
       "tag": "0023_intro_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798047448061,
+      "tag": "0024_session_ratings",
+      "breakpoints": true
     }
   ]
 }
