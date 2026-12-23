@@ -46,7 +46,8 @@ export default async function ReviewsPage() {
           ) : (
             <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 16 }}>
               {reviews.map((r) => (
-                <li key={r.id} className="card" style={{ padding: "22px 24px" }}>
+                // The homepage links here for a review it had to shorten.
+                <li key={r.id} id={`review-${r.id}`} className="card" style={{ padding: "22px 24px", scrollMarginTop: 130 }}>
                   <article>
                     <Stars n={r.stars} />
                     {r.comment && (

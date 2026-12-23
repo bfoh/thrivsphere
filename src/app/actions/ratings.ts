@@ -47,6 +47,8 @@ function revalidateRatings() {
   revalidatePath("/portal/appointments");
   revalidatePath("/admin/ratings");
   revalidatePath("/reviews");
+  // The homepage shows the most recent published reviews.
+  revalidatePath("/");
 }
 
 /** The client's own attended appointment, checked and audited. */

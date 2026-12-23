@@ -244,3 +244,48 @@ export function afterWithdraw(status: ReviewStatus): ReviewStatus | null {
 
 /** The website shows an average only once there are this many published reviews: before that it says little. */
 export const SUMMARY_MIN = 5;
+
+// ---------- the homepage
+
+/** How many reviews the homepage shows, and how much of a long one. */
+export const HOME_REVIEWS = 3;
+export const HOME_EXCERPT = 260;
+
+/** A long comment cut at a word, with "…", so the homepage can link to the whole review. */
+export function excerpt(text: string, max = HOME_EXCERPT): { text: string; cut: boolean } {
+  if (text.length <= max) return { text, cut: false };
+  const head = text.slice(0, max + 1);
+  const at = head.search(/\s\S*$/);
+  const kept = (at > max * 0.6 ? head.slice(0, at) : text.slice(0, max)).replace(/[\s,;:.–—-]+$/, "");
+  return { text: `${kept}…`, cut: true };
+}
+
+export type HomeReview = { id: string; stars: number; starsText: string; text: string | null; cut: boolean; name: string; context: string };
+export type HomeReviews = { cards: HomeReview[]; count: number; average: number | null };
+
+/**
+ * What the homepage shows: the most recent published reviews, whatever their rating. They are never
+ * picked by stars, because giving good reviews more prominence than bad ones is the same in law as
+ * hiding the bad ones. The average is of every published review, not of the ones shown.
+ */
+export function forHomepage(
+  newestFirst: { id: string; stars: number; comment: string | null; publicName: string; kind: string; sessionAt: Date }[]
+): HomeReviews {
+  const s = summarise(newestFirst.map((r) => r.stars));
+  return {
+    count: s.count,
+    average: s.count >= SUMMARY_MIN ? s.average : null,
+    cards: newestFirst.slice(0, HOME_REVIEWS).map((r) => {
+      const e = r.comment ? excerpt(r.comment) : null;
+      return {
+        id: r.id,
+        stars: r.stars,
+        starsText: starsLabel(r.stars),
+        text: e?.text ?? null,
+        cut: e?.cut ?? false,
+        name: r.publicName,
+        context: reviewContext(r.kind, r.sessionAt),
+      };
+    }),
+  };
+}

@@ -8,6 +8,8 @@ import {
   canRate,
   canResubmit,
   clientStatusLine,
+  excerpt,
+  forHomepage,
   parseRating,
   publicName,
   ratingDeadline,
@@ -179,5 +181,41 @@ describe("what the client can change", () => {
     assert.equal(afterWithdraw("published"), "withdrawn");
     assert.equal(afterWithdraw("private"), null);
     assert.equal(afterWithdraw("declined"), null);
+  });
+});
+
+describe("the homepage", () => {
+  const at = new Date("2026-12-10T10:00:00Z");
+  const review = (id: string, stars: number, comment: string | null = "Fine.") => ({ id, stars, comment, publicName: "S.O.", kind: "session", sessionAt: at });
+
+  it("shows the three newest, whatever their rating", () => {
+    const h = forHomepage([review("a", 1), review("b", 5), review("c", 2), review("d", 5), review("e", 5)]);
+    assert.deepEqual(h.cards.map((c) => c.id), ["a", "b", "c"]);
+    assert.deepEqual(h.cards.map((c) => c.stars), [1, 5, 2]);
+  });
+  it("averages every published review, not only the ones shown", () => {
+    const h = forHomepage([review("a", 5), review("b", 5), review("c", 5), review("d", 1), review("e", 1)]);
+    assert.equal(h.count, 5);
+    assert.equal(h.average, 3.4);
+  });
+  it("shows no average until there are five", () => {
+    assert.equal(forHomepage([review("a", 5), review("b", 5), review("c", 5), review("d", 5)]).average, null);
+    assert.deepEqual(forHomepage([]), { cards: [], count: 0, average: null });
+  });
+  it("labels each card and copes with no comment", () => {
+    const [c] = forHomepage([review("a", 4, null)]).cards;
+    assert.deepEqual(c, { id: "a", stars: 4, starsText: "4 out of 5 stars", text: null, cut: false, name: "S.O.", context: "Wellbeing support session, December 2026" });
+  });
+  it("cuts a long comment at a word and says so", () => {
+    const long = "word ".repeat(80).trim();
+    const e = excerpt(long);
+    assert.equal(e.cut, true);
+    assert.ok(e.text.length <= 261);
+    assert.match(e.text, /word…$/);
+    assert.deepEqual(excerpt("Short and kind."), { text: "Short and kind.", cut: false });
+    assert.equal(excerpt("x".repeat(300)).text, `${"x".repeat(260)}…`);
+    assert.equal(excerpt(`${"a".repeat(255)}, and more words here`).text, `${"a".repeat(255)}, and…`);
+    // Punctuation left hanging at the cut is dropped.
+    assert.equal(excerpt(`${"a".repeat(255)}, ${"b".repeat(40)}`).text, `${"a".repeat(255)}…`);
   });
 });

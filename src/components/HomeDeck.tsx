@@ -10,8 +10,10 @@ import { Team } from "@/components/sections/Team";
 import { Services } from "@/components/sections/Services";
 import { WhyChooseUs } from "@/components/sections/WhyChooseUs";
 import { HowItWorks } from "@/components/sections/HowItWorks";
+import { Reviews } from "@/components/sections/Reviews";
 import { Support } from "@/components/sections/Support";
 import type { Service } from "@/data/site";
+import type { HomeReviews } from "@/lib/rating-rules";
 
 const hints: Record<string, string> = {
   home: "Discover who we are and how we can help",
@@ -20,11 +22,16 @@ const hints: Record<string, string> = {
   services: "Why choose ThriveSphere Wellbeing?",
   "why-choose-us": "See how our service works",
   "how-it-works": "Ready when you are — book an appointment",
+  reviews: "Ready when you are — book an appointment",
   support: "Get in touch, in confidence",
 };
 
-/** The homepage's full-screen sections, with the floating hint bar that follows them. */
-export function HomeDeck({ services }: { services: Service[] }) {
+/**
+ * The homepage's full-screen sections, with the floating hint bar that follows them. Client reviews
+ * sit between "How it works" and the contact section, and only once one has been published.
+ */
+export function HomeDeck({ services, reviews }: { services: Service[]; reviews: HomeReviews }) {
+  const hasReviews = reviews.cards.length > 0;
   const deckRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState("home");
 
@@ -56,11 +63,12 @@ export function HomeDeck({ services }: { services: Service[] }) {
         <Services services={services} />
         <WhyChooseUs />
         <HowItWorks />
+        {hasReviews && <Reviews reviews={reviews} />}
         <Support />
         <SiteFooter />
       </div>
 
-      <FooterBar hint={hints[active] ?? hints.home} />
+      <FooterBar hint={hasReviews && active === "how-it-works" ? "Read what our clients say" : (hints[active] ?? hints.home)} />
     </>
   );
 }
