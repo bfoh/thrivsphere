@@ -47,7 +47,17 @@ export function RatingForm({
   const errText: React.CSSProperties = { margin: "6px 0 0", fontSize: 13.5, color: "#8c3f2e" };
 
   return (
-    <form action={action} className="card" style={{ padding: 26, display: "flex", flexDirection: "column", gap: 22 }}>
+    <form
+      // Submitted by hand rather than with `action`: React resets a form after every action, even
+      // one that comes back with an error, which silently unticked "Share" and put the stars back.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        React.startTransition(() => action(fd));
+      }}
+      className="card"
+      style={{ padding: 26, display: "flex", flexDirection: "column", gap: 22 }}
+    >
       <input type="hidden" name="appointmentId" value={appointmentId} />
 
       <fieldset style={{ border: 0, margin: 0, padding: 0 }}>
