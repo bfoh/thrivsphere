@@ -28,7 +28,10 @@ export const NAV_GROUPS: { key: NavGroup; label: string }[] = [
 
 export type NavIconName =
   | "dashboard" | "calendar" | "clock" | "inbox" | "mail" | "users" | "shield" | "clipboard" | "book"
-  | "pen" | "star" | "video" | "megaphone" | "tag" | "percent" | "trend" | "receipt" | "chart" | "team" | "briefcase" | "pulse";
+  | "pen" | "star" | "video" | "megaphone" | "tag" | "percent" | "trend" | "receipt" | "chart" | "team" | "briefcase" | "pulse" | "spark";
+
+/** A part of the back office that exists only while its switch is on. */
+export type NavFeature = "ai-team";
 
 export type NavItem = {
   label: string;
@@ -38,6 +41,8 @@ export type NavItem = {
   /** The menu section it sits in. Running the organisation is kept apart from delivering the service. */
   group: NavGroup;
   icon: NavIconName;
+  /** Shown only while this feature is switched on. */
+  feature?: NavFeature;
 };
 
 /** In the order shown: grouped, and within a group by how often it is used. */
@@ -78,18 +83,20 @@ export const ADMIN_NAV: NavItem[] = [
 
   { label: "Staff", href: "/admin/staff", capability: "staff:read", group: "team", icon: "team" },
   { label: "HR", href: "/admin/hr", capability: "hr:read", group: "team", icon: "briefcase" },
+  // AI employees that prepare drafts, checks and reports. Switched off until the developer turns it on.
+  { label: "AI team", href: "/admin/ai-team", capability: "aiteam:view", group: "team", icon: "spark", feature: "ai-team" },
   { label: "Activity", href: "/admin/activity", capability: "audit:read", group: "team", icon: "pulse" },
 ];
 
-/** The items this actor may actually reach. */
-export function navFor(actor: Actor | null): NavItem[] {
+/** The items this actor may actually reach, leaving out any whose feature is switched off. */
+export function navFor(actor: Actor | null, features: NavFeature[] = []): NavItem[] {
   if (!actor) return [];
-  return ADMIN_NAV.filter((item) => can(actor, item.capability));
+  return ADMIN_NAV.filter((item) => can(actor, item.capability) && (!item.feature || features.includes(item.feature)));
 }
 
 /** The actor's menu as sections, leaving out any section they have nothing in. */
-export function navGroupsFor(actor: Actor | null): { key: NavGroup; label: string; items: NavItem[] }[] {
-  const items = navFor(actor);
+export function navGroupsFor(actor: Actor | null, features: NavFeature[] = []): { key: NavGroup; label: string; items: NavItem[] }[] {
+  const items = navFor(actor, features);
   return NAV_GROUPS.map((g) => ({ ...g, items: items.filter((i) => i.group === g.key) })).filter((g) => g.items.length > 0);
 }
 

@@ -85,7 +85,17 @@ export type Capability =
   | "hr:read"
   | "hr:manage"
   | "accounting:read"
-  | "accounting:manage";
+  | "accounting:manage"
+  // The AI team: AI employees that prepare drafts, checks and reports for a person to approve.
+  // Seeing it, giving a task, answering what an AI employee asks, and stopping everything.
+  | "aiteam:view"
+  | "aiteam:assign"
+  | "aiteam:answer"
+  | "aiteam:stop"
+  // Founder only: hiring, editing, pausing, budgets, and starting again after a stop.
+  | "aiteam:manage"
+  // Founder only: accepting a rule or method an AI employee then keeps to.
+  | "aiteam:train";
 
 const CLIENT_CAPS: Capability[] = [
   "client:read:own",
@@ -155,6 +165,12 @@ const ADMIN_CAPS: Capability[] = [
   // Reading every rating and publishing reviews: the founder and admins, never a practitioner
   // vetting reviews of their own sessions alone (owner's decision, 23 December 2026).
   "review:moderate",
+  // The AI team. An admin may use it and may always stop it; only the founder hires, trains
+  // and starts it again.
+  "aiteam:view",
+  "aiteam:assign",
+  "aiteam:answer",
+  "aiteam:stop",
 ];
 
 /**
@@ -176,6 +192,8 @@ const FOUNDER_CAPS: Capability[] = [
   "hr:manage",
   "accounting:read",
   "accounting:manage",
+  "aiteam:manage",
+  "aiteam:train",
 ];
 
 const CAPABILITIES: Record<Role, Capability[]> = {

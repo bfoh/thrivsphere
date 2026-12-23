@@ -8,6 +8,12 @@ type Name = NavIconName | "lock" | "search" | "menu" | "panel" | "close" | "plus
  * weight so the menu reads as a set.
  */
 const PATHS: Record<Name, React.ReactNode> = {
+  spark: (
+    <>
+      <path d="M11 4.5 12.7 9.3 17.5 11 12.7 12.7 11 17.5 9.3 12.7 4.5 11 9.3 9.3z" />
+      <path d="M18.2 15.2 19 17.4 21.2 18.2 19 19 18.2 21.2 17.4 19 15.2 18.2 17.4 17.4z" />
+    </>
+  ),
   dashboard: (
     <>
       <rect x="3.5" y="3.5" width="7" height="8.5" rx="1.6" />

@@ -47,8 +47,20 @@ describe("navFor", () => {
     }
   });
 
-  it("gives a founder everything", () => {
-    assert.deepEqual(labels("founder"), ADMIN_NAV.map((i) => i.label));
+  it("gives a founder everything that is switched on", () => {
+    assert.deepEqual(labels("founder"), ADMIN_NAV.filter((i) => !i.feature).map((i) => i.label));
+    assert.deepEqual(navFor(actor("founder"), ["ai-team"]).map((i) => i.label), ADMIN_NAV.map((i) => i.label));
+  });
+
+  it("shows the AI team to the founder and admins only, and only while it is switched on", () => {
+    for (const role of ["practitioner", "supervisor", "admin", "founder"] as Role[]) {
+      assert.ok(!labels(role).includes("AI team"), `${role} must not see the AI team while it is off`);
+    }
+    const on = (role: Role) => navFor(actor(role), ["ai-team"]).map((i) => i.label);
+    assert.ok(on("founder").includes("AI team"));
+    assert.ok(on("admin").includes("AI team"));
+    assert.ok(!on("supervisor").includes("AI team"));
+    assert.ok(!on("practitioner").includes("AI team"));
   });
 
   it("gives a client nothing at all", () => {
@@ -72,7 +84,7 @@ describe("ADMIN_NAV", () => {
 
   it("separates running the organisation from delivering the service", () => {
     const org = ADMIN_NAV.filter((i) => i.group === "business" || i.group === "team").map((i) => i.label);
-    assert.deepEqual(org, ["Services & prices", "Discounts", "Revenue", "Accounting", "Reports", "Staff", "HR", "Activity"]);
+    assert.deepEqual(org, ["Services & prices", "Discounts", "Revenue", "Accounting", "Reports", "Staff", "HR", "AI team", "Activity"]);
   });
 
   it("keeps each section's entries together, in the order the sections are shown", () => {

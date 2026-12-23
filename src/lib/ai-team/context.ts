@@ -1,0 +1,39 @@
+import type { getDb } from "@/db";
+import type { aiEmployeeVersions, aiEmployees, aiTasks } from "@/db/schema";
+import type { AiAuditEntry } from "./audit";
+import type { SpendLevel } from "./rules";
+import type { AgentRuntime } from "./runtime/types";
+import type { ToolDef } from "./tools/types";
+
+export type Db = ReturnType<typeof getDb>;
+export type Task = typeof aiTasks.$inferSelect;
+export type Employee = typeof aiEmployees.$inferSelect;
+export type Version = typeof aiEmployeeVersions.$inferSelect;
+
+/** Something staff should be told once: a spending limit neared or reached. */
+export type Notice = { kind: "spend"; level: Exclude<SpendLevel, "ok">; spentMicroUsd: number; capCents: number };
+
+/**
+ * Everything the AI team's code needs from outside itself, handed in so each part can be tested
+ * against a real database with a scripted runtime and a clock the test controls.
+ * The production wiring is in `server.ts`.
+ */
+export type AiTeamCtx = {
+  db: Db;
+  now: () => Date;
+  /** The developer's switch. Off: nothing here does anything. */
+  enabled: () => boolean;
+  runtime: AgentRuntime;
+  /** Every tool this system has. An AI employee may use only those its version grants. */
+  tools: ToolDef[];
+  audit: (entry: AiAuditEntry) => Promise<void>;
+  /**
+   * Checks that what a task says it produced is really there. Given the `table:id` a tool filed,
+   * returns one line saying what was found, or null when it cannot be confirmed.
+   */
+  verify: (resultRef: string) => Promise<string | null>;
+  notify: (notice: Notice) => Promise<void>;
+  sleep: (ms: number) => Promise<void>;
+  /** How one call keeps looking at a session that is still running (see `PACE` in config.ts). */
+  pace: { pollMs: number; pollMaxMs: number; maxPolls: number; budgetMs: number };
+};

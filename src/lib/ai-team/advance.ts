@@ -1,0 +1,520 @@
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { aiEmployeeVersions, aiEmployees, aiRequests, aiTaskContent, aiTaskSteps, aiTasks } from "@/db/schema";
+import { TASK_LIMITS, TIMING } from "./config";
+import type { AiTeamCtx, Employee, Task, Version } from "./context";
+import { QUESTIONS, answerMeans, raiseSystemRequest } from "./requests";
+import { OPEN_STATES, briefText, canMove, haltReason, isFinished, mayStart, retention, type EndState, type Reason, type TaskState } from "./rules";
+import { RuntimeError, type Cost, type NormalisedEvent, type ToolCall, type ToolResult } from "./runtime/types";
+import { readSettings } from "./settings";
+import { recordSessionCost, spendFor } from "./spend";
+import { remoteTools } from "./tools/registry";
+import { runTool, toolSeconds } from "./tools/run";
+import { submitResult } from "./tools/submit-result";
+
+/**
+ * Move one task forward. This is the only code that changes a task's state.
+ *
+ * It is called from several places that know nothing of each other: the action that gives a
+ * task, the provider's webhook, a person's answer, and the scheduled job. So it is written to be
+ * called at any time, any number of times, by several callers at once:
+ *
+ *  - One caller at a time holds a lease on the task. Anyone else returns at once.
+ *  - Every step either changes nothing or records what it did before moving on, so a call that
+ *    is cut short can be picked up by the next one.
+ *  - A tool is never run twice. A tool call with a recorded result has that result sent again. A
+ *    call that was started and never finished is left until its time limit has passed, then
+ *    recorded as failed.
+ *  - A session is opened before its brief is sent, so a lost answer leaves at worst an empty
+ *    session that has cost nothing.
+ */
+
+export type AdvanceResult = {
+  /**
+   * off: the feature is switched off. missing: no such task. finished: it had already ended.
+   * busy: another caller holds it. retry: the provider did not answer; it is looked at again later.
+   */
+  did: "off" | "missing" | "finished" | "busy" | "retry" | "advanced";
+  state?: TaskState;
+};
+
+/**
+ * What a step asks for next. again: the loop at once. poll: another look after the short pause,
+ * because something has just happened. idle: another look after a pause that lengthens while
+ * nothing does. rest: nothing more in this call.
+ */
+type Next = "again" | "poll" | "idle" | "rest";
+
+class LeaseLost extends Error {}
+
+type Loaded = { task: Task; employee: Employee; version: Version };
+type RequestRow = typeof aiRequests.$inferSelect;
+type Change = PgUpdateSetSource<typeof aiTasks>;
+
+type Run = {
+  ctx: AiTeamCtx;
+  taskId: string;
+  leaseId: string;
+  /** False when called from the scheduled job, which has many tasks to get through. */
+  poll: boolean;
+  /** The task's state as this call last read or wrote it. */
+  state: TaskState;
+};
+
+/** Why a task ended, in the fixed words the log keeps. */
+const ENDED: Record<EndState, string> = {
+  done: "Finished. The result was checked.",
+  not_confirmed: "Ended. The result could not be checked.",
+  failed: "Did not finish.",
+  declined: "The model declined the task.",
+  stopped: "Stopped.",
+};
+
+// The lease is judged by the database's clock, which every instance shares.
+const leaseFor = (seconds: number) => sql`now() + make_interval(secs => ${seconds})`;
+const held = (run: Pick<Run, "taskId" | "leaseId">) => and(eq(aiTasks.id, run.taskId), eq(aiTasks.leaseId, run.leaseId));
+
+export async function advanceTask(ctx: AiTeamCtx, taskId: string, options: { poll?: boolean } = {}): Promise<AdvanceResult> {
+  if (!ctx.enabled()) return { did: "off" };
+
+  const leaseId = randomUUID();
+  const [mine] = await ctx.db
+    .update(aiTasks)
+    .set({ leaseId, leaseUntil: leaseFor(TIMING.leaseSeconds) })
+    .where(and(eq(aiTasks.id, taskId), inArray(aiTasks.state, OPEN_STATES), or(isNull(aiTasks.leaseUntil), lt(aiTasks.leaseUntil, sql`now()`))))
+    .returning({ state: aiTasks.state });
+  if (!mine) {
+    const [task] = await ctx.db.select({ state: aiTasks.state }).from(aiTasks).where(eq(aiTasks.id, taskId)).limit(1);
+    if (!task) return { did: "missing" };
+    return { did: isFinished(task.state) ? "finished" : "busy", state: task.state };
+  }
+
+  const run: Run = { ctx, taskId, leaseId, poll: options.poll ?? true, state: mine.state };
+  try {
+    return { did: "advanced", state: await loop(run) };
+  } catch (err) {
+    if (err instanceof LeaseLost) return { did: "busy" };
+    if (!(err instanceof RuntimeError)) throw err;
+    console.error("[ai-team] the provider call failed", { taskId, permanent: err.permanent, what: err.message });
+    if (!err.permanent) return { did: "retry" };
+    // The request itself was refused, and would be again: the task cannot go on.
+    const loaded = await load(run);
+    if (loaded && !isFinished(loaded.task.state)) await finish(run, loaded, "failed", "provider_error");
+    return { did: "advanced", state: "failed" };
+  } finally {
+    await ctx.db.update(aiTasks).set({ leaseId: null, leaseUntil: null, updatedAt: ctx.now() }).where(held(run));
+  }
+}
+
+async function loop(run: Run): Promise<TaskState> {
+  const { ctx } = run;
+  const began = Date.now();
+  let wait: number = ctx.pace.pollMs;
+  let polls = 0;
+
+  for (let pass = 0; ; pass++) {
+    // What a pass needs to know, read together. The first pass holds the lease it has just taken; later ones renew it.
+    const [loaded, settings, answer] = await Promise.all([load(run), readSettings(ctx.db), nextAnswer(run), pass > 0 ? renew(run, TIMING.leaseSeconds) : null]);
+    if (!loaded) throw new LeaseLost();
+    const { task, employee } = loaded;
+    if (isFinished(task.state)) return task.state;
+
+    // The stop switch, and an AI employee that has been paused or switched off, end the task here.
+    const halt = haltReason(settings.stoppedAt !== null, employee.status);
+    if (halt) return finish(run, loaded, "stopped", halt);
+
+    // A request nobody answered in time: its stated default applies. Deadlines are days long, so once a call is enough.
+    if (pass === 0 && (await expireOverdue(run))) return finish(run, loaded, "stopped", "no_answer");
+
+    if (answer) {
+      await deliver(run, loaded, answer);
+      if (isFinished(run.state)) return run.state;
+      continue;
+    }
+
+    let next: Next = "rest";
+    if (task.state === "queued") next = await start(run, loaded);
+    else if (task.state === "working") next = await work(run, loaded);
+
+    if (next === "rest") return run.state;
+    const spent = Date.now() - began;
+    if (next === "again") {
+      if (spent > ctx.pace.budgetMs) return run.state;
+      continue;
+    }
+    // The session is running. Look again shortly, for as long as this call may stay.
+    if (next === "poll") wait = ctx.pace.pollMs;
+    if (!run.poll || polls >= ctx.pace.maxPolls || spent + wait > ctx.pace.budgetMs) return run.state;
+    polls++;
+    await ctx.sleep(wait);
+    wait = Math.min(wait * 2, ctx.pace.pollMaxMs);
+  }
+}
+
+async function load(run: Run): Promise<Loaded | null> {
+  const [row] = await run.ctx.db
+    .select({ task: aiTasks, employee: aiEmployees, version: aiEmployeeVersions })
+    .from(aiTasks)
+    .innerJoin(aiEmployees, eq(aiEmployees.id, aiTasks.employeeId))
+    .innerJoin(aiEmployeeVersions, eq(aiEmployeeVersions.id, aiTasks.versionId))
+    .where(eq(aiTasks.id, run.taskId))
+    .limit(1);
+  if (row) run.state = row.task.state;
+  return row ?? null;
+}
+
+/**
+ * Every write to the task goes through here, so it happens only while this call holds the lease
+ * (and, when `from` is given, only while the task is still in that state). Losing the lease means
+ * another caller has the task. Returns the task as it now stands.
+ */
+async function patch(run: Run, change: Change, from?: TaskState): Promise<Task> {
+  const [row] = await run.ctx.db
+    .update(aiTasks)
+    .set(change)
+    .where(and(held(run), from ? eq(aiTasks.state, from) : undefined))
+    .returning();
+  if (!row) throw new LeaseLost();
+  run.state = row.state;
+  return row;
+}
+
+/** Hold the task for as long as the next step may take. */
+const renew = (run: Run, seconds: number) => patch(run, { leaseUntil: leaseFor(seconds) });
+
+function move(run: Run, from: TaskState, to: TaskState, reason: Reason | null, change: Change = {}): Promise<Task> {
+  if (!canMove(from, to)) throw new Error(`A task cannot go from ${from} to ${to}.`);
+  return patch(run, { ...change, state: to, stateReason: reason, updatedAt: run.ctx.now() }, from);
+}
+
+async function note(run: Run, kind: string, detail: string, outcome: string | null = null) {
+  await run.ctx.db.insert(aiTaskSteps).values({ taskId: run.taskId, at: run.ctx.now(), kind, outcome, detail });
+}
+
+/** What was sent or received. Short-lived: the scheduled job deletes it after `purge_after`. */
+async function keep(run: Run, items: { stepId: string; kind: string; body: string }[]) {
+  if (!items.length) return;
+  const at = run.ctx.now();
+  const purgeAfter = retention(at).contentPurgeAfter;
+  await run.ctx.db.insert(aiTaskContent).values(items.map((item) => ({ taskId: run.taskId, stepId: item.stepId, kind: item.kind, body: item.body.slice(0, 100_000), purgeAfter, createdAt: at })));
+}
+
+/** A cost never goes down: a figure the provider reports late or low does not undo what was recorded. */
+const costSoFar = (task: Task, latest: Cost): Cost => ({ costMicroUsd: Math.max(task.costMicroUsd, latest.costMicroUsd), activeSeconds: latest.activeSeconds });
+
+/** Marks this task's overdue requests as expired. True when one of them says the task stops if nobody answers. */
+async function expireOverdue({ ctx, taskId }: Run): Promise<boolean> {
+  const overdue = await ctx.db
+    .update(aiRequests)
+    .set({ state: "expired" })
+    .where(and(eq(aiRequests.taskId, taskId), eq(aiRequests.state, "open"), lte(aiRequests.answerBy, ctx.now())))
+    .returning({ ifNoAnswer: aiRequests.ifNoAnswer });
+  return overdue.some((r) => r.ifNoAnswer === "stop_task");
+}
+
+/** The oldest answer a person has given that has not been acted on yet. */
+async function nextAnswer({ ctx, taskId }: Run): Promise<RequestRow | undefined> {
+  const [request] = await ctx.db
+    .select()
+    .from(aiRequests)
+    .where(and(eq(aiRequests.taskId, taskId), eq(aiRequests.state, "answered"), isNull(aiRequests.deliveredAt)))
+    .orderBy(asc(aiRequests.answeredAt))
+    .limit(1);
+  return request;
+}
+
+/** queued: check the limits, publish the version if it is new, open the session, send the brief. */
+async function start(run: Run, loaded: Loaded): Promise<Next> {
+  const { ctx } = run;
+  const { task, employee, version } = loaded;
+
+  if (!task.sessionId) {
+    const spend = await spendFor(ctx.db, ctx.now(), task, employee);
+    const allowed = mayStart({ taskBudgetCents: task.budgetCents, ...spend });
+    if (!allowed.ok) return end(run, loaded, "failed", allowed.reason);
+
+    if (!employee.remoteAgentId || version.remoteAgentVersion === null) {
+      await publish(run, loaded);
+      // The next pass reads what was stored, whichever caller stored it.
+      return "again";
+    }
+
+    // Opening a session spends nothing. The brief is sent as a step of its own, below.
+    const { sessionId } = await ctx.runtime.startTask({ agentId: employee.remoteAgentId, agentVersion: version.remoteAgentVersion, budgetCents: task.budgetCents, taskId: task.id });
+    const opened = await patch(run, { sessionId, runtime: ctx.runtime.name });
+    await Promise.all([note(run, "state", "Session opened."), recordSessionCost(ctx.db, ctx.now(), opened, version.model, { costMicroUsd: 0, activeSeconds: 0 })]);
+    return "again";
+  }
+
+  // The session exists. Send the brief unless an earlier call already did.
+  const progress = await ctx.runtime.readProgress(task.sessionId, null);
+  if (progress.status === "gone") return end(run, loaded, "failed", "session_gone");
+  if (!progress.started) await ctx.runtime.sendMessage(task.sessionId, briefText(task));
+  await move(run, "queued", "working", null, { startedAt: ctx.now(), lastEventAt: ctx.now() });
+  await note(run, "state", "Started.");
+  return "again";
+}
+
+/**
+ * Make or update the provider's record for this AI employee and version.
+ *
+ * Two tasks can get here at once, each holding its own lease. So each write claims only what is
+ * still unset, and a record made by the caller that lost is put out of use: the provider's records
+ * cannot be deleted.
+ */
+async function publish({ ctx }: Run, { employee, version }: Loaded) {
+  const published = await ctx.runtime.publishVersion({
+    agentId: employee.remoteAgentId,
+    // The provider's record cannot be deleted, so it carries no name.
+    label: `ai-employee-${employee.id.slice(0, 8)}`,
+    instructions: version.instructions,
+    model: version.model,
+    effort: version.effort,
+    tools: remoteTools(version.tools, ctx.tools),
+  });
+  if (!employee.remoteAgentId) {
+    const [claimed] = await ctx.db
+      .update(aiEmployees)
+      .set({ remoteAgentId: published.agentId, updatedAt: ctx.now() })
+      .where(and(eq(aiEmployees.id, employee.id), isNull(aiEmployees.remoteAgentId)))
+      .returning({ id: aiEmployees.id });
+    if (!claimed) {
+      await ctx.runtime.retire(published.agentId).catch((err) => console.error("[ai-team] could not retire a duplicate record", { err }));
+      return;
+    }
+  }
+  await ctx.db
+    .update(aiEmployeeVersions)
+    .set({ remoteAgentVersion: published.agentVersion })
+    .where(and(eq(aiEmployeeVersions.id, version.id), isNull(aiEmployeeVersions.remoteAgentVersion)));
+}
+
+/** working: read what has happened, record it once, and act on where the session stands. */
+async function work(run: Run, loaded: Loaded): Promise<Next> {
+  const { ctx } = run;
+  const sessionId = loaded.task.sessionId;
+  if (!sessionId) throw new Error("A working task has no session.");
+
+  const progress = await ctx.runtime.readProgress(sessionId, loaded.task.eventCursor);
+  if (progress.status === "gone") return end(run, loaded, "failed", "session_gone");
+
+  const fresh = await record(run, progress.events);
+  const cost = costSoFar(loaded.task, progress.cost);
+  const task = await patch(run, { eventCursor: progress.cursor, ...cost, ...(fresh || progress.status !== "running" ? { lastEventAt: ctx.now() } : {}) });
+  if (cost.costMicroUsd !== loaded.task.costMicroUsd || cost.activeSeconds !== loaded.task.activeSeconds) await recordSessionCost(ctx.db, ctx.now(), task, loaded.version.model, cost);
+  const current: Loaded = { ...loaded, task };
+
+  switch (progress.status) {
+    case "running":
+      return fresh ? "poll" : "idle";
+    case "waiting_for_tools":
+      return runTools(run, current, progress.pendingToolCalls);
+    case "finished":
+      return verify(run, current);
+    case "budget_reached":
+      await raiseSystemRequest(ctx.db, ctx.now(), task, { trigger: "budget_reached", limitCents: task.budgetCents, moreCents: loaded.version.taskBudgetCents });
+      await move(run, "working", "waiting", "budget_reached");
+      await note(run, "request", "Reached its spending limit. Waiting for a person.");
+      return "rest";
+    case "declined":
+      return end(run, current, "declined", "model_declined");
+    case "failed":
+      return end(run, current, "failed", "provider_error");
+  }
+}
+
+/** One row per event, however often it is read. Returns how many were new. */
+async function record(run: Run, events: NormalisedEvent[]): Promise<number> {
+  if (!events.length) return 0;
+  const { ctx } = run;
+  const rows = await ctx.db
+    .insert(aiTaskSteps)
+    .values(
+      events.map((event) => ({
+        taskId: run.taskId,
+        at: event.at ?? ctx.now(),
+        kind: event.kind,
+        outcome: event.kind === "error" ? event.code.slice(0, 80) : null,
+        detail: event.kind === "message" ? "The AI employee wrote a message." : "The provider reported an error.",
+        remoteEventId: event.id,
+      }))
+    )
+    .onConflictDoNothing()
+    .returning({ id: aiTaskSteps.id, remoteEventId: aiTaskSteps.remoteEventId });
+  if (!rows.length) return 0;
+  const byId = new Map(events.map((event) => [event.id, event]));
+  await keep(
+    run,
+    rows.flatMap((row) => {
+      const event = row.remoteEventId ? byId.get(row.remoteEventId) : undefined;
+      return event ? [{ stepId: row.id, kind: event.kind, body: event.text }] : [];
+    })
+  );
+  return rows.length;
+}
+
+const LOST = "That step did not finish in time. Nothing can be said about what it did. Do not repeat it; say what you were trying to do.";
+
+/** Run the tool calls the session is waiting on, in order, each at most once, then send the results. */
+async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Next> {
+  const { ctx } = run;
+  const { employee, version } = loaded;
+  let { task } = loaded;
+  const results: ToolResult[] = [];
+
+  /** Write how a call ended and what the model is told about it, and line that up to be sent. */
+  const close = async (stepId: string, call: ToolCall, outcome: string, code: string, text: string) => {
+    await Promise.all([ctx.db.update(aiTaskSteps).set({ outcome, detail: code, deadline: null }).where(eq(aiTaskSteps.id, stepId)), keep(run, [{ stepId, kind: "tool_result", body: text }])]);
+    results.push({ toolUseId: call.id, text, isError: outcome !== "ok" });
+  };
+
+  for (const call of calls) {
+    const [seen] = await ctx.db
+      .select()
+      .from(aiTaskSteps)
+      .where(and(eq(aiTaskSteps.taskId, task.id), eq(aiTaskSteps.remoteEventId, call.id)))
+      .limit(1);
+
+    if (seen && seen.outcome !== "started") {
+      // Already run. Send the same result again; never run it again.
+      const [said] = await ctx.db
+        .select({ body: aiTaskContent.body })
+        .from(aiTaskContent)
+        .where(and(eq(aiTaskContent.taskId, task.id), eq(aiTaskContent.stepId, seen.id), eq(aiTaskContent.kind, "tool_result")))
+        .limit(1);
+      results.push({ toolUseId: call.id, text: said?.body ?? "That step was already carried out.", isError: seen.outcome !== "ok" });
+      continue;
+    }
+
+    if (seen) {
+      // Started by an earlier call that never finished. Until its time limit passes, leave it.
+      if (seen.deadline && seen.deadline > ctx.now()) return "rest";
+      await close(seen.id, call, "failed", "timeout", LOST);
+      continue;
+    }
+
+    if (task.toolCalls >= TASK_LIMITS.toolCalls) return overLimit(run, { ...loaded, task }, "tool_limit");
+
+    const tool = ctx.tools.find((t) => t.key === call.name);
+    const seconds = toolSeconds(tool) + TIMING.toolGraceSeconds;
+    await renew(run, seconds);
+    const [started] = await ctx.db
+      .insert(aiTaskSteps)
+      // The tool's name is ours, not the model's: a name we do not know is recorded as such.
+      .values({ taskId: task.id, at: ctx.now(), kind: "tool", tool: tool?.key ?? "unknown", outcome: "started", remoteEventId: call.id, deadline: new Date(ctx.now().getTime() + seconds * 1000) })
+      .onConflictDoNothing()
+      .returning({ id: aiTaskSteps.id });
+    if (!started) return "rest";
+    await keep(run, [{ stepId: started.id, kind: "tool_input", body: JSON.stringify(call.input ?? null) }]);
+
+    const out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, tools: ctx.tools, audit: ctx.audit }, call);
+    await close(started.id, call, out.outcome, out.code, out.text);
+    task = await patch(run, { toolCalls: task.toolCalls + 1, refusals: task.refusals + (out.outcome === "refused" ? 1 : 0), resultRef: out.resultRef ?? task.resultRef });
+
+    if (task.refusals >= TASK_LIMITS.refusals) return overLimit(run, { ...loaded, task }, "too_many_refusals");
+  }
+
+  await ctx.runtime.sendToolResults(task.sessionId!, results);
+  return "poll";
+}
+
+/** A limit on one task was reached: end it and tell a person. */
+async function overLimit(run: Run, loaded: Loaded, limit: "tool_limit" | "too_many_refusals"): Promise<Next> {
+  await raiseSystemRequest(run.ctx.db, run.ctx.now(), loaded.task, { trigger: limit });
+  return end(run, loaded, "failed", limit);
+}
+
+/**
+ * The session has ended its turn. The AI employee saying it finished is not proof: the task is
+ * `done` only when the system finds what was filed. Otherwise it is `not_confirmed`.
+ */
+async function verify(run: Run, loaded: Loaded): Promise<Next> {
+  const { ctx } = run;
+  const { task } = loaded;
+  if (task.resultRef) {
+    const found = await ctx.verify(task.resultRef);
+    if (!found) return end(run, loaded, "not_confirmed", "result_not_found");
+    return end(run, loaded, "done", "verified", { verifiedAt: ctx.now(), verifiedDetail: found.slice(0, 500) });
+  }
+  const [said] = await ctx.db
+    .select({ id: aiTaskSteps.id })
+    .from(aiTaskSteps)
+    .where(and(eq(aiTaskSteps.taskId, task.id), eq(aiTaskSteps.tool, submitResult.key), eq(aiTaskSteps.outcome, "ok")))
+    .limit(1);
+  return end(run, loaded, "not_confirmed", said ? "nothing_to_check" : "no_result");
+}
+
+/** Act on what a person answered. Each answer is delivered once. */
+async function deliver(run: Run, loaded: Loaded, request: RequestRow): Promise<void> {
+  const { ctx } = run;
+  const { task, employee, version } = loaded;
+  const delivered = () => ctx.db.update(aiRequests).set({ deliveredAt: ctx.now() }).where(eq(aiRequests.id, request.id));
+  const stop = answerMeans(request) === "stop";
+
+  if (request.trigger === "budget_reached" && task.state === "waiting") {
+    if (stop || !task.sessionId) {
+      await delivered();
+      await finish(run, loaded, "stopped", "stopped_by_person");
+      return;
+    }
+    // Carrying on is new spending, so the month's limits are checked again.
+    const extra = version.taskBudgetCents;
+    const allowed = mayStart({ taskBudgetCents: extra, ...(await spendFor(ctx.db, ctx.now(), task, employee)) });
+    if (!allowed.ok) {
+      await delivered();
+      await finish(run, loaded, "failed", allowed.reason);
+      return;
+    }
+    const budgetCents = task.budgetCents + extra;
+    await ctx.runtime.raiseBudget(task.sessionId, budgetCents);
+    await patch(run, { budgetCents });
+    await ctx.runtime.sendMessage(task.sessionId, "Your spending limit for this task has been raised. Carry on from where you stopped.");
+    await delivered();
+    await move(run, "waiting", "working", null, { lastEventAt: ctx.now() });
+    await note(run, "request", "A person raised the limit. Carrying on.");
+    return;
+  }
+
+  await delivered();
+  if (request.trigger !== "stalled") return;
+  if (stop) {
+    await finish(run, loaded, "stopped", "stopped_by_person");
+    return;
+  }
+  // Keep waiting: the half hour starts again.
+  await patch(run, { lastEventAt: ctx.now() });
+}
+
+/** End a task. Interrupts the session where it is being stopped, and sets when its copies are deleted. */
+async function finish(run: Run, loaded: Loaded, to: EndState, reason: Reason, change: Change = {}): Promise<EndState> {
+  const { ctx } = run;
+  const { task, employee, version } = loaded;
+  const at = ctx.now();
+  let cost: Cost = { costMicroUsd: task.costMicroUsd, activeSeconds: task.activeSeconds };
+
+  if (task.sessionId) {
+    // Not every ending needs the session interrupted, but interrupting one that has ended is harmless.
+    if (to === "stopped" || to === "failed") await ctx.runtime.stop(task.sessionId).catch(() => {});
+    const latest = await ctx.runtime.readCost(task.sessionId).catch(() => null);
+    if (latest) cost = costSoFar(task, latest);
+  }
+
+  const due = retention(at);
+  const ended = await move(run, task.state, to, reason, { ...change, ...cost, finishedAt: at, remoteDeleteAfter: task.sessionId ? due.remoteDeleteAfter : null });
+  await Promise.all([
+    ctx.db.update(aiTaskContent).set({ purgeAfter: due.contentPurgeAfter }).where(eq(aiTaskContent.taskId, task.id)),
+    // Questions about a task that has ended no longer need an answer. Notices that it ended stay.
+    ctx.db
+      .update(aiRequests)
+      .set({ state: "cancelled" })
+      .where(and(eq(aiRequests.taskId, task.id), eq(aiRequests.state, "open"), inArray(aiRequests.trigger, QUESTIONS))),
+    recordSessionCost(ctx.db, at, ended, version.model, cost),
+    note(run, "state", ENDED[to], reason),
+    ctx.audit({ aiEmployeeId: employee.id, action: "update", entity: "ai_tasks", entityId: task.id, detail: `task ${to}: ${reason}` }),
+  ]);
+  return to;
+}
+
+/** End a task as a step of the loop: there is nothing more to do in this call. */
+const end = (...args: Parameters<typeof finish>): Promise<Next> => finish(...args).then(() => "rest");

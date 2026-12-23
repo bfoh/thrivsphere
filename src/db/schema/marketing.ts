@@ -142,7 +142,7 @@ export const marketingAssets = pgTable(
   ]
 );
 
-export const aiOutcome = pgEnum("ai_outcome", ["ok", "refused", "error", "blocked", "over_budget"]);
+export const aiOutcome = pgEnum("ai_outcome", ["ok", "refused", "error", "blocked", "over_budget", "stopped"]);
 
 /**
  * Every AI request: what it was for, who asked, what it cost. Prompts and
@@ -168,7 +168,22 @@ export const aiUsage = pgTable(
     outcome: aiOutcome("outcome").notNull(),
     requestId: text("request_id"),
     durationMs: integer("duration_ms"),
+    /**
+     * The AI team (src/db/schema/ai-team.ts) keeps its spending in this same ledger. One row per
+     * task's session, updated as its cost grows, so the row is found again by `session_id`.
+     */
+    aiEmployeeId: uuid("ai_employee_id"),
+    aiTaskId: uuid("ai_task_id"),
+    sessionId: text("session_id"),
+    /** Seconds the session was running, which the provider bills apart from tokens. */
+    runtimeSeconds: integer("runtime_seconds"),
+    webSearches: integer("web_searches"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("ai_usage_created_idx").on(t.createdAt), index("ai_usage_feature_idx").on(t.feature, t.createdAt)]
+  (t) => [
+    index("ai_usage_created_idx").on(t.createdAt),
+    index("ai_usage_feature_idx").on(t.feature, t.createdAt),
+    uniqueIndex("ai_usage_session_uq").on(t.sessionId),
+    index("ai_usage_employee_idx").on(t.aiEmployeeId, t.createdAt),
+  ]
 );

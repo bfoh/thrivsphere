@@ -1654,6 +1654,15 @@ a.adm-stat:hover {
   border-color: #bdb6a9;
   box-shadow: none;
 }
+/* For the one action on a page that stops or removes something. */
+.adm .pill-danger {
+  background: var(--a-danger);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(16, 32, 56, 0.12);
+}
+.adm .pill-danger:hover {
+  background: #991d13;
+}
 .adm .pill:disabled,
 .adm .pill[aria-disabled="true"] {
   opacity: 0.5;
@@ -2087,4 +2096,111 @@ a.adm-stat:hover {
 }
 .adm-meter span[data-tone="danger"] {
   background: var(--a-danger);
+}
+
+/* ── The AI team ─────────────────────────────────────────────────────────── */
+
+/* Title row: the Stop button stays beside the title at every width, so it is always one tap away. */
+.ait-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.ait-head .adm-back {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+/* The way back keeps its look and gets a finger-sized target. */
+.ait-head .adm-back a {
+  min-height: 44px;
+  margin: -14px 0;
+  padding-right: 16px;
+}
+.ait-head p {
+  margin: 6px 0 0;
+  font-size: var(--fs-base);
+  line-height: 1.55;
+  color: var(--a-muted);
+}
+.ait-stopall {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--a-danger-line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--a-danger);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.ait-stopall:hover {
+  background: var(--a-danger-soft);
+  border-color: var(--a-danger);
+}
+.ait-h {
+  margin: 26px 0 10px;
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--a-brand);
+}
+
+/* Stop page. */
+.ait-stop {
+  max-width: 520px;
+}
+.ait-stop > p {
+  margin: 0 0 14px;
+  font-size: var(--fs-md);
+  line-height: 1.55;
+  color: var(--a-text);
+}
+.ait-stop .pill {
+  width: 100%;
+  min-height: 54px;
+  margin-top: 8px;
+  font-size: var(--fs-md);
+}
+.ait-stop-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin-top: 6px;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--a-accent);
+  text-decoration: none;
+}
+.ait-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+}
+.ait-list li {
+  padding: 11px 0;
+  border-top: 1px solid var(--a-line);
+}
+.ait-list li:first-child {
+  border-top: 0;
+}
+.ait-list small {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--a-muted);
+}
+/* On a phone a field under 16px makes the browser zoom in when it is tapped. */
+@media (max-width: 1023px) {
+  .ait-page :where(textarea, input[type="text"], select) {
+    font-size: 16px;
+  }
 }

@@ -25,3 +25,4 @@ export * from "./marketing";
 export * from "./mail";
 export * from "./meetings";
 export * from "./reviews";
+export * from "./ai-team";

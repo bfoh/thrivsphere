@@ -1,0 +1,75 @@
+import "server-only";
+
+import Anthropic from "@anthropic-ai/sdk";
+import { getDb } from "@/db";
+import { advanceTask } from "./advance";
+import { recordAiAudit } from "./audit";
+import { ENV, PACE, PROVIDER, aiTeamEnabled } from "./config";
+import type { AiTeamCtx } from "./context";
+import { ManagedRuntime } from "./runtime/managed";
+import { readSettings, saveSettings } from "./settings";
+import { TOOLS } from "./tools/registry";
+import { anthropicVerifier, type Verify } from "./webhook";
+
+/**
+ * The AI team wired to the real database and the real provider.
+ *
+ * The AI team has its own API key, from its own Console workspace, so the spend limit set at the
+ * provider for the AI team is separate from the one for the rest of the app's AI use. In our own
+ * ledger the two are added together (spend.ts).
+ */
+
+let client: Anthropic | null = null;
+
+function anthropic(): Anthropic | null {
+  const apiKey = process.env[ENV.apiKey];
+  if (!apiKey) return null;
+  return (client ??= new Anthropic({ apiKey, timeout: PROVIDER.timeoutMs, maxRetries: PROVIDER.maxRetries }));
+}
+
+/** Null when the feature is switched off or not set up: callers then do nothing. */
+export function aiTeamContext(): AiTeamCtx | null {
+  if (!aiTeamEnabled()) return null;
+  const api = anthropic();
+  if (!api) return null;
+  const db = getDb();
+  return {
+    db,
+    now: () => new Date(),
+    enabled: aiTeamEnabled,
+    runtime: new ManagedRuntime(api, {
+      read: async () => (await readSettings(db)).remoteEnvironmentId,
+      save: (id) => saveSettings(db, { remoteEnvironmentId: id }, new Date()),
+    }),
+    tools: TOOLS,
+    audit: (entry) => recordAiAudit(db, entry),
+    // Nothing files anything yet, so there is nothing to check. The first tool that files something brings the check for it.
+    verify: async () => null,
+    // The team page shows the same notice from the live figures. The email to the owner comes with the inbox.
+    notify: async (notice) => console.warn("[ai-team] spending notice", { level: notice.level }),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    pace: PACE,
+  };
+}
+
+/** The webhook's signature check, or null when it is not set up. */
+export function webhookVerifier(): Verify | null {
+  const api = anthropic();
+  const key = process.env[ENV.webhookKey];
+  return api && key ? anthropicVerifier(api, key) : null;
+}
+
+/**
+ * What the stop switch needs. The switch itself is one row in our own database and works whether
+ * or not the provider is set up; without a provider key nothing can be running to interrupt.
+ */
+export function stopDeps() {
+  const ctx = aiTeamContext();
+  return {
+    db: getDb(),
+    now: () => new Date(),
+    advance: async (taskId: string) => {
+      if (ctx) await advanceTask(ctx, taskId, { poll: false });
+    },
+  };
+}

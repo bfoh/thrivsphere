@@ -94,6 +94,13 @@ export const auditLog = pgTable(
     detail: text("detail"),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    /**
+     * Set when an AI employee did this, with `actor_id` left empty: an AI employee is not a
+     * person and its actions never appear under one's name. Points at `ai_employees`.
+     */
+    aiEmployeeId: uuid("ai_employee_id"),
+    /** The person who approved what the AI employee did, where a person had to. */
+    approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
