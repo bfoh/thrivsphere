@@ -8,7 +8,7 @@ import { Card, FormField, Notice, field } from "@/components/admin/ui";
 import type { Ability } from "@/lib/ai-team/employees";
 import { initialAiTeamState } from "@/lib/ai-team/form-state";
 
-/** What the form holds. Money is in whole US dollars. */
+/** What the form holds. Money is in US dollars, to the cent. */
 export type EmployeeFormValues = {
   name: string;
   role: string;
@@ -69,7 +69,7 @@ export function EmployeeForm(props: Props) {
 
   const setDuty = (i: number, value: string) => setDuties((list) => list.map((d, j) => (j === i ? value : d)));
   const number = (name: keyof typeof spend, id: string, range: Range) => (
-    <input id={id} name={name} type="number" inputMode="numeric" required min={range.min} max={range.max} step={1} value={spend[name]} onChange={(e) => setSpend((s) => ({ ...s, [name]: e.target.value }))} style={money} />
+    <input id={id} name={name} type="number" inputMode={name === "weekly" ? "numeric" : "decimal"} required min={range.min} max={range.max} step={name === "weekly" ? 1 : 0.01} value={spend[name]} onChange={(e) => setSpend((s) => ({ ...s, [name]: e.target.value }))} style={money} />
   );
 
   return (

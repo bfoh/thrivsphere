@@ -11,7 +11,7 @@ const short: React.CSSProperties = { ...field, maxWidth: 220 };
 
 /**
  * Set a regular duty for one AI employee: what to do each time, when, and the most each run may
- * spend. Amounts are whole US dollars. `weekdays` and `days` are the names to choose from, in
+ * spend. Amounts are US dollars. `weekdays` and `days` are the names to choose from, in
  * order: Monday first, and the 1st to the 28th.
  */
 export function DutyForm({ employeeId, least, most, usual, weekdays, days }: { employeeId: string; least: number; most: number; usual: number; weekdays: readonly string[]; days: readonly string[] }) {
@@ -73,7 +73,7 @@ export function DutyForm({ employeeId, least, most, usual, weekdays, days }: { e
         htmlFor="d-budget"
         hint={`Between $${least} and $${most}. Every run may spend up to this. A run that reaches it stops and asks a person.`}
       >
-        <input id="d-budget" name="budget" type="number" inputMode="numeric" required min={least} max={most} step={1} defaultValue={usual} style={{ ...field, maxWidth: 160 }} />
+        <input id="d-budget" name="budget" type="number" inputMode="decimal" required min={least} max={most} step={0.01} defaultValue={usual} style={{ ...field, maxWidth: 160 }} />
       </FormField>
 
       {state.status === "error" && (

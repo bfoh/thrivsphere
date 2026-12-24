@@ -7,7 +7,7 @@ import { FormField, Notice, field } from "@/components/admin/ui";
 import { initialAiTeamState } from "@/lib/ai-team/form-state";
 import { AUDIENCES, LENGTHS } from "@/lib/blog-rules";
 
-/** An AI employee a task can be given to. Amounts are whole US dollars. */
+/** An AI employee a task can be given to. Amounts are US dollars. */
 export type Assignable = { id: string; name: string; kind: "blog" | "request"; usual: number; least: number };
 
 const stack: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 18 };
@@ -88,11 +88,11 @@ export function GiveTaskForm({ employees, most, chosen, trial = false }: { emplo
           id="t-budget"
           name="budget"
           type="number"
-          inputMode="numeric"
+          inputMode="decimal"
           required
           min={employee.least}
           max={most}
-          step={1}
+          step={0.01}
           defaultValue={employee.usual}
           style={{ ...field, maxWidth: 160 }}
         />
