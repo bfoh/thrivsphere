@@ -73,9 +73,6 @@ export const DEFAULT_TEAM_CAP_CENTS = 4000;
 /** How the AI team's rows are marked in the shared AI cost ledger (`ai_usage`). */
 export const LEDGER_FEATURE = "ai_team";
 
-/** What the provider charges for a session's running time, on top of tokens. */
-export const RUNTIME_USD_PER_HOUR = 0.08;
-
 /**
  * The research step. An AI employee never reads the web itself: it asks a question, and one
  * separate request, holding no business records and no other tools, reads the trusted sites and

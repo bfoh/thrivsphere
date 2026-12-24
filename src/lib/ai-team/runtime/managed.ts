@@ -1,5 +1,4 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { RUNTIME_USD_PER_HOUR } from "../config";
 import { budgetAmount, centsToMicro } from "../rules";
 import { RuntimeError, type AgentRuntime, type Cost, type EmployeeSpec, type NormalisedEvent, type Progress, type StartInput, type ToolCall, type ToolResult } from "./types";
 
@@ -34,16 +33,14 @@ function asRuntimeError(what: string, err: unknown): RuntimeError {
 const gone = (err: unknown) => err instanceof Anthropic.NotFoundError;
 
 /**
- * The provider's own figure for a session, plus its running time, which is billed apart from
- * tokens. Whether the figure already counts cached tokens at their own price is not documented;
- * the first real run compares it with our own count. Until then this may count slightly high,
- * which is the safe side for a limit.
+ * The provider's own figure for a session: its list cost, in whole cents. That figure already
+ * prices the model's tokens, any searches and the session's running time, so nothing is added
+ * to it here. It is rounded to the nearest cent, and the request in flight when a limit is
+ * reached still finishes, so a session can read a little over its limit.
  */
 function costOf(session: { usage?: { active_seconds?: number | null; list_cost?: { amount: string } | null } | null }): Cost {
-  const activeSeconds = Math.round(session.usage?.active_seconds ?? 0);
   const listCents = Number(session.usage?.list_cost?.amount ?? 0);
-  const runtimeMicro = Math.round((activeSeconds / 3600) * RUNTIME_USD_PER_HOUR * 1_000_000);
-  return { costMicroUsd: centsToMicro(Number.isFinite(listCents) ? listCents : 0) + runtimeMicro, activeSeconds };
+  return { costMicroUsd: centsToMicro(Number.isFinite(listCents) ? listCents : 0), activeSeconds: Math.round(session.usage?.active_seconds ?? 0) };
 }
 
 const NO_COST: Cost = { costMicroUsd: 0, activeSeconds: 0 };

@@ -39,6 +39,17 @@ describe("the webhook", () => {
     assert.deepEqual(await receiveWebhook(w.ctx, verify, body, headers), { status: 204, note: "advance", taskId: task.id });
   });
 
+  it("finds the session whichever of the two fields names it", async () => {
+    const task = await workingTask();
+    const { id, session_id, ...rest } = idled(task.sessionId!).data;
+    // As the provider's guide shows it: the session under `id` alone.
+    const guide = signed({ ...idled(task.sessionId!, "evt_guide"), data: { ...rest, id } });
+    assert.deepEqual(await receiveWebhook(w.ctx, verify, guide.body, guide.headers), { status: 204, note: "advance", taskId: task.id });
+    // As the SDK's types name it, with something else under `id`.
+    const typed = signed({ ...idled(task.sessionId!, "evt_typed"), data: { ...rest, id: "something_else", session_id } });
+    assert.deepEqual(await receiveWebhook(w.ctx, verify, typed.body, typed.headers), { status: 204, note: "advance", taskId: task.id });
+  });
+
   it("refuses a body signed with another secret, a changed body, a missing signature and a stale one", async () => {
     const task = await workingTask();
     const good = signed(idled(task.sessionId!));

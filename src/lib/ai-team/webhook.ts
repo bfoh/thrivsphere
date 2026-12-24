@@ -55,11 +55,19 @@ export async function receiveWebhook(ctx: Pick<AiTeamCtx, "db" | "now" | "enable
   return { status: 204, note: "advance", taskId: task.id };
 }
 
-/** The real check: the SDK verifies the signature with the endpoint's signing secret. */
+/**
+ * The real check: the SDK verifies the signature with the endpoint's signing secret.
+ *
+ * Which session an event is about is read from either of two fields. The provider's guide shows
+ * it as `data.id`; the SDK's types name it `data.session_id` and call `id` the older field. Only
+ * a session event's `id` is a session, so the older field is used for those alone.
+ */
 export function anthropicVerifier(client: Anthropic, signingKey: string): Verify {
   return (body, headers) => {
     const event = client.beta.webhooks.unwrap(body, { headers, key: signingKey });
-    const data = event.data as { type: string; session_id?: unknown };
-    return { id: event.id, type: data.type, sessionId: typeof data.session_id === "string" ? data.session_id : null };
+    const data = event.data as { type: string; id?: unknown; session_id?: unknown };
+    const named = typeof data.session_id === "string" ? data.session_id : null;
+    const older = data.type.startsWith("session.") && typeof data.id === "string" ? data.id : null;
+    return { id: event.id, type: data.type, sessionId: named ?? older };
   };
 }
