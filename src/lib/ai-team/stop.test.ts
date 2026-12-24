@@ -1,10 +1,12 @@
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
 import { ForbiddenError, can } from "@/lib/authz";
 import { advanceTask } from "./advance";
 import { recordAiAudit } from "./audit";
 import type { Db } from "./context";
-import { saveStopReason, startAgain, stopAll } from "./stop";
+import { STOP_ASKED } from "./requests";
+import { saveStopReason, startAgain, stopAll, stopTask } from "./stop";
 import { aiWorld } from "./testing/setup";
 
 type W = Awaited<ReturnType<typeof aiWorld>>;
@@ -114,6 +116,165 @@ describe("stop all", () => {
     await saveStopReason(deps(), dana, "x".repeat(900));
     assert.equal((await w.settings())?.stopReason?.length, 500);
     await assert.rejects(saveStopReason(deps(), cara, "no"), ForbiddenError);
+  });
+});
+
+describe("stop one task", () => {
+  const QUESTION = { call: "ask_person", input: { kind: "question", question: "Which of these should I use for the last line?", tried: "Read the brief twice.", options: ["The first", "The second"], recommended: 1 } };
+  const words = async (taskId: string) => (await w.db.select().from(w.schema.aiRequests)).filter((r) => r.taskId === taskId && r.trigger === STOP_ASKED);
+
+  it("is refused to anyone who may not stop, and changes nothing", async () => {
+    const cara = await w.staff("cara", "practitioner");
+    const task = await w.give(await w.hire(), { title: "working" });
+    await assert.rejects(stopTask(deps(), cara, task.id), ForbiddenError);
+    assert.equal((await w.task(task.id)).state, "queued");
+    assert.deepEqual(await words(task.id), []);
+  });
+
+  it("ends that task and interrupts its session, and leaves every other task, the AI employee and the switch as they were", async () => {
+    const dana = await w.staff("dana", "admin");
+    const hired = await w.hire();
+    const one = await w.give(hired, { title: "one" });
+    w.runtime.script({ pause: true });
+    await w.advance(one.id);
+    const other = await w.give(hired, { title: "other" });
+    w.runtime.script({ pause: true });
+    await w.advance(other.id);
+
+    assert.deepEqual(await stopTask(deps(), dana, one.id), { ok: true, ended: true });
+
+    const stopped = await w.task(one.id);
+    assert.deepEqual([stopped.state, stopped.stateReason], ["stopped", "stopped_by_person"]);
+    assert.deepEqual(w.runtime.stopped, [stopped.sessionId]);
+    assert.equal((await w.task(other.id)).state, "working");
+    assert.equal(await w.settings(), null, "the stop switch is not touched");
+    const [employee] = await w.db.select().from(w.schema.aiEmployees);
+    assert.equal(employee.status, "on");
+    // Nothing is deleted.
+    assert.ok((await w.steps(one.id)).length > 0);
+    assert.equal(w.runtime.deleted.length, 0);
+  });
+
+  it("keeps who stopped it and when, as an answered item that has reached the task", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "one" });
+    w.runtime.script({ pause: true });
+    await w.advance(task.id);
+    await stopTask(deps(), dana, task.id);
+
+    const [word, ...more] = await words(task.id);
+    assert.deepEqual(more, []);
+    assert.deepEqual([word.state, word.raisedBy, word.ask, word.answeredBy], ["answered", "system", "A person stopped this task.", dana.userId]);
+    assert.equal(word.answeredAt?.toISOString(), w.clock.now.toISOString());
+    assert.ok(word.deliveredAt, "it reached the task");
+  });
+
+  it("ends a task that has not started, without opening a session", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "queued" });
+    assert.deepEqual(await stopTask(deps(), dana, task.id), { ok: true, ended: true });
+    const after = await w.task(task.id);
+    assert.deepEqual([after.state, after.stateReason, after.sessionId], ["stopped", "stopped_by_person", null]);
+    assert.deepEqual(w.runtime.stopped, []);
+  });
+
+  it("ends a task that is waiting for an answer, and takes its question out of the inbox", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "asking" });
+    w.runtime.script(QUESTION, { pause: true });
+    await w.advance(task.id);
+    assert.equal((await w.task(task.id)).state, "waiting");
+
+    assert.deepEqual(await stopTask(deps(), dana, task.id), { ok: true, ended: true });
+    assert.equal((await w.task(task.id)).state, "stopped");
+    const question = (await w.requests(task.id)).find((r) => r.raisedBy === "ai_employee");
+    assert.equal(question?.state, "cancelled");
+  });
+
+  it("comes before an answer that was on its way, so the task does not carry on first", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "asking" });
+    w.runtime.script(QUESTION, { pause: true });
+    await w.advance(task.id);
+    const question = (await w.requests(task.id)).find((r) => r.raisedBy === "ai_employee")!;
+    // Answered, and nothing has looked at the task since.
+    await w.answer(question.id, 0, dana.userId);
+    w.pass(1);
+    const sentBefore = (await w.content(task.id)).length;
+
+    assert.deepEqual(await stopTask(deps(), dana, task.id), { ok: true, ended: true });
+    const after = await w.task(task.id);
+    assert.deepEqual([after.state, after.stateReason], ["stopped", "stopped_by_person"]);
+    assert.equal((await w.content(task.id)).length, sentBefore, "the answer was not passed on");
+    // Nothing is left on its way to a task that has ended.
+    assert.deepEqual(
+      (await w.requests(task.id)).filter((r) => r.state === "answered" && !r.deliveredAt),
+      []
+    );
+  });
+
+  it("stores the word when another call is working on the task, which then ends it at its next step", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "busy" });
+    w.runtime.script({ pause: true });
+    await w.advance(task.id);
+
+    // The look at the task does nothing, as when another call holds it.
+    const busy = { ...deps(), advance: async () => ({ did: "busy" }) };
+    assert.deepEqual(await stopTask(busy, dana, task.id), { ok: true, ended: false });
+    assert.equal((await w.task(task.id)).state, "working");
+
+    // Pressed again while it is on its way: still one word.
+    assert.deepEqual(await stopTask(busy, dana, task.id), { ok: true, ended: false });
+    assert.equal((await words(task.id)).length, 1);
+
+    // The call that was working on it looks again.
+    assert.equal((await w.advance(task.id)).state, "stopped");
+    assert.equal((await w.task(task.id)).stateReason, "stopped_by_person");
+  });
+
+  it("still stops the task if looking at it fails: the word is kept for the next look", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "fails" });
+    const failing = {
+      ...deps(),
+      advance: async () => {
+        throw new Error("the provider did not answer");
+      },
+    };
+    const errors = console.error;
+    console.error = () => {};
+    try {
+      assert.deepEqual(await stopTask(failing, dana, task.id), { ok: true, ended: false });
+    } finally {
+      console.error = errors;
+    }
+    assert.equal((await w.advance(task.id)).state, "stopped");
+  });
+
+  it("says so for a task that has ended or does not exist, and stores nothing", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "done" });
+    w.runtime.script({ call: "submit_result", input: { summary: "Done." } });
+    await w.advance(task.id);
+    const before = (await w.task(task.id)).state;
+
+    assert.deepEqual(await stopTask(deps(), dana, task.id), { ok: false, message: "That task has already ended." });
+    assert.deepEqual(await stopTask(deps(), dana, "00000000-0000-4000-8000-000000000000"), { ok: false, message: "That task could not be found." });
+    assert.equal((await w.task(task.id)).state, before);
+    assert.deepEqual(await words(task.id), []);
+  });
+
+  it("stops a trial like any other task", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "trial" });
+    await w.db.update(w.schema.aiTasks).set({ dryRun: true }).where(eq(w.schema.aiTasks.id, task.id));
+    w.runtime.script({ pause: true });
+    await w.advance(task.id);
+    assert.deepEqual(await stopTask(deps(), dana, task.id), { ok: true, ended: true });
+    assert.equal((await w.task(task.id)).state, "stopped");
+    // A trial tells the inbox nothing: the only item about it is the record of who stopped it.
+    assert.deepEqual((await w.requests(task.id)).map((r) => r.trigger), [STOP_ASKED]);
   });
 });
 

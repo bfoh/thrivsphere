@@ -208,6 +208,7 @@ const SYSTEM_TITLES: Record<string, string> = {
   tests_passed: "A change is now in use",
   duty_not_started: "A regular duty did not start",
   ability_wanted: "A new ability was asked for",
+  stop_asked: "A task was stopped",
 };
 export const requestTitle = (r: { raisedBy: string; trigger: string; kind: string }, employee: string) =>
   // A cause may carry what it is about after a colon (a regular duty's id): the title goes by the cause alone.

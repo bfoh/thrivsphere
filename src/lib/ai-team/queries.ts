@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
 import { aiEmployees, aiEmployeeVersions, aiRequests, aiTaskContent, aiTasks, aiTaskSteps, aiTestRuns, aiUsage, blogPosts, users } from "@/db/schema";
@@ -9,6 +9,7 @@ import { LEDGER_FEATURE } from "./config";
 import { nameOf } from "./person-name";
 import { reportLink, type ResultLink } from "./report-page";
 import { isKeptReport } from "./reports";
+import { STOP_ASKED } from "./requests";
 import { resultOf, trialContent } from "./results";
 import { OPEN_STATES, isFinished, mayUse, monthStart } from "./rules";
 import { readSettings } from "./settings";
@@ -287,7 +288,7 @@ export async function taskDetail(id: string, viewer: { userId: string; mayManage
     .limit(1);
   if (!task) return null;
 
-  const [steps, content, cost, result, requests, wouldFile] = await Promise.all([
+  const [steps, content, cost, result, requests, wouldFile, stopOnItsWay] = await Promise.all([
     stepsOf(id),
     db
       .select({ stepId: aiTaskContent.stepId, kind: aiTaskContent.kind, body: aiTaskContent.body, purgeAfter: aiTaskContent.purgeAfter })
@@ -298,6 +299,12 @@ export async function taskDetail(id: string, viewer: { userId: string; mayManage
     resultLink(task.resultRef),
     db.select({ id: aiRequests.id, ask: aiRequests.ask }).from(aiRequests).where(and(eq(aiRequests.taskId, id), eq(aiRequests.state, "open"))),
     task.dryRun ? wouldHaveDrafted(task.resultRef) : null,
+    // A person's word to stop this task that has not reached it yet.
+    db
+      .select({ id: aiRequests.id })
+      .from(aiRequests)
+      .where(and(eq(aiRequests.taskId, id), eq(aiRequests.trigger, STOP_ASKED), eq(aiRequests.state, "answered"), isNull(aiRequests.deliveredAt)))
+      .limit(1),
   ]);
 
   // The AI employee's own account is what it sent when it said it had finished.
@@ -315,7 +322,8 @@ export async function taskDetail(id: string, viewer: { userId: string; mayManage
   // Those are for the person who gave the task and whoever may manage the AI team, as the summary itself is.
   const guarded = steps.some((step) => step.tool && TOOLS.find((t) => t.key === step.tool)?.forSetter);
   const withheld = guarded && !viewer.mayManage && viewer.userId !== task.setBy;
-  const base = { ...task, ended: isFinished(task.state), costMicroUsd: cost.get(id) ?? 0, steps, result, requests };
+  const ended = isFinished(task.state);
+  const base = { ...task, ended, costMicroUsd: cost.get(id) ?? 0, steps, result, requests, stopping: !ended && stopOnItsWay.length > 0 };
   if (withheld) return { ...base, withheld, content: [], account: null, accountKept: false, wouldFile: null };
   return { ...base, withheld, content, account, accountKept: !!sent, wouldFile };
 }

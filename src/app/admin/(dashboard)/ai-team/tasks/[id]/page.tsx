@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { runAgainAction } from "@/app/actions/ai-team";
+import { runAgainAction, stopTaskAction } from "@/app/actions/ai-team";
 import { ActionButton } from "@/components/admin/ai-team/ActionButton";
 import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { AutoRefresh } from "@/components/admin/ai-team/AutoRefresh";
@@ -108,6 +108,23 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
 
       <h2 className="ait-h">Result</h2>
       {!task.ended && <p className="ait-facts">{task.state === "queued" ? "It has not started yet." : "Nothing yet."} This page brings itself up to date while the task runs.</p>}
+      {task.stopping && (
+        <Notice tone="info">
+          <span>Someone has stopped this task. It ends at its next step, usually within a minute.</span>
+        </Notice>
+      )}
+      {!task.ended && !task.stopping && can(actor, "aiteam:stop") && (
+        <>
+          <div className="ait-actions" style={{ marginTop: 12 }}>
+            <ActionButton action={stopTaskAction} fields={{ id: task.id }} busy="Stopping…" className="pill pill-ghost">
+              Stop this task
+            </ActionButton>
+          </div>
+          <p className="ait-facts" style={{ marginTop: 8 }}>
+            Stops this task only. Other tasks carry on and {task.employee} stays switched on. What this task has spent so far still counts{task.savedTest ? ", and a test that is stopped counts as not passed" : ""}.
+          </p>
+        </>
+      )}
       {task.ended && why && (
         <Notice tone={task.state === "stopped" ? "info" : "warn"}>
           <span>{why}</span>

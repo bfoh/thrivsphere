@@ -55,6 +55,7 @@ export default async function GuidePage() {
         points={[
           { lead: "Stop all is at the top of every AI team page.", more: "It stops every task at once, and no new task starts until the founder starts the team again." },
           { lead: "If in doubt, stop first and ask afterwards.", more: "Stopping removes nothing that was already filed. A task that was stopped can be run again later." },
+          { lead: "To stop one task, open the task and choose Stop this task.", more: "Everything else carries on. What the task had spent still counts, and it can be run again later." },
           { lead: "To stop one AI employee, open it and choose Pause or Switch off.", more: "The others carry on." },
         ]}
       />

@@ -40,6 +40,11 @@ export type SystemTrigger = SystemRequest["trigger"];
 
 /** The one cause every question from an AI employee is filed under, so a task has one open question at a time. */
 export const ASK = "ask";
+/**
+ * The cause a person's "stop this task" is filed under. It is stored the way every answer to a
+ * task is, already answered and not yet delivered, so the call that next looks at the task ends it.
+ */
+export const STOP_ASKED = "stop_asked";
 /** How long a person's own answer may be. */
 export const OWN_ANSWER_MAX = 1000;
 

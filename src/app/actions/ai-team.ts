@@ -12,7 +12,7 @@ import type { AiTeamFormState } from "@/lib/ai-team/form-state";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { OWN_ANSWER_MAX, answerRequest, markRead, type Answer } from "@/lib/ai-team/requests";
 import { aiTeamContext, stopDeps, teamDeps } from "@/lib/ai-team/server";
-import { saveStopReason, startAgain, stopAll } from "@/lib/ai-team/stop";
+import { saveStopReason, startAgain, stopAll, stopTask } from "@/lib/ai-team/stop";
 import { proposeLesson, wordingProblem } from "@/lib/ai-team/training/lessons";
 import { resolveFailedTests } from "@/lib/ai-team/training/tests";
 import { personalDataFound } from "@/lib/ai/personal-data";
@@ -45,6 +45,17 @@ export async function stopEverything(): Promise<void> {
   await stopAll(stopDeps(), actor);
   revalidatePath("/admin/ai-team", "layout");
   redirect("/admin/ai-team/stop");
+}
+
+/** Stop one task. Open to anyone who may stop them all. Everything else carries on. */
+export async function stopTaskAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
+  const id = idOf(fd);
+  const actor = await requireAiTeam("aiteam:stop", { entity: "ai_tasks", entityId: id, action: "update", detail: "stopped an AI employee's task" });
+  if (!id) return failed("That task could not be found.");
+  const out = await stopTask(stopDeps(), actor, id);
+  if (!out.ok) return failed(out.message);
+  revalidatePath("/admin/ai-team", "layout");
+  redirect(`/admin/ai-team/tasks/${id}`);
 }
 
 export async function saveWhyStopped(fd: FormData): Promise<void> {

@@ -1,13 +1,16 @@
-import { inArray } from "drizzle-orm";
-import { aiTasks } from "@/db/schema";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { aiRequests, aiTasks } from "@/db/schema";
 import { ForbiddenError, can, type Actor } from "@/lib/authz";
 import type { Db } from "./context";
-import { OPEN_STATES } from "./rules";
+import { STOP_ASKED } from "./requests";
+import { OPEN_STATES, isFinished } from "./rules";
 import { readSettings, saveSettings } from "./settings";
 
 /**
  * The staff's stop switch. While it is on, nothing starts, every tool call is refused, and every
  * task that is looked at is ended. Nothing is deleted.
+ *
+ * And stopping one task, which leaves everything else as it is.
  */
 
 type Deps = {
@@ -44,4 +47,56 @@ export async function saveStopReason(deps: Pick<Deps, "db" | "now">, actor: Acto
 export async function startAgain(deps: Pick<Deps, "db" | "now">, actor: Actor): Promise<void> {
   if (!can(actor, "aiteam:manage")) throw new ForbiddenError();
   await saveSettings(deps.db, { stoppedAt: null, stoppedBy: null, stopReason: null }, deps.now());
+}
+
+export type StoppedOne = { ok: true; ended: boolean } | { ok: false; message: string };
+
+/**
+ * Stop one task. Open to anyone who may stop them all, and never waits for a reason.
+ *
+ * The person's word is stored first, the way every answer to a task is: answered, and not yet
+ * delivered. Then the task is looked at. If nothing else is working on it, it ends here. If
+ * another call is working on it at this moment, that call finds the word at its next step and
+ * ends the task itself, so `ended` is false and the task stops within moments.
+ *
+ * Other tasks carry on, the AI employee stays switched on, and nothing is deleted. What the task
+ * had spent still counts.
+ */
+export async function stopTask(deps: Deps, actor: Actor, taskId: string): Promise<StoppedOne> {
+  if (!can(actor, "aiteam:stop")) throw new ForbiddenError();
+  const state = async () => (await deps.db.select({ employeeId: aiTasks.employeeId, state: aiTasks.state }).from(aiTasks).where(eq(aiTasks.id, taskId)).limit(1))[0];
+  const task = await state();
+  if (!task) return { ok: false, message: "That task could not be found." };
+  if (isFinished(task.state)) return { ok: false, message: "That task has already ended." };
+
+  // Pressed twice, or by two people: one word is enough.
+  const [onItsWay] = await deps.db
+    .select({ id: aiRequests.id })
+    .from(aiRequests)
+    .where(and(eq(aiRequests.taskId, taskId), eq(aiRequests.trigger, STOP_ASKED), eq(aiRequests.state, "answered"), isNull(aiRequests.deliveredAt)))
+    .limit(1);
+  if (!onItsWay) {
+    const now = deps.now();
+    await deps.db.insert(aiRequests).values({
+      taskId,
+      employeeId: task.employeeId,
+      kind: "blocked",
+      raisedBy: "system",
+      trigger: STOP_ASKED,
+      ask: "A person stopped this task.",
+      options: [{ label: "Stop the task", means: "stop" }],
+      recommended: 0,
+      ifNoAnswer: "stop_task",
+      answerBy: now,
+      state: "answered",
+      answer: { choice: 0 },
+      answeredBy: actor.userId,
+      answeredAt: now,
+      createdAt: now,
+    });
+  }
+  // The word is stored, so the task stops even if this look at it fails: the scheduled job looks again.
+  await deps.advance(taskId).catch((err) => console.error("[ai-team] could not stop a task", { taskId, err }));
+  const after = await state();
+  return { ok: true, ended: !after || isFinished(after.state) };
 }

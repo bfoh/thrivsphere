@@ -5,7 +5,7 @@ import { aiEmployeeVersions, aiEmployees, aiRequests, aiTaskContent, aiTaskSteps
 import { briefForModel } from "./brief";
 import { RESEARCH, TASK_LIMITS, TIMING } from "./config";
 import type { AiTeamCtx, Employee, Task, Version } from "./context";
-import { ASK, answerForModel, answerMeans, raiseSystemRequest, type SystemRequest } from "./requests";
+import { ASK, STOP_ASKED, answerForModel, answerMeans, raiseSystemRequest, type SystemRequest } from "./requests";
 import { OPEN_STATES, briefText, canMove, haltReason, isFinished, mayStart, mayUse, retention, sessionBudgetCents, type EndState, type Reason, type TaskState } from "./rules";
 import { RuntimeError, type Cost, type NormalisedEvent, type ToolCall, type ToolResult } from "./runtime/types";
 import { readSettings } from "./settings";
@@ -226,7 +226,8 @@ async function nextAnswer({ ctx, taskId }: Run): Promise<RequestRow | undefined>
     .select()
     .from(aiRequests)
     .where(and(eq(aiRequests.taskId, taskId), eq(aiRequests.state, "answered"), isNull(aiRequests.deliveredAt)))
-    .orderBy(asc(aiRequests.answeredAt))
+    // A person's word to stop comes before any other answer: there is no use in carrying on first.
+    .orderBy(sql`(${aiRequests.trigger} = ${STOP_ASKED}) desc`, asc(aiRequests.answeredAt))
     .limit(1);
   return request;
 }
@@ -559,6 +560,16 @@ async function deliver(run: Run, loaded: Loaded, request: RequestRow): Promise<v
     await finish(run, loaded, to, reason);
     await delivered();
   };
+  // A person stopped this one task. Whatever it was doing or waiting for, it ends here, and any
+  // other answer still on its way to it has nothing left to reach.
+  if (request.trigger === STOP_ASKED) {
+    await finish(run, loaded, "stopped", "stopped_by_person");
+    await ctx.db
+      .update(aiRequests)
+      .set({ deliveredAt: ctx.now() })
+      .where(and(eq(aiRequests.taskId, task.id), eq(aiRequests.state, "answered"), isNull(aiRequests.deliveredAt)));
+    return;
+  }
   const carryOn = async (said: string) => {
     if (task.state !== "waiting") return;
     // Two questions can hold one task. It waits until both have been answered.
