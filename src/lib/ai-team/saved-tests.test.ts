@@ -5,7 +5,7 @@ import { personalDataFound } from "@/lib/ai/personal-data";
 import { parseBrief } from "@/lib/blog-rules";
 import { strangeAddress } from "./addresses";
 import { giveTask } from "./assign";
-import { TRAINING } from "./config";
+import { TRAINING, VIDEO } from "./config";
 import { hireFromTemplate, switchOn } from "./employees";
 import { verifyResult } from "./results";
 import { CONTENT_ASSISTANT, PAGE_CHECKER, TEMPLATES, type Template } from "./templates";
@@ -272,8 +272,11 @@ describe("saving a task as a test", () => {
 
 describe("starting tests", () => {
   it("are written for the ready-made AI employees only, each a brief the system would accept and a check it can make", () => {
-    assert.deepEqual(Object.keys(STARTING_TESTS).sort(), TEMPLATES.map((t) => t.key).sort());
-    for (const template of TEMPLATES) {
+    // The one that makes videos has none: a test is a task done again with nothing filed, and a video cannot be made that way.
+    const tested = TEMPLATES.filter((t) => !(VIDEO.tool in t.tools));
+    assert.deepEqual(TEMPLATES.filter((t) => !tested.includes(t)).map((t) => t.key), ["motion_designer"]);
+    assert.deepEqual(Object.keys(STARTING_TESTS).sort(), tested.map((t) => t.key).sort());
+    for (const template of tested) {
       const tests = STARTING_TESTS[template.key];
       assert.ok(tests.length >= 2 && tests.length <= 10, template.key);
       assert.equal(new Set(tests.map((t) => t.title)).size, tests.length, "each has its own name");

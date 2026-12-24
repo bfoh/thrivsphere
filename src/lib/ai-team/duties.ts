@@ -100,7 +100,9 @@ export async function addDuty(deps: Deps, by: string, raw: DutyInput): Promise<D
   if (!row) return no("That AI employee could not be found.");
   const { employee, tools } = row;
   if (employee.status === "off") return no(`${employee.name} is switched off, so it cannot be given a regular duty.`);
-  if (briefKind({ tools }) !== "request") return no("A blog draft needs its own brief each time, so it cannot repeat.");
+  const kind = briefKind({ tools });
+  if (kind === "video") return no("A video starts from a script a person approves, so it cannot repeat.");
+  if (kind !== "request") return no("A blog draft needs its own brief each time, so it cannot repeat.");
 
   const request = typeof raw.request === "string" ? raw.request.replace(/\r\n?/g, "\n").trim() : "";
   if (request.length < 10) return no("Say what you want done each time.");

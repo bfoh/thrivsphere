@@ -175,3 +175,13 @@ export const VOICE = {
   address: "https://eu-texttospeech.googleapis.com/v1/text:synthesize",
   timeoutMs: 30_000,
 } as const;
+
+/**
+ * Making a video. `tool` is the ability that hands a finished video in: an AI employee that holds
+ * it makes videos, and is given tasks only by a person approving a script. `taskCents` is the
+ * spending limit of one video task, which is also the most any task may have. A stored file is
+ * kept for `keepDays` and then deleted by the scheduled job. `voiceMicroUsdPerCharacter` is the
+ * voice provider's list price (30 US dollars for a million characters), which is what the ledger
+ * records: the provider's free monthly allowance is not counted, so the ledger never reads low.
+ */
+export const VIDEO = { tool: "submit_video", taskCents: 1000, keepDays: 30, voiceMicroUsdPerCharacter: 30, handInsPerTask: 5 } as const;

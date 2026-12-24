@@ -198,6 +198,14 @@ const PRICE = /£\s?(\d{1,5})(?:\.(\d{2}))?(?!\d)/g;
 const PHONE = /(?:\+\s?44|\b0)[\d\s-]{8,14}\d/g;
 const digits = (n: string) => n.replace(/\D/g, "").replace(/^44/, "0");
 
+/** Whether the text holds a name the system knows belongs to a real person, as a whole name and not inside another word. */
+function namesAPerson(text: string, facts: ScriptFacts): boolean {
+  return (facts.people ?? []).some((name) => {
+    const person = name.trim();
+    return person.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}])${person.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text);
+  });
+}
+
 /** Why one piece of wording may not be used. Empty when it may. */
 function wordingProblems(text: string, facts: ScriptFacts): string[] {
   const out: string[] = [];
@@ -214,10 +222,26 @@ function wordingProblems(text: string, facts: ScriptFacts): string[] {
   for (const m of text.matchAll(PHONE)) {
     if (digits(m[0]) !== own) out.push("gives a phone number that is not the one the website publishes.");
   }
-  for (const name of facts.people ?? []) {
-    const person = name.trim();
-    if (person.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}])${person.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text)) out.push("names a real person. A video names no one.");
+  if (namesAPerson(text, facts)) out.push("names a real person. A video names no one.");
+  const personal = personalDataFound(text);
+  if (personal) out.push(`includes ${personal}.`);
+  const elsewhere = addressElsewhere(text);
+  if (elsewhere) out.push(`gives a web address (${elsewhere}) other than thrivsphere.org.`);
+  return [...new Set(out)];
+}
+
+/**
+ * Why a note may not be used. A note (the idea, the look, what is seen, how it moves) is never
+ * heard or shown, so the advertising rules do not apply to it. But it is sent to the model with
+ * the rest of the script, so it may hold nothing about a person and no address to go to.
+ */
+function noteProblems(text: string, facts: ScriptFacts): string[] {
+  const out: string[] = [];
+  if (/@/.test(text)) out.push(`holds an "@". A note names and tags no one, and gives no email address.`);
+  for (const m of text.matchAll(PHONE)) {
+    if (digits(m[0]) !== digits(facts.phone)) out.push("gives a phone number that is not the one the website publishes.");
   }
+  if (namesAPerson(text, facts)) out.push("names a real person. A video names no one.");
   const personal = personalDataFound(text);
   if (personal) out.push(`includes ${personal}.`);
   const elsewhere = addressElsewhere(text);
@@ -232,6 +256,8 @@ function wordingProblems(text: string, facts: ScriptFacts): string[] {
 export function scriptProblems(s: MediaScript, facts: ScriptFacts): string[] {
   const out: string[] = [];
   for (const p of wordingProblems(s.title, facts)) out.push(`The title ${p}`);
+  for (const p of noteProblems(s.idea, facts)) out.push(`The idea ${p}`);
+  for (const [key, value] of Object.entries(s.look)) for (const p of noteProblems(`${key} ${value}`, facts)) out.push(`The note on the look called "${key.slice(0, 40)}" ${p}`);
   s.scenes.forEach((scene, i) => {
     const n = i + 1;
     for (const p of wordingProblems(scene.say, facts)) out.push(`Scene ${n}, the voice: it ${p}`);
@@ -240,6 +266,8 @@ export function scriptProblems(s: MediaScript, facts: ScriptFacts): string[] {
     scene.show.forEach((shown) => {
       for (const p of wordingProblems(shown, facts)) out.push(`Scene ${n}, on screen ("${shown.slice(0, 40)}"): it ${p}`);
     });
+    for (const p of noteProblems(scene.see, facts)) out.push(`Scene ${n}, the note on what is seen: it ${p}`);
+    for (const p of noteProblems(scene.move, facts)) out.push(`Scene ${n}, the note on how it moves: it ${p}`);
   });
   const seconds = estimatedSeconds(s);
   if (seconds > SCRIPT.seconds.most) out.push(`The film would run about ${seconds} seconds. The longest allowed is ${SCRIPT.seconds.most}: cut the spoken words to about ${Math.floor((SCRIPT.seconds.most - 8) * SCRIPT.wordsASecond)}.`);

@@ -44,6 +44,7 @@ export type Reason =
   | "team_limit"
   | "session_gone"
   | "provider_error"
+  | "studio_not_ready"
   | "tool_limit"
   | "too_many_refusals"
   | "test_over_budget"
@@ -101,7 +102,7 @@ export type ToolFacts = {
 };
 
 /** What a tool changes when what it writes is read by other people, or by a later task that someone else gave. */
-const READ_BY_OTHERS = new Set(["files_draft", "files_report", "own_notes"]);
+const READ_BY_OTHERS = new Set(["files_draft", "files_report", "own_notes", "files_video"]);
 
 /**
  * Why a set of tool settings may not be saved. Empty when it may.

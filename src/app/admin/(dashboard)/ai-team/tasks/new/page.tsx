@@ -23,8 +23,14 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
   const actor = await requireAiTeam("aiteam:assign", { entity: "ai_tasks", action: "view", detail: "opened the form to give an AI employee a task" });
   const { who, trial } = await searchParams;
   // A trial is for one AI employee, which may not be switched on yet. It is part of hiring, so it is the founder's.
-  const trying = trial && UUID.test(trial) && can(actor, "aiteam:manage") ? await trialable(trial) : null;
-  const [stop, employees] = await Promise.all([stopState(), trying ? [trying] : assignable()]);
+  const asked = trial && UUID.test(trial) && can(actor, "aiteam:manage") ? await trialable(trial) : null;
+  // One that makes videos works only from a script a person approves, so it has no trial.
+  const trying = asked && briefKind(asked) !== "video" ? asked : null;
+  const [stop, all] = await Promise.all([stopState(), trying ? [trying] : assignable()]);
+  const employees = all.flatMap((e) => {
+    const kind = briefKind(e);
+    return kind === "video" ? [] : [{ id: e.id, name: e.name, kind, usual: Math.round(e.taskBudgetCents / 100), least: Math.ceil(minTaskBudgetCents(e.tools) / 100) }];
+  });
 
   return (
     <div className="adm-page adm-page--narrow ait-page">
@@ -41,7 +47,11 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
         canStop={can(actor, "aiteam:stop")}
       />
 
-      {stop.stopped ? (
+      {asked && !trying ? (
+        <Empty>
+          {asked.name} makes videos, and a video starts from its script, so it has no trial. <Link href="/admin/ai-team/videos">Go to Videos</Link>
+        </Empty>
+      ) : stop.stopped ? (
         <Empty>Nothing new can start while all AI employees are stopped.</Empty>
       ) : employees.length === 0 ? (
         <Empty>
@@ -50,7 +60,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
       ) : (
         <Card>
           <GiveTaskForm
-            employees={employees.map((e) => ({ id: e.id, name: e.name, kind: briefKind(e), usual: Math.round(e.taskBudgetCents / 100), least: Math.ceil(minTaskBudgetCents(e.tools) / 100) }))}
+            employees={employees}
             most={TASK_BUDGET.maxCents / 100}
             chosen={who}
             trial={!!trying}

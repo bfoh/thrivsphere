@@ -141,6 +141,7 @@ function Employee({ e, now, mayManage, mayAssign, onlyFounder }: { e: EmployeeCa
   const level = spendLevel(e.spentMicroUsd, e.monthlyBudgetCents);
   const used = Math.min(100, Math.round((e.spentMicroUsd / (e.monthlyBudgetCents * 10_000 || 1)) * 100));
   const owner = firstName(e.owner);
+  const { makesVideos } = e;
   return (
     <Card title={<Link href={`/admin/ai-team/employees/${e.id}`}>{e.name}</Link>} actions={<Badge tone={badge.tone}>{badge.label}</Badge>}>
       {e.role && <p className="ait-card-line">{e.role}</p>}
@@ -176,7 +177,7 @@ function Employee({ e, now, mayManage, mayAssign, onlyFounder }: { e: EmployeeCa
               <ActionButton action={setStatusAction} fields={{ id: e.id, to: "on" }} busy="Switching on…">
                 Switch on
               </ActionButton>
-              <p className="ait-facts">Once it is on, it can be given tasks. Each task spends money, up to the limit set for that task.</p>
+              <p className="ait-facts">{makesVideos ? "Once it is on, approving a script on the Videos page gives it the work. Each video spends money, up to the limit shown before you approve." : "Once it is on, it can be given tasks. Each task spends money, up to the limit set for that task."}</p>
             </div>
           ) : (
             <p className="ait-facts">It cannot be given tasks until it is switched on. {onlyFounder}</p>
@@ -185,8 +186,8 @@ function Employee({ e, now, mayManage, mayAssign, onlyFounder }: { e: EmployeeCa
       )}
       <div className="ait-actions">
         {e.status === "on" && mayAssign && (
-          <Link className="pill pill-teal" href={`/admin/ai-team/tasks/new?who=${e.id}`}>
-            Give a task
+          <Link className="pill pill-teal" href={makesVideos ? "/admin/ai-team/videos/new" : `/admin/ai-team/tasks/new?who=${e.id}`}>
+            {makesVideos ? "Write a script" : "Give a task"}
           </Link>
         )}
         <Link className="pill pill-ghost" href={`/admin/ai-team/employees/${e.id}`}>

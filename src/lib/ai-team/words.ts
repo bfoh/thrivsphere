@@ -72,6 +72,24 @@ type BadgeTone = "neutral" | "ok" | "info" | "warn" | "danger" | "gold";
 type Badge = { label: string; tone: BadgeTone };
 
 /** A task's state as its badge. */
+/** A video, from its script to the file a person downloads. */
+export const VIDEO_BADGE: Record<string, Badge> = {
+  script: { label: "Waiting for your approval", tone: "warn" },
+  voice: { label: "Approved, not started", tone: "warn" },
+  making: { label: "Being made", tone: "info" },
+  ready: { label: "Ready to watch", tone: "ok" },
+  not_made: { label: "Not made", tone: "danger" },
+  refused: { label: "Script refused", tone: "neutral" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
+/** Why the final sound mix of a video was not done, in words. */
+export const MIX_PROBLEM: Record<string, string> = {
+  files_missing: "one of the stored files it is made from could not be read, or was not the file that was checked",
+  failed: "the mix itself failed",
+  not_the_format: "the mixed file did not come out in the one format every platform takes",
+};
+
 export const TASK_BADGE: Record<string, Badge> = {
   queued: { label: "Waiting to start", tone: "neutral" },
   working: { label: "Working", tone: "info" },
@@ -253,6 +271,8 @@ export function reasonWords(reason: string | null, employee: string): string | n
     case "session_gone":
     case "provider_error":
       return "Something went wrong at the AI provider. Nothing was filed. It can be run again.";
+    case "studio_not_ready":
+      return "It could not start: what a video is made with has not been set up yet. Nothing was spent. Tell the developer.";
     case "tool_limit":
       return "It was ended because it took too many steps without finishing.";
     case "too_many_refusals":
@@ -296,6 +316,10 @@ const REFUSED: Record<string, string> = {
   no_access: "the person who gave the task may not see the business totals",
   no_totals: "it had not read the business totals first",
   summary_refused: "the summary did not pass the system's checks",
+  no_script: "the task has no approved script",
+  no_video: "it had not made the video file",
+  video_refused: "the video file did not pass the system's checks",
+  video_too_large: "the video file was larger than is allowed",
 };
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** Why the system refused a step, in words. */

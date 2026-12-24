@@ -215,13 +215,13 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </div>
       </Fold>
 
-      {task.ended && !task.savedTest && can(actor, "aiteam:train") && (
+      {task.ended && !task.savedTest && !task.video && can(actor, "aiteam:train") && (
         <Fold summary="Save this task as a test" style={{ marginTop: 12 }}>
           <SaveAsTestForm taskId={task.id} title={task.title} went={task.state === "done" ? "well" : "wrong"} phraseMax={TRAINING.phrase} titleMax={TRAINING.title} />
         </Fold>
       )}
 
-      {task.ended && !task.dryRun && can(actor, "aiteam:assign") && !stop.stopped && task.employeeStatus === "on" && (
+      {task.ended && !task.dryRun && !task.video && can(actor, "aiteam:assign") && !stop.stopped && task.employeeStatus === "on" && (
         <div className="ait-actions" style={{ marginTop: 24 }}>
           <ActionButton action={runAgainAction} fields={{ id: task.id }} busy="Starting…" className="pill pill-ghost">
             Run again

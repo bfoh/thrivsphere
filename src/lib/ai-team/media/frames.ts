@@ -13,13 +13,15 @@ import { join } from "node:path";
  */
 export const FRAMES = { everySeconds: 2, width: 540, most: 46, timeoutMs: 60_000 } as const;
 
-function ffmpegProgram(): string {
+export function ffmpegProgram(): string {
   return process.env.FFMPEG_BIN || join(process.cwd(), "node_modules", "ffmpeg-static", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
 }
 
 function run(args: string[], timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(ffmpegProgram(), args, { timeout: timeoutMs, maxBuffer: 1 << 20 }, (err, _out, stderr) => {
+    // The comment tells the build that this path is worked out when it runs. Without it, the build
+    // cannot tell which file is meant and brings the whole project along with every page that mixes.
+    execFile(/* turbopackIgnore: true */ ffmpegProgram(), args, { timeout: timeoutMs, maxBuffer: 1 << 20 }, (err, _out, stderr) => {
       if (err) reject(new Error(`The video could not be read: ${String(stderr || err.message).trim().slice(0, 300)}`));
       else resolve();
     });
@@ -45,8 +47,8 @@ export async function takeFrames(file: string, opts: { everySeconds?: number; wi
       ],
       FRAMES.timeoutMs
     );
-    const names = (await readdir(dir)).filter((n) => n.endsWith(".jpg")).sort();
-    return Promise.all(names.map((n) => readFile(join(dir, n))));
+    const names = (await readdir(/* turbopackIgnore: true */ dir)).filter((n) => n.endsWith(".jpg")).sort();
+    return Promise.all(names.map((n) => readFile(/* turbopackIgnore: true */ join(/* turbopackIgnore: true */ dir, n))));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -6,6 +6,9 @@ import { advanceTask } from "../advance";
 import type { AiAuditEntry } from "../audit";
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from "../config";
 import type { AiTeamCtx, Db, Notice } from "../context";
+import type { Voice } from "../media/narration";
+import { memoryStore } from "../media/store";
+import { RATE } from "../media/wav";
 import { answerRequest, type Answer } from "../requests";
 import type { ResearchOutcome } from "../research";
 import { configHash, type ToolSettings } from "../rules";
@@ -17,9 +20,32 @@ import { ScriptedRuntime } from "./scripted-runtime";
  * A whole AI team in memory: the project's own migrations in a real Postgres, a runtime that
  * follows a script, and a clock the test moves. Used only by the tests.
  */
+/** A voice for tests: a tenth of a second of steady tone for every word, with quiet before and after, as a provider's speech comes. It keeps what it was asked to say. */
+export function testVoice(): Voice & { said: string[]; failNext: boolean } {
+  const voice = {
+    source: "scripted",
+    name: "test-voice",
+    said: [] as string[],
+    failNext: false,
+    async speak(text: string) {
+      if (voice.failNext) {
+        voice.failNext = false;
+        throw new Error("the voice provider did not answer");
+      }
+      voice.said.push(text);
+      const quiet = Math.round(0.2 * RATE);
+      const body = Math.round((text.split(/\s+/).length / 10) * RATE);
+      const samples = new Int16Array(quiet + body + quiet);
+      for (let i = 0; i < body; i++) samples[quiet + i] = Math.round(Math.sin((i * 2 * Math.PI * 220) / RATE) * 8000);
+      return { samples, sampleRate: RATE };
+    },
+  };
+  return voice;
+}
+
 export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: string) => Promise<string | null> } = {}) {
   const db = (await testDb()) as Db;
-  await db.execute(sql`truncate table ai_reports, ai_duties, ai_notes, ai_test_runs, ai_test_cases, ai_lesson_versions, ai_lessons, ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
+  await db.execute(sql`truncate table ai_media_assets, ai_media_files, ai_media_posts, ai_reports, ai_duties, ai_notes, ai_test_runs, ai_test_cases, ai_lesson_versions, ai_lessons, ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
 
   const clock = { now: new Date("2026-12-23T10:00:00Z") };
   const switches = { enabled: true };
@@ -29,6 +55,9 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
   /** How long each pause between looks at a running session would have been. Nothing really waits. */
   const sleeps: number[] = [];
   const tools = options.tools ?? TOOLS;
+  /** Where videos and voice takes are kept, in memory, and the voice that reads a script. */
+  const store = memoryStore();
+  const voice = testVoice();
   /** What the research step answers, in order. With nothing lined up it finds nothing. */
   const researchAnswers: Partial<ResearchOutcome>[] = [];
   const questions: string[] = [];
@@ -53,6 +82,7 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
       return page === undefined ? { ok: false, why: "not_found" } : typeof page === "string" ? { ok: true, html: page } : page;
     },
     verify: options.verify ?? (async () => null),
+    media: { store, voice },
     notify: async (notice) => void notices.push(notice),
     sleep: async (ms) => void sleeps.push(ms),
     // A session still running is looked at a few times, without waiting: the test decides when it moves.
@@ -65,9 +95,9 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
   };
 
   let hired = 0;
-  /** An AI employee with one live version. By default it may use every tool this world has. */
+  /** An AI employee with one live version. By default it may use every tool this world has, except one that needs a computer of its own. */
   const hire = async (o: { name?: string; tools?: ToolSettings; status?: "draft" | "on" | "paused" | "off"; monthlyBudgetCents?: number; taskBudgetCents?: number } = {}) => {
-    const grants = o.tools ?? Object.fromEntries(tools.map((t) => [t.key, "auto" as const]));
+    const grants = o.tools ?? Object.fromEntries(tools.filter((t) => !t.computer).map((t) => [t.key, "auto" as const]));
     const [employee] = await db
       .insert(schema.aiEmployees)
       // No two AI employees share a name, so a second one hired without a name is given a number.
@@ -112,5 +142,5 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
   /** A person answers a request, as the inbox will. */
   const answer = (requestId: string, given: Answer, by?: string) => answerRequest(db, clock.now, requestId, given, by ?? null);
 
-  return { db, ctx, clock, switches, runtime, audits, notices, sleeps, researchAnswers, questions, pages, fetched, staff, hire, give, task, steps, requests, content, usage, settings, advance, pass, answer, schema };
+  return { db, ctx, clock, switches, runtime, store, voice, audits, notices, sleeps, researchAnswers, questions, pages, fetched, staff, hire, give, task, steps, requests, content, usage, settings, advance, pass, answer, schema };
 }

@@ -4,7 +4,7 @@ import { aiEmployeeVersions, aiEmployees, aiTasks } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
 import { parseBrief } from "@/lib/blog-rules";
 import { taskTitle } from "./brief";
-import { TASK_BUDGET } from "./config";
+import { TASK_BUDGET, VIDEO } from "./config";
 import type { Db } from "./context";
 import { DAY_MS, isFinished, mayStart, mayUse, minTaskBudgetCents } from "./rules";
 import { readSettings } from "./settings";
@@ -35,11 +35,14 @@ export type TaskInput = {
   trial?: boolean;
   /** The regular duty that is giving it. */
   dutyId?: string;
+  /** It is the task of making one video, given because a person approved that video's script (media/posts.ts). */
+  video?: true;
 };
 type Deps = { db: Db; now: () => Date; runtimeName: string };
 
 /** Which form a task for this AI employee takes: the blog's own brief, or a plain request. */
-export const briefKind = (version: { tools: Record<string, "auto" | "ask" | "off"> }): "blog" | "request" => (mayUse(version, "file_blog_draft") ? "blog" : "request");
+export const briefKind = (version: { tools: Record<string, "auto" | "ask" | "off"> }): "blog" | "request" | "video" =>
+  mayUse(version, VIDEO.tool) ? "video" : mayUse(version, "file_blog_draft") ? "blog" : "request";
 
 const LIMIT_WORDS = {
   task_budget: "That spending limit cannot be used.",
@@ -65,6 +68,10 @@ export async function giveTask(deps: Deps, by: string, input: TaskInput): Promis
   // A trial is how an AI employee is tried before it is switched on. One that was paused or switched off stays so.
   const ready = employee.status === "on" || (trial && employee.status === "draft");
   if (!ready || version.state !== "live") return no("not_on", `${employee.name} is not switched on, so it cannot be given a task.`);
+
+  // An AI employee that makes videos works only from a script a person has approved. Any other task would have none.
+  if (mayUse(version, VIDEO.tool) && !input.video) return no("brief", `${employee.name} makes videos, and a video starts from its script. Write the script on the Videos page; approving it gives ${employee.name} the task.`);
+  if (input.video && (!mayUse(version, VIDEO.tool) || trial)) return no("no_employee", "That AI employee does not make videos.");
 
   let brief: Record<string, unknown>;
   if (briefKind(version) === "blog") {

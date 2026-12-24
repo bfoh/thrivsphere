@@ -398,7 +398,11 @@ export const aiTestCases = pgTable(
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("ai_test_cases_employee_idx").on(t.employeeId)]
+  (t) => [
+    index("ai_test_cases_employee_idx").on(t.employeeId),
+    // A starting test is added once for an AI employee, whatever two requests at the same moment try.
+    uniqueIndex("ai_test_cases_seed_uq").on(t.employeeId, t.title).where(sql`${t.origin} = 'seed'`),
+  ]
 );
 
 /** One run of a saved test against one version. The run is a task that files nothing. */

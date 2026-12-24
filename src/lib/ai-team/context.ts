@@ -1,6 +1,8 @@
 import type { getDb } from "@/db";
 import type { aiEmployeeVersions, aiEmployees, aiTasks } from "@/db/schema";
 import type { AiAuditEntry } from "./audit";
+import type { Voice } from "./media/narration";
+import type { FileStore } from "./media/store";
 import type { Researcher } from "./research";
 import type { SpendLevel } from "./rules";
 import type { AgentRuntime } from "./runtime/types";
@@ -37,6 +39,11 @@ export type AiTeamCtx = {
    * returns one line saying what was found, or null when it cannot be confirmed.
    */
   verify: (resultRef: string) => Promise<string | null>;
+  /**
+   * What making videos needs from outside: where files are kept, and the voice that reads an
+   * approved script. Left out where the media team is not set up; `voice` is null without its key.
+   */
+  media?: { store: FileStore; voice: Voice | null };
   notify: (notice: Notice) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
   /** How one call keeps looking at a session that is still running (see `PACE` in config.ts). */

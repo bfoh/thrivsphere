@@ -101,7 +101,7 @@ describe("saving a version", () => {
     const all = Object.fromEntries(facts.map((t) => [t.key, t.loosest]));
     const [problem, ...rest] = versionProblems(all, facts);
     assert.deepEqual(rest, []);
-    assert.equal(problem, "One AI employee cannot both read the business's figures (get_business_totals, file_summary) and file or keep words that other people read (file_blog_draft, file_findings, save_note).");
+    assert.equal(problem, "One AI employee cannot both read the business's figures (get_business_totals, file_summary) and file or keep words that other people read (file_blog_draft, file_findings, submit_video, save_note).");
   });
 });
 

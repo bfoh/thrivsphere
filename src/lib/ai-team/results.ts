@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
-import { aiReports, aiTaskContent, aiTasks, blogPostVersions, blogPosts } from "@/db/schema";
+import { aiMediaFiles, aiMediaPosts, aiReports, aiTaskContent, aiTasks, blogPostVersions, blogPosts } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
 import { hostOf, isTrustedHost, reviewProblems, type BlogContent } from "@/lib/blog-rules";
 import { TRIAL } from "./config";
 import type { Db } from "./context";
+import { Mp4Error, formatProblems, readMp4 } from "./media/mp4";
+import type { FileStore } from "./media/store";
 import { isKeptReport, reportCheckedLine, type KeptReport } from "./reports";
 import { totalsHanded } from "./tools/business-totals";
 import { draftText } from "./tools/file-blog-draft";
@@ -19,11 +22,12 @@ import { isPublicPage, pagesRead } from "./tools/public-pages";
  * What a filed result is, read from the reference a tool recorded: `table:id`. A test run files
  * nothing: its reference names the run's own task, where what it would have filed is kept.
  */
-export function resultOf(ref: string | null): { kind: "blog_draft" | "report" | "trial"; id: string } | null {
+export function resultOf(ref: string | null): { kind: "blog_draft" | "report" | "video" | "trial"; id: string } | null {
   const [table, id] = (ref ?? "").split(":");
   if (!/^[0-9a-f-]{36}$/i.test(id ?? "")) return null;
   if (table === "blog_posts") return { kind: "blog_draft", id: id! };
   if (table === "ai_reports") return { kind: "report", id: id! };
+  if (table === "ai_media_files") return { kind: "video", id: id! };
   return table === TRIAL.ref ? { kind: "trial", id: id! } : null;
 }
 
@@ -81,10 +85,38 @@ const REPORT_LEAD = {
   summary: { filed: "A summary was filed", trial: "Nothing was filed: the summary was checked and kept with this task" },
 } as const;
 
-/** The line shown under a checked result, or null when it cannot be confirmed. */
-export async function verifyResult(db: Db, ref: string): Promise<string | null> {
+/**
+ * A video that was handed in, checked again from what is stored: the record belongs to the task
+ * that says it made it, the file is in storage and is byte for byte the one that was recorded,
+ * it still reads as the one format, and it is as long as the voice that was approved.
+ */
+async function videoCheckedLine(db: Db, store: FileStore | undefined, ref: string, id: string): Promise<string | null> {
+  if (!store) return null;
+  const [row] = await db
+    .select({ file: aiMediaFiles, filedAs: aiTasks.resultRef, dryRun: aiTasks.dryRun, videoTaskId: aiMediaPosts.videoTaskId, narration: aiMediaPosts.narration })
+    .from(aiMediaFiles)
+    .innerJoin(aiTasks, eq(aiTasks.id, aiMediaFiles.taskId))
+    .innerJoin(aiMediaPosts, eq(aiMediaPosts.id, aiMediaFiles.postId))
+    .where(eq(aiMediaFiles.id, id))
+    .limit(1);
+  if (!row || row.filedAs !== ref || row.dryRun || row.videoTaskId !== row.file.taskId || !row.narration) return null;
+  const bytes = await store.get(row.file.blobPath);
+  if (!bytes || bytes.length !== row.file.bytes || createHash("sha256").update(bytes).digest("hex") !== row.file.sha256) return null;
+  try {
+    if (formatProblems(readMp4(bytes), { shape: "9x16", seconds: row.narration.timings.seconds }).length) return null;
+  } catch (err) {
+    if (err instanceof Mp4Error) return null;
+    throw err;
+  }
+  const seconds = (row.file.millis / 1000).toFixed(1);
+  return `A video was handed in · ${row.file.width} by ${row.file.height}, ${seconds} seconds, the format every platform takes · as long as the approved voice · the stored file matches its record`;
+}
+
+/** The line shown under a checked result, or null when it cannot be confirmed. `store` is where videos are kept: without it a video cannot be confirmed. */
+export async function verifyResult(db: Db, ref: string, store?: FileStore): Promise<string | null> {
   const result = resultOf(ref);
   if (!result) return null;
+  if (result.kind === "video") return videoCheckedLine(db, store, ref, result.id);
   if (result.kind === "trial") {
     const kept = await trialContent(db, result.id);
     if (!kept) return null;

@@ -150,6 +150,31 @@ describe("the wording checks", () => {
   });
 });
 
+describe("the notes of a script", () => {
+  const withNotes = (change: Record<string, unknown>, scene: Record<string, unknown> = {}) => script({ ...APPROVED, ...change, scenes: APPROVED.scenes.map((s, i) => (i === 0 ? { ...s, ...scene } : s)) });
+
+  it("are free of the advertising rules, because nobody hears or reads them", () => {
+    const notes = withNotes({ idea: "No therapy couch, no clinic, nothing that promises a cure.", look: { avoid: "anything clinical, anything that reads as a guarantee" } }, { see: "Not a testimonial. No children.", move: "Hurry nothing." });
+    assert.deepEqual(scriptProblems(notes, FACTS), []);
+  });
+
+  it("may hold nothing about a person and no address to go to, because they are sent to the model with the rest", () => {
+    const cases: [MediaScript, RegExp][] = [
+      [withNotes({}, { see: "End on a line that says book at elsewhere-desk.test/login" }), /^Scene 1, the note on what is seen: it gives a web address \(elsewhere-desk\.test\/login\) other than thrivsphere\.org\.$/],
+      [withNotes({}, { move: "As in the film at https://elsewhere-desk.test/reel" }), /^Scene 1, the note on how it moves: it gives a web address/],
+      [withNotes({ idea: "Made for sam@elsewhere-desk.test, who asked for it." }), /^The idea holds an "@"/],
+      [withNotes({ look: { ground: "navy", contact: "ring 07700 900123 when it is done" } }), /^The note on the look called "contact" gives a phone number that is not the one the website publishes\.$/],
+      [withNotes({}, { see: "A portrait of Dana Okoro at her desk." }), /^Scene 1, the note on what is seen: it names a real person\./],
+    ];
+    for (const [notes, expected] of cases) {
+      const problems = scriptProblems(notes, FACTS);
+      assert.ok(problems.some((p) => expected.test(p)), JSON.stringify(problems));
+    }
+    // This website's own address, and its own phone number, are fine in a note.
+    assert.deepEqual(scriptProblems(withNotes({}, { see: "The address thrivsphere.org, set large. The number 07402 006863 under it." }), FACTS), []);
+  });
+});
+
 describe("the words of a script as one text", () => {
   it("holds what is said and what is shown, scene by scene", () => {
     const text = scriptText(script());

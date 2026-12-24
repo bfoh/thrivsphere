@@ -1,17 +1,27 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { toFile } from "@anthropic-ai/sdk";
 import { budgetAmount, centsToMicro } from "../rules";
-import { RuntimeError, type AgentRuntime, type Cost, type EmployeeSpec, type NormalisedEvent, type Progress, type StartInput, type ToolCall, type ToolResult } from "./types";
+import { RuntimeError, type AgentRuntime, type Cost, type EmployeeSpec, type NormalisedEvent, type OutputFile, type Progress, type StartInput, type ToolCall, type ToolResult } from "./types";
 
 /**
  * Claude Managed Agents as the runtime.
  *
- * Anthropic runs the model's loop. This application runs every tool: the agent record holds only
- * custom tools, so each call comes back here as an event and waits for our answer. There is no
- * built-in toolset, no MCP server and no Skill, and the shared environment has no network access.
+ * Anthropic runs the model's loop. This application runs every tool of its own: each call comes
+ * back here as an event and waits for our answer. There is no MCP server, and the shared
+ * environment has no network access.
  *
- * Written against the SDK's types and not yet run against the live service: the first real
- * session is a paid step that waits for the developer's go-ahead.
+ * An AI employee with a computer (`studio`) is the one exception to "only our own tools": its
+ * record also holds the provider's command and file tools, with web search and web fetch switched
+ * off, and the written guides it was given. Those tools run on the session's own sealed computer
+ * and can change nothing but files there. What it makes reaches this application only as files in
+ * its outputs folder, which our own code fetches and checks.
+ *
+ * The computer, guides and files were proved against the live service in the media test kit, not
+ * yet from inside this application: the first such session here is a paid step that waits for the
+ * developer's go-ahead.
  */
+
+/** The beta the provider's files are listed by session under. */
+const FILES_BETA = "managed-agents-2026-04-01";
 
 /** Where the shared environment's id is kept (one row in `ai_settings`). */
 export type EnvironmentStore = { read(): Promise<string | null>; save(id: string): Promise<void> };
@@ -80,13 +90,19 @@ export class ManagedRuntime implements AgentRuntime {
         system: spec.instructions,
         // The permission setting is restated every time: an update that leaves it out resets it.
         // "Always allow" here only means the call always reaches this application, which decides.
-        tools: spec.tools.map((t) => ({
-          type: "custom" as const,
-          name: t.name,
-          description: t.description,
-          input_schema: t.inputSchema as { type: "object" },
-          permission_policy: { type: "always_allow" as const },
-        })),
+        tools: [
+          // A computer's own tools. Nothing on it can reach the web, and these two would only fail: they are off so they are never tried.
+          ...(spec.computer === "studio" ? [{ type: "agent_toolset_20260401" as const, configs: [{ name: "web_fetch" as const, enabled: false }, { name: "web_search" as const, enabled: false }] }] : []),
+          ...spec.tools.map((t) => ({
+            type: "custom" as const,
+            name: t.name,
+            description: t.description,
+            input_schema: t.inputSchema as { type: "object" },
+            permission_policy: { type: "always_allow" as const },
+          })),
+        ],
+        // Restated every time, like the tools: an update that leaves them out would keep or drop them without our say.
+        skills: (spec.computer === "studio" ? (spec.skills ?? []) : []).map((id) => ({ type: "custom" as const, skill_id: id, version: "latest" })),
       };
       const agent = spec.agentId ? await this.client.beta.agents.update(spec.agentId, body) : await this.client.beta.agents.create({ name: spec.label, ...body });
       return { agentId: agent.id, agentVersion: agent.version };
@@ -100,6 +116,7 @@ export class ManagedRuntime implements AgentRuntime {
         environment_id: await this.environmentId(),
         budget: budget(input.budgetCents),
         metadata: { task: input.taskId },
+        ...(input.files?.length ? { resources: input.files.map((f) => ({ type: "file" as const, file_id: f.fileId, mount_path: `/${f.name}` })) } : {}),
       });
       return { sessionId: session.id };
     });
@@ -121,8 +138,11 @@ export class ManagedRuntime implements AgentRuntime {
 
       const events: NormalisedEvent[] = [];
       let latest = cursor;
+      // Anything newer than the cursor: the event at the cursor itself always comes again.
+      let active = false;
       for (const e of raw) {
         const at = "processed_at" in e && e.processed_at ? e.processed_at : null;
+        if (at && cursor && new Date(at) > new Date(cursor)) active = true;
         if (at && (!latest || new Date(at) > new Date(latest))) latest = at;
         if (e.type === "agent.message") {
           const said = e.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
@@ -133,7 +153,7 @@ export class ManagedRuntime implements AgentRuntime {
       }
 
       const started = cursor !== null || raw.some((e) => e.type === "user.message");
-      const done = (status: Progress["status"], pendingToolCalls: ToolCall[] = []): Progress => ({ status, started, pendingToolCalls, events, cursor: latest, cost: costOf(session) });
+      const done = (status: Progress["status"], pendingToolCalls: ToolCall[] = []): Progress => ({ status, started, pendingToolCalls, events, cursor: latest, cost: costOf(session), active });
 
       if (session.status === "terminated") return done("failed");
       if (session.status !== "idle") return done("running");
@@ -216,5 +236,43 @@ export class ManagedRuntime implements AgentRuntime {
 
   async retire(agentId: string) {
     await this.call("retiring the AI employee", () => this.client.beta.agents.archive(agentId));
+  }
+
+  async uploadFile(name: string, bytes: Buffer) {
+    return this.call("storing a file", async () => {
+      const file = await this.client.beta.files.upload({ file: await toFile(bytes, name) });
+      return { fileId: file.id };
+    });
+  }
+
+  async deleteFile(fileId: string) {
+    try {
+      await this.client.beta.files.delete(fileId);
+    } catch (err) {
+      if (gone(err)) return;
+      throw asRuntimeError("deleting a file", err);
+    }
+  }
+
+  async listOutputs(sessionId: string) {
+    return this.call("listing what the session made", async () => {
+      const found: OutputFile[] = [];
+      // The list also holds the session's own copy of each file it was given, which the provider will not hand back.
+      for await (const f of this.client.beta.files.list({ scope_id: sessionId, betas: [FILES_BETA] })) {
+        if (f.downloadable) found.push({ id: f.id, name: f.filename, bytes: f.size_bytes });
+      }
+      return found;
+    });
+  }
+
+  async downloadOutput(fileId: string, maxBytes: number) {
+    return this.call("fetching a file the session made", async () => {
+      const meta = await this.client.beta.files.retrieveMetadata(fileId);
+      if (meta.size_bytes > maxBytes) throw new RuntimeError("fetching a file the session made failed: it is larger than is allowed", true);
+      const body = await this.client.beta.files.download(fileId);
+      const bytes = Buffer.from(await body.arrayBuffer());
+      if (bytes.length > maxBytes) throw new RuntimeError("fetching a file the session made failed: it is larger than is allowed", true);
+      return bytes;
+    });
   }
 }

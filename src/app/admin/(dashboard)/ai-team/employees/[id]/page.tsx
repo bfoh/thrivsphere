@@ -37,6 +37,7 @@ const BASE = "/admin/ai-team/employees";
 /** What the page says once after something was done to this AI employee. */
 const DONE: Record<string, (name: string) => string> = {
   hired: (name) => `${name} is saved as a draft. Run a trial to see how it does, then switch it on.`,
+  hiredVideo: (name) => `${name} is saved as a draft. Switch it on, then write a script on the Videos page: approving a script gives it the work.`,
   hired_on: (name) => `${name} is hired and switched on. It can be given tasks.`,
   changed: () => "The change is in use.",
   testing: (name) => `${name}'s saved tests are running against the change. It comes into use when they pass, and the inbox will say. A change to its name, who looks after it, or its monthly or weekly limit is in use already: tests do not check those.`,
@@ -70,7 +71,8 @@ export default async function EmployeePage({ params, searchParams }: { params: P
   const template = templateByKey(employee.templateKey);
   const level = spendLevel(e.spentMicroUsd, employee.monthlyBudgetCents);
   const used = Math.min(100, Math.round((e.spentMicroUsd / (employee.monthlyBudgetCents * 10_000 || 1)) * 100));
-  const said = done ? DONE[done]?.(employee.name) : undefined;
+  const makesVideos = briefKind(version) === "video";
+  const said = done ? DONE[makesVideos && done === "hired" ? "hiredVideo" : done]?.(employee.name) : undefined;
   const canStart = !stop.stopped && aiTeamContext() !== null;
   const status = (to: "on" | "paused" | "off", words: string, busy: string, ghost = true) => (
     <ActionButton action={setStatusAction} fields={{ id, to }} busy={busy} className={ghost ? "pill pill-ghost" : "pill pill-teal"}>
@@ -104,12 +106,12 @@ export default async function EmployeePage({ params, searchParams }: { params: P
 
       <div className="ait-actions">
         {employee.status === "on" && mayAssign && canStart && (
-          <Link className="pill pill-teal" href={`/admin/ai-team/tasks/new?who=${id}`}>
-            Give a task
+          <Link className="pill pill-teal" href={makesVideos ? "/admin/ai-team/videos/new" : `/admin/ai-team/tasks/new?who=${id}`}>
+            {makesVideos ? "Write a script" : "Give a task"}
           </Link>
         )}
         {employee.status === "draft" && mayManage && status("on", "Switch on", "Switching on…", false)}
-        {(employee.status === "draft" || employee.status === "on") && mayManage && canStart && (
+        {(employee.status === "draft" || employee.status === "on") && mayManage && canStart && !makesVideos && (
           <Link className="pill pill-ghost" href={`/admin/ai-team/tasks/new?trial=${id}`}>
             Run a trial
           </Link>
@@ -125,7 +127,11 @@ export default async function EmployeePage({ params, searchParams }: { params: P
         {(employee.status === "on" || employee.status === "paused") && mayManage && status("off", "Switch off", "Switching off…")}
       </div>
       {employee.status === "draft" && (
-        <p className="ait-facts">It cannot be given tasks until it is switched on. A trial is one task done for real that files nothing: it costs about the same as one task.</p>
+        <p className="ait-facts">
+          {makesVideos
+            ? "It cannot be given work until it is switched on. It works only from a script approved on the Videos page, so it has no trial: its first video is made for real, and nothing is ever posted."
+            : "It cannot be given tasks until it is switched on. A trial is one task done for real that files nothing: it costs about the same as one task."}
+        </p>
       )}
       {employee.status === "paused" && <p className="ait-facts">Paused: it is given nothing new until it is resumed, and its regular duties do not start. The inbox says so when one is missed. Its settings, training and history are kept.</p>}
       {employee.status === "off" && (

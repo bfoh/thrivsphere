@@ -1,13 +1,18 @@
 import type { z } from "zod";
 import type { AiAuditEntry } from "../audit";
 import type { Db, Employee, Task, Version } from "../context";
+import type { FileStore } from "../media/store";
 import type { Researcher } from "../research";
+import type { OutputFile } from "../runtime/types";
 
 /** The kinds of information a tool can hand to the model. None of them is about a client. */
 export type DataClass = "task" | "brand" | "service_facts" | "public_pages" | "business_totals" | "lessons" | "trusted_web";
 
 /** What a tool can change. `nothing` covers a tool that only reads or reports on its own task. */
-export type Changes = "nothing" | "raises_request" | "files_draft" | "files_report" | "own_notes";
+export type Changes = "nothing" | "raises_request" | "files_draft" | "files_report" | "own_notes" | "files_video";
+
+/** What a task's own computer has written to its outputs folder, and the way to fetch one of those files. */
+export type TaskOutputs = { list(): Promise<OutputFile[]>; fetch(file: OutputFile, maxBytes: number): Promise<Buffer> };
 
 export type ToolContext = {
   db: Db;
@@ -19,6 +24,12 @@ export type ToolContext = {
   research: Researcher;
   /** Reads one of our own public pages (tools/public-pages.ts). Left out only where a test builds a tool's surroundings by hand. */
   fetchPage?: PageFetch;
+  /** The files this task's computer has made. Only a task whose AI employee works on a computer has any. */
+  outputs?: TaskOutputs;
+  /** Where the media team's files are kept. Left out where the media team is not set up. */
+  store?: FileStore;
+  /** Waits. Handed in so that a test does not really wait. */
+  pause?: (ms: number) => Promise<void>;
 };
 
 /** One of our own public pages as the website sent it, or why it could not be read. */
@@ -75,6 +86,14 @@ export type ToolDef<I = unknown> = {
    * What a task that used it sent and received is shown only to that person and to whoever may manage the AI team.
    */
   forSetter?: true;
+  /**
+   * An AI employee that holds this works on a computer of its own (runtime/types.ts): new for each
+   * task, sealed from every network, with the provider's command and file tools. Nothing leaves
+   * it except files in its outputs folder, which this application's own code fetches and checks.
+   */
+  computer?: "studio";
+  /** The written guides an AI employee that holds this is given, by name (media/studio.ts). */
+  guides?: string[];
   run(ctx: ToolContext, input: I): Promise<ToolOutcome>;
 };
 

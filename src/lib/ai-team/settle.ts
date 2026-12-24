@@ -4,6 +4,9 @@ import { advanceTask } from "./advance";
 import { RETENTION, SETTLE, TIMING } from "./config";
 import type { AiTeamCtx, Notice } from "./context";
 import { startDueDuties } from "./duties";
+import { finishVideos } from "./media/mix";
+import { clearOldFiles, settleVideos } from "./media/posts";
+import { releaseLeftovers } from "./media/studio";
 import { raiseSystemRequest } from "./requests";
 import { DAY_MS, OPEN_STATES, monthKey } from "./rules";
 import { readSettings, saveSettings } from "./settings";
@@ -16,7 +19,9 @@ import { settleLeftovers } from "./training/tests";
  * repeat, and a part that fails does not stop the others.
  */
 
-export type SettleResult = { skipped: "off" } | { advanced: number; stalled: number; duties: number; sessionsDeleted: number; orphansDeleted: number; contentDeleted: number; warned: Notice["level"] | null };
+export type SettleResult =
+  | { skipped: "off" }
+  | { advanced: number; stalled: number; duties: number; videosMixed: number; sessionsDeleted: number; orphansDeleted: number; contentDeleted: number; warned: Notice["level"] | null };
 
 const MINUTE = 60_000;
 
@@ -77,6 +82,21 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
   // a person's decision about a failed test never acted on.
   await attempt("settling saved tests", 0, () => settleLeftovers({ db, now: ctx.now }, ago(TIMING.untouchedMinutes * MINUTE)));
 
+  // Videos. One whose task ended with nobody there to bring it up to date. The provider's copies
+  // of a finished task's files. Our own final sound mix of each file that was handed in with its
+  // music. And stored files past their date. Each on its own, so one failing leaves the others.
+  const media = ctx.media;
+  const videosMixed = !media
+    ? 0
+    : await (async () => {
+        const deps = { db, now: ctx.now, store: media.store };
+        await attempt("settling videos", 0, () => settleVideos(deps, ago(TIMING.untouchedMinutes * MINUTE)));
+        await attempt("deleting a video task's files at the provider", 0, () => releaseLeftovers({ db, runtime: ctx.runtime }));
+        const mixed = Date.now() - began > ctx.pace.budgetMs ? 0 : await attempt("the final sound mix", 0, () => finishVideos(deps));
+        await attempt("deleting old video files", 0, () => clearOldFiles(deps));
+        return mixed;
+      })();
+
   // The provider's copy of a finished task's session, past its date.
   const sessionsDeleted = await attempt("deleting sessions", 0, async () => {
     const due = await db
@@ -133,5 +153,5 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
     return spend.level;
   });
 
-  return { advanced, stalled, duties: dutyTasks.length, sessionsDeleted, orphansDeleted, contentDeleted, warned };
+  return { advanced, stalled, duties: dutyTasks.length, videosMixed, sessionsDeleted, orphansDeleted, contentDeleted, warned };
 }

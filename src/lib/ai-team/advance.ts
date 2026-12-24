@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { aiEmployeeVersions, aiEmployees, aiRequests, aiTaskContent, aiTaskSteps, aiTasks } from "@/db/schema";
+import { aiEmployeeVersions, aiEmployees, aiMediaPosts, aiRequests, aiTaskContent, aiTaskSteps, aiTasks } from "@/db/schema";
 import { briefForModel } from "./brief";
+import { settleVideo } from "./media/posts";
+import { computerOf, filesForTask, guideNames, releaseTaskFiles, studioAssets } from "./media/studio";
 import { RESEARCH, TASK_LIMITS, TIMING } from "./config";
 import type { AiTeamCtx, Employee, Task, Version } from "./context";
 import { ASK, STOP_ASKED, answerForModel, answerMeans, raiseSystemRequest, type SystemRequest } from "./requests";
 import { OPEN_STATES, briefText, canMove, haltReason, isFinished, mayStart, mayUse, retention, sessionBudgetCents, type EndState, type Reason, type TaskState } from "./rules";
-import { RuntimeError, type Cost, type NormalisedEvent, type ToolCall, type ToolResult } from "./runtime/types";
+import { RuntimeError, type Cost, type NormalisedEvent, type SessionFile, type ToolCall, type ToolResult } from "./runtime/types";
 import { readSettings } from "./settings";
 import { withdrawLateStop } from "./stop";
 import { recordSessionCost, spendFor } from "./spend";
@@ -243,14 +245,30 @@ async function start(run: Run, loaded: Loaded): Promise<Next> {
     const allowed = mayStart({ taskBudgetCents: task.budgetCents, ...spend });
     if (!allowed.ok) return end(run, loaded, "failed", allowed.reason);
 
+    // An AI employee that works on a computer needs the studio kit and its guides to be at the
+    // provider, and a place to keep what it makes. Without them the task ends before anything is spent.
+    const computer = computerOf(version.tools, ctx.tools);
+    const studio = computer ? await studioAssets(ctx.db, guideNames(version.tools, ctx.tools)) : null;
+    if (computer && (!studio?.ok || !ctx.media)) {
+      console.error("[ai-team] the studio is not set up", { missing: studio && !studio.ok ? studio.missing : ["file storage"] });
+      return end(run, loaded, "failed", "studio_not_ready");
+    }
+
     if (!employee.remoteAgentId || version.remoteAgentVersion === null) {
-      await publish(run, loaded);
+      await publish(run, loaded, studio?.ok ? { computer: "studio", skills: studio.guideIds } : {});
       // The next pass reads what was stored, whichever caller stored it.
       return "again";
     }
 
+    let files: SessionFile[] | undefined;
+    if (studio?.ok && ctx.media) {
+      const given = await filesForTask({ db: ctx.db, runtime: ctx.runtime, store: ctx.media.store }, task.id, studio.kitFileId);
+      if (!given.ok) return end(run, loaded, "failed", given.why);
+      files = given.files;
+    }
+
     // Opening a session spends nothing. The brief is sent as a step of its own, below.
-    const { sessionId } = await ctx.runtime.startTask({ agentId: employee.remoteAgentId, agentVersion: version.remoteAgentVersion, budgetCents: sessionBudgetCents(task.budgetCents, version.tools), taskId: task.id });
+    const { sessionId } = await ctx.runtime.startTask({ agentId: employee.remoteAgentId, agentVersion: version.remoteAgentVersion, budgetCents: sessionBudgetCents(task.budgetCents, version.tools), taskId: task.id, files });
     const opened = await patch(run, { sessionId, runtime: ctx.runtime.name });
     await Promise.all([note(run, "state", "Session opened."), recordSessionCost(ctx.db, ctx.now(), opened, version.model, { costMicroUsd: 0, activeSeconds: 0 })]);
     return "again";
@@ -279,8 +297,9 @@ function firstMessage(ctx: AiTeamCtx, { task, version }: Loaded): string {
  * still unset, and a record made by the caller that lost is put out of use: the provider's records
  * cannot be deleted.
  */
-async function publish({ ctx }: Run, { employee, version }: Loaded) {
+async function publish({ ctx }: Run, { employee, version }: Loaded, studio: { computer?: "studio"; skills?: string[] } = {}) {
   const published = await ctx.runtime.publishVersion({
+    ...studio,
     agentId: employee.remoteAgentId,
     // The provider's record cannot be deleted, so it carries no name.
     label: `ai-employee-${employee.id.slice(0, 8)}`,
@@ -318,7 +337,7 @@ async function work(run: Run, loaded: Loaded): Promise<Next> {
 
   const fresh = await record(run, progress.events);
   const cost = costSoFar(loaded.task, progress.cost);
-  const task = await patch(run, { eventCursor: progress.cursor, ...cost, ...(fresh || progress.status !== "running" ? { lastEventAt: ctx.now() } : {}) });
+  const task = await patch(run, { eventCursor: progress.cursor, ...cost, ...(fresh || progress.active || progress.status !== "running" ? { lastEventAt: ctx.now() } : {}) });
   if (cost.costMicroUsd !== loaded.task.costMicroUsd || cost.activeSeconds !== loaded.task.activeSeconds) await recordSessionCost(ctx.db, ctx.now(), task, loaded.version.model, cost);
   const current: Loaded = { ...loaded, task };
 
@@ -459,7 +478,10 @@ async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Ne
     if (!started) return "rest";
     await keep(run, [{ stepId: started.id, kind: "tool_input", body: JSON.stringify(call.input ?? null) }]);
 
-    let out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, research: ctx.research, fetchPage: ctx.fetchPage, tools: ctx.tools, audit: ctx.audit }, call);
+    // What this task's own computer has made, for the one ability that fetches it. A task without a computer has none.
+    const sessionId = task.sessionId;
+    const outputs = tool?.computer && sessionId ? { list: () => ctx.runtime.listOutputs(sessionId), fetch: (file: { id: string }, maxBytes: number) => ctx.runtime.downloadOutput(file.id, maxBytes) } : undefined;
+    let out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, research: ctx.research, fetchPage: ctx.fetchPage, outputs, store: ctx.media?.store, pause: ctx.sleep, tools: ctx.tools, audit: ctx.audit }, call);
     // The question is in the inbox although the call then went wrong (its record could not be
     // written, or it ran out of time). A person will answer it, so the call waits like any other.
     if (out.outcome === "failed" && tool?.key === askPerson.key && (await asking())) out = { outcome: "waiting", code: "asked", text: "" };
@@ -667,6 +689,13 @@ async function finish(run: Run, loaded: Loaded, to: EndState, reason: Reason, ch
     note(run, "state", ENDED[to], reason),
     ctx.audit({ aiEmployeeId: employee.id, action: "update", entity: "ai_tasks", entityId: task.id, detail: `task ${to}: ${reason}` }),
   ]);
+  // A task that made a video: the provider's copies of the voice and the script are deleted, and the
+  // video's own record is brought up to date. Neither can undo the ending; the scheduled job does both again.
+  if (computerOf(version.tools, ctx.tools)) {
+    await releaseTaskFiles({ db: ctx.db, runtime: ctx.runtime }, task.id).catch((err) => console.error("[ai-team] could not delete a video task's files at the provider", { err }));
+    const [video] = await ctx.db.select({ id: aiMediaPosts.id }).from(aiMediaPosts).where(eq(aiMediaPosts.videoTaskId, task.id)).limit(1);
+    if (video) await settleVideo({ db: ctx.db, now: ctx.now }, video.id).catch((err) => console.error("[ai-team] could not settle a video", { err }));
+  }
   if (ended.dryRun) {
     // A test run puts nothing in the inbox itself. Its outcome is judged, and its version settled.
     await settleTestRun(ctx, ended);

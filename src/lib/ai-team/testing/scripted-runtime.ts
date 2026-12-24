@@ -1,4 +1,4 @@
-import type { AgentRuntime, Cost, EmployeeSpec, NormalisedEvent, Progress, ProgressStatus, StartInput, ToolCall, ToolResult } from "../runtime/types";
+import { RuntimeError, type AgentRuntime, type Cost, type EmployeeSpec, type NormalisedEvent, type OutputFile, type Progress, type ProgressStatus, type SessionFile, type StartInput, type ToolCall, type ToolResult } from "../runtime/types";
 
 /**
  * A runtime that follows a written script. No network and no model: it lets every path a task can
@@ -10,6 +10,8 @@ export type ScriptStep =
   | { call: string; input?: unknown; costCents?: number }
   /** Several tool calls at once. */
   | { calls: { name: string; input?: unknown }[]; costCents?: number }
+  /** Writes a file to the session's outputs folder, as work on its own computer would, and carries on. */
+  | { writes: string; bytes: Buffer; costCents?: number }
   /** Keeps running, with nothing to report, until `resume` is called. */
   | { pause: true }
   | { error: string }
@@ -28,6 +30,10 @@ type Session = {
   paused: boolean;
   costCents: number;
   createdAt: Date;
+  /** The files it was given when it was opened. */
+  files: SessionFile[];
+  /** What it has written to its outputs folder. Writing a name again replaces the file. */
+  outputs: (OutputFile & { body: Buffer })[];
 };
 
 const costOf = (s: Session): Cost => ({ costMicroUsd: s.costCents * 10_000, activeSeconds: s.events.length * 5 });
@@ -42,6 +48,9 @@ export class ScriptedRuntime implements AgentRuntime {
   stopped: string[] = [];
   deleted: string[] = [];
   retired: string[] = [];
+  /** Files stored at the provider, by id. */
+  stored = new Map<string, { name: string; bytes: Buffer }>();
+  deletedFiles: string[] = [];
   /** The next call to this method throws this once. */
   failNext: { on: keyof AgentRuntime; error: Error } | null = null;
 
@@ -59,7 +68,7 @@ export class ScriptedRuntime implements AgentRuntime {
   /** A session nobody here started, as a lost request would leave behind. */
   orphan(createdAt: Date): string {
     const id = `sess_orphan_${this.sessions.size + 1}`;
-    this.sessions.set(id, { id, taskId: "", budgetCents: 0, script: [], at: 0, events: [], pending: [], status: "running", started: false, paused: false, costCents: 0, createdAt });
+    this.sessions.set(id, { id, taskId: "", budgetCents: 0, script: [], at: 0, events: [], pending: [], status: "running", started: false, paused: false, costCents: 0, createdAt, files: [], outputs: [] });
     return id;
   }
 
@@ -102,6 +111,9 @@ export class ScriptedRuntime implements AgentRuntime {
       const step = s.script[s.at++];
       if ("costCents" in step && step.costCents) s.costCents += step.costCents;
       if ("say" in step) this.emit(s, { kind: "message", text: step.say });
+      else if ("writes" in step) {
+        s.outputs = [...s.outputs.filter((f) => f.name !== step.writes), { id: `file_out_${++this.seq}`, name: step.writes, bytes: step.bytes.length, body: step.bytes }];
+      }
       else if ("error" in step) this.emit(s, { kind: "error", code: step.error, text: "The provider reported an error." });
       else if ("pause" in step) {
         s.paused = true;
@@ -131,7 +143,7 @@ export class ScriptedRuntime implements AgentRuntime {
   async startTask(input: StartInput) {
     this.fail("startTask");
     const id = `sess_${this.sessions.size + 1}`;
-    this.sessions.set(id, { id, taskId: input.taskId, budgetCents: input.budgetCents, script: this.scripts.shift() ?? [], at: 0, events: [], pending: [], status: "running", started: false, paused: false, costCents: 0, createdAt: this.now() });
+    this.sessions.set(id, { id, taskId: input.taskId, budgetCents: input.budgetCents, script: this.scripts.shift() ?? [], at: 0, events: [], pending: [], status: "running", started: false, paused: false, costCents: 0, createdAt: this.now(), files: input.files ?? [], outputs: [] });
     return { sessionId: id };
   }
 
@@ -213,5 +225,33 @@ export class ScriptedRuntime implements AgentRuntime {
   async retire(agentId: string) {
     this.fail("retire");
     this.retired.push(agentId);
+  }
+
+  async uploadFile(name: string, bytes: Buffer) {
+    this.fail("uploadFile");
+    const fileId = `file_${this.stored.size + this.deletedFiles.length + 1}`;
+    this.stored.set(fileId, { name, bytes });
+    return { fileId };
+  }
+
+  async deleteFile(fileId: string) {
+    this.fail("deleteFile");
+    if (this.stored.delete(fileId)) this.deletedFiles.push(fileId);
+  }
+
+  async listOutputs(sessionId: string) {
+    this.fail("listOutputs");
+    return this.need(sessionId).outputs.map(({ id, name, bytes }) => ({ id, name, bytes }));
+  }
+
+  async downloadOutput(fileId: string, maxBytes: number) {
+    this.fail("downloadOutput");
+    for (const s of this.sessions.values()) {
+      const file = s.outputs.find((f) => f.id === fileId);
+      if (!file) continue;
+      if (file.bytes > maxBytes) throw new RuntimeError("fetching a file the session made failed: it is larger than is allowed", true);
+      return file.body;
+    }
+    throw new RuntimeError("fetching a file the session made failed (404)", true);
   }
 }

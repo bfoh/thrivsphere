@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { Card } from "@/components/admin/ui";
-import { TASK_LIMITS } from "@/lib/ai-team/config";
+import { TASK_LIMITS, VIDEO } from "@/lib/ai-team/config";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { stopState } from "@/lib/ai-team/queries";
 import { can } from "@/lib/authz";
@@ -81,6 +81,20 @@ export default async function GuidePage() {
           { lead: "Every task has a spending limit, and stops when it reaches it.", more: "Each AI employee also has a limit for the month, and so does the whole team." },
           { lead: "Each AI employee can be given only so many tasks a week.", more: "This keeps what it files down to what a person can read properly." },
           { lead: "A regular duty gives the same task again on a schedule.", more: "Set one on the AI employee's page. Each run spends money, up to its limit." },
+        ]}
+      />
+
+      <Part
+        title="Videos"
+        who="The founder and admins write and approve scripts."
+        points={[
+          { lead: "A video starts from a script a person writes.", more: <>Write it on <Link href={`${BASE}/videos`}>the Videos page</Link>: the idea, then each scene with the words the voice says, the words shown on screen, and notes on what is seen and how it moves. The same rule holds as for a task: nothing about a client or anyone else.</> },
+          { lead: "The system checks the words before a script is saved.", more: "A script that breaks one of the advertising rules it can check is not saved, and the page says what is wrong. It cannot judge everything, so read the script as you would a post." },
+          { lead: "Nothing is made until a person approves the exact script they read.", more: "Approving makes the voice once, and gives the work to the AI employee who makes videos. The page shows what the video can cost before you approve. Once a script is approved it cannot be changed: the voice and the video are made from exactly those words." },
+          { lead: "The video is made on a computer of its own that cannot reach the internet.", more: "The AI employee is handed the script, the voice and the studio files, and hands back one video. Where it can, the system then puts the final sound together itself from the voice you approved. The video's page says whether it did." },
+          { lead: "The system checks the file, not the film.", more: "It checks the shape and the length of the file. It does not check the words on screen or the picture, so watch every video from start to end, with the script beside it, before you use it." },
+          { lead: "Nothing is posted anywhere.", more: "A finished video is yours to download. No AI employee and no part of the system can post one." },
+          { lead: `A stored video is deleted after ${VIDEO.keepDays} days.`, more: "Download the ones you want to keep. The script stays, and the video can be made again from its page, which costs the same as making it the first time." },
         ]}
       />
 

@@ -302,7 +302,7 @@ describe("the two templates", () => {
       assert.equal(mayUse(t, "research"), null, `${t.name} reads nothing from the web`);
       assert.match(compileInstructions(t, t), /^You are an AI employee of a small UK online wellbeing service\./);
     }
-    assert.deepEqual(TEMPLATES.map((t) => t.key), ["content_assistant", "page_checker", "report_writer"]);
+    assert.deepEqual(TEMPLATES.map((t) => t.key), ["content_assistant", "page_checker", "report_writer", "motion_designer"]);
     assert.equal(mayUse(PAGE_CHECKER, "get_business_totals"), null, "the page checker sees no figures");
     assert.equal(mayUse(REPORT_WRITER, "get_public_page"), null);
   });

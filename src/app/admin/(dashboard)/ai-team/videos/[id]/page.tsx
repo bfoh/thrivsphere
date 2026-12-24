@@ -1,0 +1,289 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { approveScriptAction, continueVideoAction, makeAgainAction, mixVideoAction } from "@/app/actions/ai-videos";
+import { ActionButton } from "@/components/admin/ai-team/ActionButton";
+import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
+import { AutoRefresh } from "@/components/admin/ai-team/AutoRefresh";
+import { Fold } from "@/components/admin/ai-team/parts";
+import { ApproveScriptForm, RefuseScriptForm } from "@/components/admin/ai-team/ScriptForm";
+import { Badge, Card, Notice } from "@/components/admin/ui";
+import { getDb } from "@/db";
+import { VIDEO } from "@/lib/ai-team/config";
+import { requireAiTeam } from "@/lib/ai-team/guard";
+import { NOT_MADE, mayStartVideo } from "@/lib/ai-team/media/posts";
+import { estimatedSeconds, scriptText, wordsSpoken } from "@/lib/ai-team/media/script";
+import { videoView } from "@/lib/ai-team/media/video-page";
+import { stopState } from "@/lib/ai-team/queries";
+import { mediaDeps } from "@/lib/ai-team/server";
+import { MIX_PROBLEM, VIDEO_BADGE, dateTime, dollars } from "@/lib/ai-team/words";
+import { can } from "@/lib/authz";
+import { firstName } from "@/lib/dashboard";
+
+export const metadata: Metadata = { title: "AI team video", robots: { index: false, follow: false } };
+/**
+ * What is pressed on this page runs here. Approving makes the voice and then starts the video's
+ * task once the page has been sent, whose first stretch of work can take a few minutes; the sound
+ * mix can take up to two.
+ */
+export const maxDuration = 300;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const labelled = { margin: 0, display: "grid", gap: 14 } as const;
+const megabytes = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
+
+/**
+ * One video: its script, and what has happened to it. A person reads the script here and
+ * approves or refuses it; once the video is made, this is where it is watched and downloaded.
+ *
+ * The page says plainly what this system checked about a finished video and what it did not,
+ * so that nobody takes a check for granted that was never made.
+ */
+export default async function VideoPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!UUID.test(id)) notFound();
+  const actor = await requireAiTeam("aiteam:view", { entity: "ai_media_posts", entityId: id, detail: "opened an AI team video" });
+  const [stop, video] = await Promise.all([stopState(), videoView(id, new Date())]);
+  if (!video) notFound();
+  const { post, file, task } = video;
+  const { script } = post;
+  const mayAct = can(actor, "aiteam:assign");
+  const badge = VIDEO_BADGE[post.state] ?? { label: post.state, tone: "neutral" as const };
+  const who = (userId: string | null) => (userId === actor.userId ? "you" : (firstName(userId ? video.names.get(userId) : null) ?? "someone who has left"));
+  // What starting a video needs, asked only where the page offers to start one.
+  const ready = mayAct && ["script", "voice", "not_made", "ready"].includes(post.state) ? await mayStartVideo({ db: getDb(), voice: mediaDeps().voice }) : null;
+  const limit = ready?.ok ? dollars(Math.min(ready.maker.taskBudgetCents, VIDEO.taskCents) / 100) : null;
+  const voiceCost = Math.max(1, Math.ceil((scriptText(script).length * VIDEO.voiceMicroUsdPerCharacter) / 10_000));
+  const address = `/api/admin/ai-team/videos/${post.id}`;
+  // The address changes with the file, so a browser never shows an earlier attempt.
+  const version = file ? (file.finalSha256 ?? file.sha256).slice(0, 12) : "";
+
+  return (
+    <div className="adm-page adm-page--narrow ait-page">
+      {post.state === "making" && <AutoRefresh seconds={20} />}
+      <AiTeamHead title={post.title} back={{ href: "/admin/ai-team/videos", label: "Videos" }} stop={stop} viewerId={actor.userId} canStop={can(actor, "aiteam:stop")} />
+
+      <p className="ait-facts" style={{ marginTop: -8, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        <Badge tone={badge.tone}>{badge.label}</Badge>
+        <span>
+          Script written by {who(post.createdBy)} · {dateTime(post.createdAt)}
+          {post.approvedAt && (
+            <>
+              {" "}
+              · approved by {who(post.approvedBy)} · {dateTime(post.approvedAt)}
+            </>
+          )}
+        </span>
+      </p>
+
+      {post.state === "script" && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="info">
+            <span>Read the script below. The video is made from exactly these words: the voice says what is under “The voice says”, and nothing is written on screen except what is under “On screen”.</span>
+          </Notice>
+        </div>
+      )}
+
+      {post.state === "voice" && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="warn">
+            <span>{post.note === "voice_failed" ? `The script is approved. ${NOT_MADE.voice_failed}` : "The script is approved, but the video has not been started."}</span>
+          </Notice>
+          {mayAct && ready?.ok && (
+            <div className="ait-actions">
+              <ActionButton action={continueVideoAction} fields={{ id: post.id }} busy="Starting…">
+                Try again
+              </ActionButton>
+            </div>
+          )}
+        </div>
+      )}
+
+      {post.state === "making" && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="info">
+            <span>
+              An AI employee is making it now. A video usually takes 30 to 50 minutes. This page reads itself again while it is open.{" "}
+              {task && <Link href={`/admin/ai-team/tasks/${task.id}`}>See how the task is going</Link>}
+            </span>
+          </Notice>
+        </div>
+      )}
+
+      {post.state === "not_made" && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="warn">
+            <span>
+              {Object.hasOwn(NOT_MADE, post.note ?? "") ? NOT_MADE[post.note as keyof typeof NOT_MADE] : "The video was not made."}{" "}
+              {task && post.note !== "file_deleted" && <Link href={`/admin/ai-team/tasks/${task.id}`}>See what happened in the task</Link>}
+            </span>
+          </Notice>
+        </div>
+      )}
+
+      {post.state === "refused" && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="info">
+            <span>This script was refused, so nothing was made. The reason given: {post.note}</span>
+          </Notice>
+        </div>
+      )}
+
+      {file && ["ready", "making", "not_made"].includes(post.state) && (
+        <Card title={post.state === "ready" ? "The video" : "The video from the earlier attempt"} style={{ marginTop: 18 }}>
+          {/* A file from our own storage, sent by this application to a signed-in person. */}
+          <video key={version} controls playsInline preload="metadata" src={`${address}?v=${version}`} style={{ display: "block", width: "100%", maxWidth: 360, aspectRatio: "9 / 16", background: "#000", borderRadius: 12, margin: "0 auto" }} />
+          <div className="ait-actions" style={{ justifyContent: "center" }}>
+            <a href={`${address}?download=1&v=${version}`} className="pill pill-teal">
+              Download the video ({megabytes(file.finalBytes ?? file.bytes)})
+            </a>
+          </div>
+
+          <dl style={{ ...labelled, marginTop: 18 }}>
+            <div>
+              <dt className="adm-label">What this system checked</dt>
+              <dd style={{ margin: 0 }}>
+                The file is {file.width} by {file.height}, {(file.millis / 1000).toFixed(1)} seconds long, in the one format every platform takes, and exactly as long as the approved voice.
+              </dd>
+            </div>
+            <div>
+              <dt className="adm-label">The sound</dt>
+              <dd style={{ margin: 0 }}>
+                {file.finalPath
+                  ? "Mixed by this system: the voice you approved, laid over the music the AI employee made. The voice in it is the approved take."
+                  : file.scorePath
+                    ? file.checks.mixProblem
+                      ? `This system's own sound mix could not be done: ${MIX_PROBLEM[file.checks.mixProblem] ?? "it failed"}. This is the video as the AI employee handed it in, with its own mix of the voice and the music.`
+                      : "This system's own sound mix has not been done yet. It is done within a few minutes. Until then this is the video as the AI employee handed it in."
+                    : "The AI employee handed the video in without its music as a separate file, so this is its own mix of the voice and the music. This system has not checked the voice in it against the approved take."}
+              </dd>
+            </div>
+            <div>
+              <dt className="adm-label">What it did not check</dt>
+              <dd style={{ margin: 0 }}>The words on screen and the picture. Watch the video through, with the script beside it, before you use it anywhere.</dd>
+            </div>
+          </dl>
+
+          {mayAct && !file.finalPath && file.scorePath && (
+            <div className="ait-actions">
+              <ActionButton action={mixVideoAction} fields={{ id: post.id }} busy="Mixing…" className="pill pill-ghost">
+                {file.checks.mixProblem ? "Try the sound mix again" : "Mix the sound now"}
+              </ActionButton>
+            </div>
+          )}
+          <p className="ait-facts" style={{ marginTop: 14 }}>
+            The file is kept until {file.deleteAfter ? dateTime(file.deleteAfter) : "it is deleted"}, then deleted. Download it before then.{" "}
+            {task && <Link href={`/admin/ai-team/tasks/${task.id}`}>The task that made it</Link>}
+            {file.finalPath && (
+              <>
+                {" · "}
+                <a href={`${address}?made=1&download=1&v=${file.sha256.slice(0, 12)}`}>Download it as it was handed in</a>
+              </>
+            )}
+          </p>
+        </Card>
+      )}
+
+      <Card title="The script" subtitle={`${script.scenes.length} scenes · ${wordsSpoken(script)} spoken words · ${post.narration ? `${post.narration.timings.seconds.toFixed(1)} seconds` : `about ${estimatedSeconds(script)} seconds`}`} style={{ marginTop: 18 }}>
+        <dl style={labelled}>
+          {script.idea && (
+            <div>
+              <dt className="adm-label">The idea</dt>
+              <dd style={{ margin: 0 }}>{script.idea}</dd>
+            </div>
+          )}
+          {script.scenes.map((scene, i) => (
+            <div key={scene.id} style={{ borderTop: "1px solid var(--a-line)", paddingTop: 14 }}>
+              <dt className="adm-label">Scene {i + 1}</dt>
+              <dd style={{ margin: 0, display: "grid", gap: 8 }}>
+                <p style={{ margin: 0 }}>
+                  <strong>The voice says:</strong> {scene.say}
+                </p>
+                <div>
+                  <strong>On screen:</strong>{" "}
+                  {scene.show.length ? (
+                    <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+                      {scene.show.map((line, n) => (
+                        <li key={n}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    "no words"
+                  )}
+                </div>
+                {scene.see && (
+                  <p className="ait-facts" style={{ margin: 0 }}>
+                    What is seen: {scene.see}
+                  </p>
+                )}
+                {scene.move && (
+                  <p className="ait-facts" style={{ margin: 0 }}>
+                    How it moves: {scene.move}
+                  </p>
+                )}
+              </dd>
+            </div>
+          ))}
+          {Object.keys(script.look).length > 0 && (
+            <div style={{ borderTop: "1px solid var(--a-line)", paddingTop: 14 }}>
+              <dt className="adm-label">The look of the whole video</dt>
+              <dd style={{ margin: 0 }}>
+                <ul style={{ margin: 0, paddingLeft: 20 }}>
+                  {Object.entries(script.look).map(([name, note]) => (
+                    <li key={name}>{name === "notes" ? note : `${name}: ${note}`}</li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
+        </dl>
+      </Card>
+
+      {post.state === "script" && mayAct && (
+        <Card title="Approve this script" style={{ marginTop: 18 }}>
+          {ready?.ok ? (
+            <>
+              <p style={{ marginTop: 0 }}>
+                Approving it makes the voice, which costs about {voiceCost === 1 ? "1 cent" : `${voiceCost} cents`}, and gives the video to {ready.maker.name}, an AI employee, with a spending limit of {limit}. A video usually costs $7 to $10 and
+                takes 30 to 50 minutes. Nothing is posted anywhere: you get a file to watch and download.
+              </p>
+              <ApproveScriptForm id={post.id} hash={post.scriptHash} action={approveScriptAction} label="Approve and make the video" />
+            </>
+          ) : (
+            <Notice tone="warn">
+              <span>{ready?.message ?? "A video cannot be started just now."} The script is saved, and can be approved once that is put right.</span>
+            </Notice>
+          )}
+          <div className="ait-actions">
+            <Link href={`/admin/ai-team/videos/${post.id}/edit`} className="pill pill-ghost">
+              Change the script
+            </Link>
+          </div>
+          <Fold summary="Refuse this script" style={{ marginTop: 16 }}>
+            <RefuseScriptForm id={post.id} />
+          </Fold>
+        </Card>
+      )}
+
+      {(post.state === "not_made" || post.state === "ready") && mayAct && (
+        <Card title="Make it again" style={{ marginTop: 18 }}>
+          {ready?.ok ? (
+            <>
+              <p style={{ marginTop: 0 }}>
+                A new attempt from the same approved script and the same voice, as a new task with a spending limit of {limit}. The voice is not made again.
+                {file && " The video you have now is kept, and is shown here until the new one is handed in."}
+              </p>
+              <ActionButton action={makeAgainAction} fields={{ id: post.id }} busy="Starting…" className="pill pill-ghost">
+                Make it again
+              </ActionButton>
+            </>
+          ) : (
+            <Notice tone="warn">
+              <span>{ready?.message ?? "A video cannot be started just now."}</span>
+            </Notice>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}

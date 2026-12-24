@@ -99,12 +99,21 @@ const securityHeaders = (o: { meet: boolean }) => [
 /** Files the branded-graphics renderer reads from disk at run time. */
 const GRAPHICS_FILES = ["./src/assets/fonts/*.ttf", "./public/images/logo/thrivesphere-logo.png"];
 
+/**
+ * The program a video's final sound mix is done with. It is run as a separate program and never
+ * imported, so nothing would bring it along unless it is named here, for the scheduled job and
+ * for the video's own page.
+ */
+const FFMPEG = ["./node_modules/ffmpeg-static/ffmpeg"];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   outputFileTracingIncludes: {
     "/api/admin/marketing/render": GRAPHICS_FILES,
     "/opengraph-image": GRAPHICS_FILES,
     "/blog/\\[slug\\]/opengraph-image*": GRAPHICS_FILES,
+    "/api/cron/ai-team": FFMPEG,
+    "/admin/ai-team/videos/\\[id\\]": FFMPEG,
   },
   experimental: {
     // Next 16.3 keeps Turbopack's build cache in .next/cache, and Vercel

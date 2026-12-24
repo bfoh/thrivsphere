@@ -1,10 +1,10 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { aiEmployees, aiTasks, aiTestCases, aiTestRuns, type AiTestCheck } from "@/db/schema";
+import { aiEmployeeVersions, aiEmployees, aiTasks, aiTestCases, aiTestRuns, type AiTestCheck } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
 import { strangeAddress } from "../addresses";
-import { MOST_TESTS_IN_USE, TASK_BUDGET, TRAINING } from "../config";
+import { MOST_TESTS_IN_USE, TASK_BUDGET, TRAINING, VIDEO } from "../config";
 import type { Db } from "../context";
-import { isFinished } from "../rules";
+import { isFinished, mayUse } from "../rules";
 
 /**
  * Saved tests that do not come from a lesson: a task a person saves as a test, and the starting
@@ -99,13 +99,16 @@ export function checksFrom(wanted: Wanted): AiTestCheck[] | string {
  */
 export async function saveTaskAsTest({ db, now }: Deps, by: string, taskId: string, input: Wanted & { title: string }): Promise<SavedCase> {
   const [task] = await db
-    .select({ employeeId: aiTasks.employeeId, title: aiTasks.title, brief: aiTasks.brief, state: aiTasks.state, testRun: aiTestRuns.id })
+    .select({ employeeId: aiTasks.employeeId, title: aiTasks.title, brief: aiTasks.brief, state: aiTasks.state, testRun: aiTestRuns.id, tools: aiEmployeeVersions.tools })
     .from(aiTasks)
     .leftJoin(aiTestRuns, eq(aiTestRuns.taskId, aiTasks.id))
+    .leftJoin(aiEmployeeVersions, eq(aiEmployeeVersions.id, aiTasks.versionId))
     .where(eq(aiTasks.id, taskId))
     .limit(1);
   if (!task) return no("That task could not be found.");
   if (task.testRun) return no("That was a run of a saved test, so it is one already.");
+  // A saved test is the task done again with nothing filed. A video cannot be made that way, and doing it again would cost as much as the video did.
+  if (task.tools && mayUse({ tools: task.tools }, VIDEO.tool)) return no("A video's task cannot be saved as a test. A video is made again from its own page.");
   if (!isFinished(task.state)) return no("Wait until the task has ended, then save it.");
 
   const title = tidy(input.title) || tidy(task.title).slice(0, TRAINING.title);

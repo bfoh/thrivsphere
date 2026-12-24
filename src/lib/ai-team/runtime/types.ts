@@ -16,12 +16,26 @@ export type EmployeeSpec = {
   model: string;
   effort: string;
   tools: RemoteTool[];
+  /**
+   * `studio`: each of its tasks runs on a computer of its own, new for that task, with the
+   * provider's command and file tools. The computer can reach nothing: no website, no package
+   * registry, nothing of ours. Left out, an AI employee has no computer at all.
+   */
+  computer?: "studio";
+  /** Written guides attached to the record, by the provider's ids for them. Only an AI employee with a computer can open them. */
+  skills?: string[];
 };
+
+/** A file given to a session before it starts. It is read-only there, at /mnt/session/uploads/ and its name. */
+export type SessionFile = { name: string; fileId: string };
+
+/** A file a session wrote to its outputs folder, /mnt/session/outputs/. */
+export type OutputFile = { id: string; name: string; bytes: number };
 
 /** A tool as the model sees it. Calling it only ever asks this application to act. */
 export type RemoteTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 
-export type StartInput = { agentId: string; agentVersion: number; budgetCents: number; taskId: string };
+export type StartInput = { agentId: string; agentVersion: number; budgetCents: number; taskId: string; /** Files to put on the session's computer. Only for an AI employee that has one. */ files?: SessionFile[] };
 
 export type ToolCall = { id: string; name: string; input: unknown };
 export type ToolResult = { toolUseId: string; text: string; isError: boolean };
@@ -47,6 +61,11 @@ export type Progress = {
   /** Where to read from next time. */
   cursor: string | null;
   cost: Cost;
+  /**
+   * The session has done something since the cursor that is not among `events`: work on its own
+   * computer, which is not recorded step by step. It counts as a sign of life.
+   */
+  active?: boolean;
 };
 
 export interface AgentRuntime {
@@ -70,6 +89,14 @@ export interface AgentRuntime {
   listSessions(createdBefore: Date): Promise<{ sessionId: string; createdAt: Date }[]>;
   /** Puts a provider record out of use. It cannot be deleted. */
   retire(agentId: string): Promise<void>;
+  /** Stores a file at the provider, so that sessions can be given it. */
+  uploadFile(name: string, bytes: Buffer): Promise<{ fileId: string }>;
+  /** Deletes a stored file. Safe when it is already gone. */
+  deleteFile(fileId: string): Promise<void>;
+  /** What a session has written to its outputs folder. The files it was given are not among them. */
+  listOutputs(sessionId: string): Promise<OutputFile[]>;
+  /** One of those files. A file larger than `maxBytes` is refused, not read. */
+  downloadOutput(fileId: string, maxBytes: number): Promise<Buffer>;
 }
 
 /**

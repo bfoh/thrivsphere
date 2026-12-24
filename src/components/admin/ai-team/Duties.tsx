@@ -20,7 +20,7 @@ const DAYS = Array.from({ length: 28 }, (_, i) => ordinal(i + 1));
  * have a regular duty. `least`, `most` and `usual` are a task's spending limits for it, in whole
  * US dollars, as the form for giving a task has them.
  */
-export async function Duties({ employeeId, kind, canManage, least, most, usual }: { employeeId: string; kind: "blog" | "request"; canManage: boolean; least: number; most: number; usual: number }) {
+export async function Duties({ employeeId, kind, canManage, least, most, usual }: { employeeId: string; kind: "blog" | "request" | "video"; canManage: boolean; least: number; most: number; usual: number }) {
   const duties = await dutiesOf(getDb(), employeeId);
   const full = duties.length >= DUTIES.perEmployee;
 
@@ -28,7 +28,7 @@ export async function Duties({ employeeId, kind, canManage, least, most, usual }
     <Card id="duties" title="Regular duties" subtitle="A regular duty is the same task given again on a schedule. Each run spends money, up to its limit, and files its result for a person to read.">
       {duties.length === 0 ? (
         <p className="ait-facts" style={{ margin: 0 }}>
-          {kind === "blog" ? "A blog draft needs its own brief each time, so it cannot repeat." : "None yet."}
+          {kind === "blog" ? "A blog draft needs its own brief each time, so it cannot repeat." : kind === "video" ? "A video starts from a script a person approves, so it cannot repeat." : "None yet."}
         </p>
       ) : (
         <ul className="ait-list">
@@ -81,6 +81,7 @@ export async function Duties({ employeeId, kind, canManage, least, most, usual }
       )}
 
       {duties.length > 0 && kind === "blog" && <p className="ait-facts">A blog draft needs its own brief each time, so it cannot repeat. These were set before this AI employee drafted blog posts, and will not start.</p>}
+      {duties.length > 0 && kind === "video" && <p className="ait-facts">A video starts from a script a person approves, so it cannot repeat. These were set before this AI employee made videos, and will not start.</p>}
       {!canManage && kind === "request" && <p className="ait-facts">Only the founder can set or change a regular duty.</p>}
       {canManage &&
         kind === "request" &&

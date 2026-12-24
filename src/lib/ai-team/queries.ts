@@ -3,9 +3,9 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
-import { aiEmployees, aiEmployeeVersions, aiRequests, aiTaskContent, aiTasks, aiTaskSteps, aiTestRuns, aiUsage, blogPosts, users } from "@/db/schema";
+import { aiEmployees, aiEmployeeVersions, aiMediaFiles, aiRequests, aiTaskContent, aiTasks, aiTaskSteps, aiTestRuns, aiUsage, blogPosts, users } from "@/db/schema";
 import { STAFF_ROLES, can, type Capability } from "@/lib/authz";
-import { LEDGER_FEATURE } from "./config";
+import { LEDGER_FEATURE, VIDEO } from "./config";
 import { WITHHELD, handedFigures, mayReadWords, type Viewer } from "./figures-access";
 import { nameOf } from "./person-name";
 import { reportLink, type ResultLink } from "./report-page";
@@ -114,6 +114,8 @@ export async function employeeCards() {
     role: row.role,
     owner: row.owner,
     may: mayList(row.tools),
+    /** It makes videos, so its work starts from a script on the Videos page and not from the task form. */
+    makesVideos: !!row.tools && !!mayUse({ tools: row.tools }, VIDEO.tool),
     monthlyBudgetCents: row.monthlyBudgetCents,
     spentMicroUsd: Number(of(spent, row.id)?.micro ?? 0),
     working: of(open, row.id)?.n ?? 0,
@@ -242,6 +244,8 @@ const taskRow = {
   dryRun: aiTasks.dryRun,
   /** Of those, a run of a saved test. The others are trials. */
   savedTest: sql<boolean>`exists (select 1 from ${aiTestRuns} where ${aiTestRuns.taskId} = ${aiTasks.id})`,
+  /** A video's task: the version that did it holds the ability to hand in a video. It is made again from its video's page, and is not saved as a test. */
+  video: sql<boolean>`exists (select 1 from ${aiEmployeeVersions} v where v."id" = ${aiTasks.versionId} and v."tools"->>${VIDEO.tool} in ('auto', 'ask'))`,
 };
 
 /** What each of these tasks has cost so far: the session and any research, from the ledger. */
@@ -268,6 +272,11 @@ export async function taskList(limit = 100) {
 async function resultLink(ref: string | null): Promise<ResultLink | null> {
   const result = resultOf(ref);
   if (!result) return null;
+  if (result.kind === "video") {
+    // The file's record leads to its video, which is where a person watches and downloads it.
+    const [file] = await getDb().select({ postId: aiMediaFiles.postId }).from(aiMediaFiles).where(eq(aiMediaFiles.id, result.id)).limit(1);
+    return file ? { href: `/admin/ai-team/videos/${file.postId}`, label: "Open the video", note: "Watch it with the sound on before you use it. Nothing has been posted anywhere." } : null;
+  }
   // A report, or what a trial would have filed where that was a report: read on the report page.
   if (result.kind !== "blog_draft") return reportLink({ kind: result.kind, id: result.id });
   const [post] = await getDb().select({ id: blogPosts.id }).from(blogPosts).where(eq(blogPosts.id, result.id)).limit(1);
@@ -350,5 +359,7 @@ export async function assignable() {
     .from(aiEmployees)
     .innerJoin(aiEmployeeVersions, eq(aiEmployeeVersions.id, aiEmployees.currentVersionId))
     .where(and(eq(aiEmployees.status, "on"), eq(aiEmployeeVersions.state, "live")))
-    .orderBy(asc(aiEmployees.createdAt));
+    .orderBy(asc(aiEmployees.createdAt))
+    // One that makes videos is given its work by a script's approval, never from the task form.
+    .then((rows) => rows.filter((e) => !mayUse(e, VIDEO.tool)));
 }

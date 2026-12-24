@@ -6,6 +6,8 @@ import { advanceTask } from "./advance";
 import { recordAiAudit } from "./audit";
 import { DEFAULT_MODEL, ENV, PACE, PROVIDER, aiTeamEnabled } from "./config";
 import type { AiTeamCtx } from "./context";
+import { voiceFromEnv } from "./media/narration";
+import { blobStore } from "./media/store";
 import { anthropicResearcher } from "./research";
 import { verifyResult } from "./results";
 import { ManagedRuntime } from "./runtime/managed";
@@ -36,10 +38,12 @@ export function aiTeamContext(): AiTeamCtx | null {
   const api = anthropic();
   if (!api) return null;
   const db = getDb();
+  const media = mediaDeps();
   return {
     db,
     now: () => new Date(),
     enabled: aiTeamEnabled,
+    media,
     runtime: new ManagedRuntime(api, {
       read: async () => (await readSettings(db)).remoteEnvironmentId,
       save: (id) => saveSettings(db, { remoteEnvironmentId: id }, new Date()),
@@ -48,12 +52,22 @@ export function aiTeamContext(): AiTeamCtx | null {
     audit: (entry) => recordAiAudit(db, entry),
     research: anthropicResearcher(api, DEFAULT_MODEL),
     fetchPage: sitePageFetcher(),
-    verify: (ref) => verifyResult(db, ref),
+    verify: (ref) => verifyResult(db, ref, media.store),
     // The team page shows the same notice from the live figures. Emails to staff come with the full inbox.
     notify: async (notice) => console.warn("[ai-team] spending notice", { level: notice.level }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     pace: PACE,
   };
+}
+
+/** What making videos needs: private file storage, and the voice, which is null until its key is set. */
+export function mediaDeps() {
+  return { store: blobStore(), voice: voiceFromEnv() };
+}
+
+/** What the Videos page's actions need. They write to our own database and storage; the voice is asked only when a script is approved. */
+export function videoDeps() {
+  return { db: getDb(), now: () => new Date(), runtimeName: "managed", ...mediaDeps() };
 }
 
 /** The webhook's signature check, or null when it is not set up. */
