@@ -9,9 +9,23 @@ export function aiTeamEnabled(env: string | undefined = process.env[ENV.enabled]
   return env === "1";
 }
 
+/**
+ * Before launch the area can be kept to named accounts. AI_TEAM_ONLY_FOR holds their user ids,
+ * separated by commas; everyone else sees what they would with the feature off. Empty or unset,
+ * every member of staff the access rules allow sees it. The webhook and the scheduled job belong
+ * to no person, so this does not touch them.
+ */
+export function aiTeamOpenTo(userId: string, env: { enabled?: string; onlyFor?: string } = { enabled: process.env[ENV.enabled], onlyFor: process.env[ENV.onlyFor] }): boolean {
+  if (!aiTeamEnabled(env.enabled)) return false;
+  const named = (env.onlyFor ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+  return named.length === 0 || named.includes(userId);
+}
+
 /** Environment variable names, in one place. Values are never read anywhere but where they are used. */
 export const ENV = {
   enabled: "AI_TEAM_ENABLED",
+  /** User ids, separated by commas. Set before launch only. */
+  onlyFor: "AI_TEAM_ONLY_FOR",
   /** A key from the AI team's own Console workspace, so its spending has its own limit. */
   apiKey: "AI_TEAM_ANTHROPIC_API_KEY",
   /** The signing secret of the webhook endpoint registered in that workspace. */

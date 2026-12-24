@@ -8,7 +8,7 @@ import { users } from "@/db/schema";
 import { getCurrentActor } from "@/lib/session";
 import { can, isStaff } from "@/lib/authz";
 import { navGroupsFor } from "@/lib/admin-nav";
-import { aiTeamEnabled } from "@/lib/ai-team/config";
+import { aiTeamOpenTo } from "@/lib/ai-team/config";
 import { PANES_COOKIE, readPanes } from "@/lib/admin-panes";
 import { roleLabel } from "@/lib/staff-rules";
 import { navCounts } from "@/lib/queries/nav-counts";
@@ -39,7 +39,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     navCounts(actor),
   ]);
 
-  const groups: ShellGroup[] = navGroupsFor(actor, aiTeamEnabled() ? ["ai-team"] : []).map((g) => ({
+  const groups: ShellGroup[] = navGroupsFor(actor, aiTeamOpenTo(actor.userId) ? ["ai-team"] : []).map((g) => ({
     key: g.key,
     label: g.label,
     items: g.items.map((i) => ({

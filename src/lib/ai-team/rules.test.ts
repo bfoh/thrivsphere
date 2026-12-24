@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { aiTeamEnabled } from "./config";
+import { aiTeamEnabled, aiTeamOpenTo } from "./config";
 import { answerMeans } from "./requests";
 import { briefText, budgetAmount, canMove, canonical, configHash, haltReason, hashOf, isFinished, ledgerOutcome, mayStart, mayUse, monthKey, monthStart, retention, spendLevel, versionProblems, type ToolFacts } from "./rules";
 import { TOOLS, remoteTools, toolFacts } from "./tools/registry";
@@ -9,6 +9,20 @@ describe("the developer's switch", () => {
   it("is on only for exactly 1", () => {
     assert.equal(aiTeamEnabled("1"), true);
     for (const off of [undefined, "", "0", "true", "yes", " 1"]) assert.equal(aiTeamEnabled(off), false, String(off));
+  });
+
+  it("can be kept to named accounts before launch", () => {
+    const open = (userId: string, onlyFor?: string, enabled = "1") => aiTeamOpenTo(userId, { enabled, onlyFor });
+    // No names: everyone the access rules allow.
+    for (const none of [undefined, "", " ", " , "]) assert.equal(open("u-1", none), true, String(none));
+    // Names: those accounts and nobody else.
+    assert.equal(open("u-1", "u-1"), true);
+    assert.equal(open("u-2", "u-1"), false);
+    assert.equal(open("u-2", " u-1 , u-2 "), true);
+    assert.equal(open("u-", "u-1"), false);
+    // Named or not, nobody while the feature is off.
+    assert.equal(open("u-1", "u-1", "0"), false);
+    assert.equal(open("u-1", undefined, "0"), false);
   });
 });
 
