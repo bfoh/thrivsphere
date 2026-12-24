@@ -38,7 +38,7 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_lessons", detail: "opened AI team training" });
   const { view, done, then } = await searchParams;
   const tab: LessonView = view === "in_force" || view === "retired" ? view : "proposed";
-  const [stop, rows, proposed, stands] = await Promise.all([stopState(), lessonList(tab), proposedCount(), standing()]);
+  const [stop, rows, proposed, stands] = await Promise.all([stopState(), lessonList(tab, { userId: actor.userId, mayManage: can(actor, "aiteam:manage") }), proposedCount(), standing()]);
   const mayTrain = can(actor, "aiteam:train");
   const said = done && DONE[done] ? [DONE[done], done === "refused" ? "" : (THEN[then ?? ""] ?? "")].filter(Boolean).join(" ") : null;
 

@@ -25,7 +25,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_requests", detail: "opened the AI team inbox" });
   const { view, done } = await searchParams;
   const tab = view === "answered" || view === "developer" ? view : "waiting";
-  const [stop, rows, waiting, developer] = await Promise.all([stopState(), inbox(tab), waitingCount(), developerCount()]);
+  const [stop, rows, waiting, developer] = await Promise.all([stopState(), inbox(tab, { userId: actor.userId, mayManage: can(actor, "aiteam:manage") }), waitingCount(), developerCount()]);
 
   return (
     <div className="adm-page adm-page--narrow ait-page">

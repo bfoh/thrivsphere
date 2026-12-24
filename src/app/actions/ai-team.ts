@@ -9,6 +9,7 @@ import { aiRequests } from "@/db/schema";
 import { advanceTask } from "@/lib/ai-team/advance";
 import { giveTask, runAgain, type Given } from "@/lib/ai-team/assign";
 import type { AiTeamFormState } from "@/lib/ai-team/form-state";
+import { WITHHELD, mayReadRequest } from "@/lib/ai-team/figures-access";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { OWN_ANSWER_MAX, answerRequest, markRead, type Answer } from "@/lib/ai-team/requests";
 import { aiTeamContext, stopDeps, teamDeps } from "@/lib/ai-team/server";
@@ -142,6 +143,8 @@ export async function answerAction(_prev: AiTeamFormState, fd: FormData): Promis
   if (!request) return failed("That item could not be found.");
   // Putting a change into use after its test failed is a training decision, which is the founder's.
   if (request.trigger === "tests_failed" && !can(actor, "aiteam:train")) return failed("Only the founder can decide this.");
+  // A question about a task that was given business figures may repeat them: it is read, and so answered, by the person who gave the task or the founder.
+  if (!(await mayReadRequest(db, id, { userId: actor.userId, mayManage: can(actor, "aiteam:manage") }))) return failed(WITHHELD.answer);
 
   // A rule to save with the answer is checked before anything is saved, so a refusal loses nothing.
   const saving = text(fd, "saveRule") === "1";

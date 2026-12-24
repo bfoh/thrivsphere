@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import { aiEmployees, aiEmployeeVersions, aiRequests, aiTaskContent, aiTasks, aiTaskSteps, aiTestRuns, aiUsage, blogPosts, users } from "@/db/schema";
 import { STAFF_ROLES, can, type Capability } from "@/lib/authz";
 import { LEDGER_FEATURE } from "./config";
+import { WITHHELD, handedFigures, mayReadWords, type Viewer } from "./figures-access";
 import { nameOf } from "./person-name";
 import { reportLink, type ResultLink } from "./report-page";
 import { isKeptReport } from "./reports";
@@ -157,25 +158,34 @@ const requestRow = {
   employee: aiEmployees.name,
   taskId: aiTasks.id,
   taskTitle: aiTasks.title,
+  /** Who gave the task, and whether it was handed figures about the business: these decide who may read an AI employee's words about it. */
+  setBy: aiTasks.setBy,
+  handedFigures: handedFigures(aiTasks.id),
 };
+/** Whether this person may read an inbox item's words. What the system wrote is for everyone. */
+const readable = (row: { raisedBy: string; handedFigures: boolean; setBy: string | null }, viewer: Viewer) => row.raisedBy !== "ai_employee" || mayReadWords(row, viewer);
 
 /**
  * The inbox: what is waiting (soonest deadline first), what has been dealt with (newest first),
  * or the developer's own list (what is still open first).
+ *
+ * An AI employee's question about a task that was handed figures about the business is listed
+ * for everyone, but its words are only for the person who gave the task and the founder.
  */
-export function inbox(view: "waiting" | "answered" | "developer", limit = 50) {
+export async function inbox(view: "waiting" | "answered" | "developer", viewer: Viewer, limit = 50) {
   const waiting = view === "waiting";
   const list = getDb().select(requestRow).from(aiRequests).innerJoin(aiEmployees, eq(aiEmployees.id, aiRequests.employeeId)).leftJoin(aiTasks, eq(aiTasks.id, aiRequests.taskId));
-  if (view === "developer") {
-    return list
-      .where(eq(aiRequests.forDeveloper, true))
-      .orderBy(sql`(${aiRequests.state} = 'open') desc`, desc(aiRequests.createdAt))
-      .limit(limit);
-  }
-  return list
-    .where(and(waiting ? eq(aiRequests.state, "open") : ne(aiRequests.state, "open"), eq(aiRequests.forDeveloper, false)))
-    .orderBy(waiting ? asc(aiRequests.answerBy) : desc(aiRequests.createdAt))
-    .limit(limit);
+  const rows =
+    view === "developer"
+      ? await list
+          .where(eq(aiRequests.forDeveloper, true))
+          .orderBy(sql`(${aiRequests.state} = 'open') desc`, desc(aiRequests.createdAt))
+          .limit(limit)
+      : await list
+          .where(and(waiting ? eq(aiRequests.state, "open") : ne(aiRequests.state, "open"), eq(aiRequests.forDeveloper, false)))
+          .orderBy(waiting ? asc(aiRequests.answerBy) : desc(aiRequests.createdAt))
+          .limit(limit);
+  return rows.map((row) => (readable(row, viewer) ? row : { ...row, ask: WITHHELD.ask }));
 }
 export type InboxRow = Awaited<ReturnType<typeof inbox>>[number];
 
@@ -187,8 +197,8 @@ const stepsOf = (taskId: string) =>
     .where(eq(aiTaskSteps.taskId, taskId))
     .orderBy(asc(aiTaskSteps.seq));
 
-/** One inbox item, with the task it is about and what that task has done so far. */
-export async function inboxItem(id: string) {
+/** One inbox item, with the task it is about and what that task has done so far. `withheld`: its words are not for this person. */
+export async function inboxItem(id: string, viewer: Viewer) {
   const db = getDb();
   const [item] = await db
     .select({
@@ -210,7 +220,10 @@ export async function inboxItem(id: string) {
     .where(eq(aiRequests.id, id))
     .limit(1);
   if (!item) return null;
-  return { ...item, steps: item.taskId ? await stepsOf(item.taskId) : [] };
+  const steps = item.taskId ? await stepsOf(item.taskId) : [];
+  if (readable(item, viewer)) return { ...item, steps, withheld: false };
+  // The question, what it tried, the options it offered and the answer that was picked from them are all the AI employee's words.
+  return { ...item, ask: WITHHELD.ask, tried: null, options: [], recommended: null, answer: null, steps, withheld: true };
 }
 
 const givenBy = alias(users, "given_by");
@@ -297,7 +310,7 @@ export async function taskDetail(id: string, viewer: { userId: string; mayManage
       .orderBy(asc(aiTaskContent.createdAt)),
     costOf([id]),
     resultLink(task.resultRef),
-    db.select({ id: aiRequests.id, ask: aiRequests.ask }).from(aiRequests).where(and(eq(aiRequests.taskId, id), eq(aiRequests.state, "open"))),
+    db.select({ id: aiRequests.id, ask: aiRequests.ask, raisedBy: aiRequests.raisedBy }).from(aiRequests).where(and(eq(aiRequests.taskId, id), eq(aiRequests.state, "open"))),
     task.dryRun ? wouldHaveDrafted(task.resultRef) : null,
     // A person's word to stop this task that has not reached it yet.
     db
@@ -323,7 +336,9 @@ export async function taskDetail(id: string, viewer: { userId: string; mayManage
   const guarded = steps.some((step) => step.tool && TOOLS.find((t) => t.key === step.tool)?.forSetter);
   const withheld = guarded && !viewer.mayManage && viewer.userId !== task.setBy;
   const ended = isFinished(task.state);
-  const base = { ...task, ended, costMicroUsd: cost.get(id) ?? 0, steps, result, requests, stopping: !ended && stopOnItsWay.length > 0 };
+  // A question the AI employee asked may repeat a figure it was handed, so it is withheld like the rest of what it wrote.
+  const asked = requests.map((r) => ({ id: r.id, ask: withheld && r.raisedBy === "ai_employee" ? WITHHELD.ask : r.ask }));
+  const base = { ...task, ended, costMicroUsd: cost.get(id) ?? 0, steps, result, requests: asked, stopping: !ended && stopOnItsWay.length > 0 };
   if (withheld) return { ...base, withheld, content: [], account: null, accountKept: false, wouldFile: null };
   return { ...base, withheld, content, account, accountKept: !!sent, wouldFile };
 }

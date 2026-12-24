@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
 import { aiEmployeeVersions, aiEmployees, aiLessonVersions, aiLessons, aiRequests, aiTasks, aiTestCases, aiTestRuns, users } from "@/db/schema";
+import { WITHHELD, handedFigures, mayReadWords, setterOf, type Viewer } from "../figures-access";
 import { nameOf } from "../queries";
 import { answerWords } from "../requests";
 import { TOOLS, standingInstructions } from "../tools/registry";
@@ -49,7 +50,25 @@ const lessonRow = {
   currentVersion: aiLessons.currentVersion,
   createdAt: aiLessons.createdAt,
   updatedAt: aiLessons.updatedAt,
+  /** The task it came from: who gave it, and whether it was handed figures about the business. These decide who may read what an AI employee wrote there. */
+  sourceSetBy: setterOf(aiLessons.sourceTaskId),
+  sourceHandedFigures: handedFigures(aiLessons.sourceTaskId),
 };
+
+type Row = { currentVersion: number; proposedBy: string; title: string; body: string; sourceQuote: string | null; sourceSetBy: string | null; sourceHandedFigures: boolean };
+/**
+ * A lesson as this person may read it. One that came from a task that was handed figures about
+ * the business carries an AI employee's words from that task: the answer it is quoted from, which
+ * may be an option the AI employee wrote, and its own wording of the rule for as long as no
+ * person has accepted or reworded it (refused, it stays the AI employee's). Those are for the
+ * person who gave the task and the founder. `withheld` says the answer it came from is not shown;
+ * `wordingWithheld` that its wording is not either.
+ */
+function asReadBy<T extends Row>(lesson: T, viewer: Viewer): T & { withheld: boolean; wordingWithheld: boolean } {
+  if (mayReadWords({ handedFigures: lesson.sourceHandedFigures, setBy: lesson.sourceSetBy }, viewer)) return { ...lesson, withheld: false, wordingWithheld: false };
+  const wordingWithheld = lesson.proposedBy === "ai_employee" && lesson.currentVersion === 0;
+  return { ...lesson, sourceQuote: null, ...(wordingWithheld ? { title: WITHHELD.ruleTitle, body: WITHHELD.ruleBody } : {}), withheld: true, wordingWithheld };
+}
 const lessons = () =>
   getDb()
     .select(lessonRow)
@@ -63,11 +82,12 @@ const lessons = () =>
 export type LessonView = "proposed" | "in_force" | "retired";
 
 /** Lessons by where they stand: waiting for a decision (oldest first), in force, or no longer read (refused ones with them). */
-export function lessonList(view: LessonView, limit = 200) {
-  return lessons()
+export async function lessonList(view: LessonView, viewer: Viewer, limit = 200) {
+  const rows = await lessons()
     .where(inArray(aiLessons.state, view === "retired" ? ["retired", "refused"] : [view]))
     .orderBy(view === "proposed" ? asc(aiLessons.createdAt) : desc(aiLessons.updatedAt))
     .limit(limit);
+  return rows.map((row) => asReadBy(row, viewer));
 }
 export type LessonRow = Awaited<ReturnType<typeof lessonList>>[number];
 
@@ -118,10 +138,11 @@ async function testsFor(employeeIds: string[], extra?: { employeeId: string }) {
 }
 
 /** One lesson: where it came from, every wording it has had, its saved test, and what a decision on it would set off. */
-export async function lessonDetail(id: string) {
+export async function lessonDetail(id: string, viewer: Viewer) {
   const db = getDb();
-  const [lesson] = await lessons().where(eq(aiLessons.id, id)).limit(1);
-  if (!lesson) return null;
+  const [found] = await lessons().where(eq(aiLessons.id, id)).limit(1);
+  if (!found) return null;
+  const lesson = asReadBy(found, viewer);
 
   const author = alias(users, "author");
   const [versions, source, cases, everyone] = await Promise.all([
@@ -153,7 +174,7 @@ export async function lessonDetail(id: string) {
     ...lesson,
     versions,
     /** The question and the answer the lesson came from, while they are still kept. */
-    source: source ? { id: source.id, ask: source.ask, askedByAi: source.raisedBy === "ai_employee", answer: answerWords(source) } : null,
+    source: source && !lesson.withheld ? { id: source.id, ask: source.ask, askedByAi: source.raisedBy === "ai_employee", answer: answerWords(source) } : null,
     cases,
     willSave,
     tests,

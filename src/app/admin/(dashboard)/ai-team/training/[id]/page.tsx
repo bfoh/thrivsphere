@@ -34,7 +34,7 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_lessons", entityId: id, detail: "opened something the AI team is taught" });
-  const [{ done, then }, stop, lesson] = await Promise.all([searchParams, stopState(), lessonDetail(id)]);
+  const [{ done, then }, stop, lesson] = await Promise.all([searchParams, stopState(), lessonDetail(id, { userId: actor.userId, mayManage: can(actor, "aiteam:manage") })]);
   if (!lesson) notFound();
 
   const mayTrain = can(actor, "aiteam:train");
@@ -88,6 +88,7 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
       <p className="ait-facts" style={{ marginTop: 0 }}>
         {lessonOrigin(lesson, actor.userId)}.
       </p>
+      {lesson.withheld && <p className="ait-facts">It came from a task that was given figures about the business, so the answer it was taken from is shown only to the person who gave the task and the founder.</p>}
       {lesson.sourceQuote && (
         <blockquote className="ait-quote">
           <p>{lesson.sourceQuote}</p>
@@ -115,7 +116,7 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
       ) : (
         <>
           <h2 className="ait-h">{lesson.kind === "method" ? "The steps" : "Wording"}</h2>
-          {byAi && lesson.currentVersion === 0 ? <Said by={lesson.asker ?? "an AI employee"}>{lesson.body}</Said> : <p className="ait-detail ait-reads">{lesson.body}</p>}
+          {byAi && lesson.currentVersion === 0 && !lesson.wordingWithheld ? <Said by={lesson.asker ?? "an AI employee"}>{lesson.body}</Said> : <p className="ait-detail ait-reads">{lesson.body}</p>}
           {lesson.state === "proposed" && <p className="ait-facts">Only the founder can accept or refuse this.</p>}
         </>
       )}

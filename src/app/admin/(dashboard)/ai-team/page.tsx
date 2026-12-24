@@ -25,7 +25,7 @@ type EmployeeCard = Awaited<ReturnType<typeof employeeCards>>[number];
  */
 export default async function AiTeamPage() {
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_employees", detail: "opened the AI team" });
-  const [stop, overview, cards, figures, waiting, founders, unread] = await Promise.all([stopState(), teamOverview(), employeeCards(), monthFigures(), inbox("waiting", SHOWN), starters(), unreadReports(actor.userId)]);
+  const [stop, overview, cards, figures, waiting, founders, unread] = await Promise.all([stopState(), teamOverview(), employeeCards(), monthFigures(), inbox("waiting", { userId: actor.userId, mayManage: can(actor, "aiteam:manage") }, SHOWN), starters(), unreadReports(actor.userId)]);
   const { spend } = overview;
   const spent = spentOf(spend.spentMicroUsd, spend.capCents);
   const mayManage = can(actor, "aiteam:manage");

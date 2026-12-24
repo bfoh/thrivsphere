@@ -32,14 +32,15 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_requests", entityId: id, detail: "opened an AI team inbox item" });
-  const [stop, item] = await Promise.all([stopState(), inboxItem(id)]);
+  const [stop, item] = await Promise.all([stopState(), inboxItem(id, { userId: actor.userId, mayManage: can(actor, "aiteam:manage") })]);
   if (!item) notFound();
 
   const fromSystem = item.raisedBy === "system";
   const open = item.state === "open";
   // What to do about a failed saved test is a training decision, which is the founder's.
   const decides = item.trigger === "tests_failed";
-  const mayAnswer = can(actor, decides ? "aiteam:train" : "aiteam:answer");
+  // An AI employee's question about a task that was given business figures is for the person who gave the task and the founder.
+  const mayAnswer = !item.withheld && can(actor, decides ? "aiteam:train" : "aiteam:answer");
   const said = answerWords(item);
   // What followed from the answer, for an item that asked something.
   const followed =
@@ -71,7 +72,7 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
         canStop={can(actor, "aiteam:stop")}
       />
 
-      {fromSystem ? <p style={{ margin: 0, fontSize: "var(--fs-md)", lineHeight: 1.5 }}>{item.ask}</p> : <Said by={item.employee}>{item.ask}</Said>}
+      {fromSystem || item.withheld ? <p style={{ margin: 0, fontSize: "var(--fs-md)", lineHeight: 1.5 }}>{item.ask}</p> : <Said by={item.employee}>{item.ask}</Said>}
       {item.forDeveloper && <p className="ait-facts">This is on the developer’s list.</p>}
 
       {!fromSystem && item.tried && (
@@ -109,7 +110,7 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
           <Notice tone="info">
             <span>
               {item.state === "answered"
-                ? `${said ? `Answered: “${said}”` : "Marked as read"}${item.answeredBy ? ` by ${firstName(item.answeredBy)}` : ""}${item.answeredAt ? `, ${dateTime(item.answeredAt)}` : ""}.${said ? followed : ""}`
+                ? `${item.withheld ? "Answered" : said ? `Answered: “${said}”` : "Marked as read"}${item.answeredBy ? ` by ${firstName(item.answeredBy)}` : ""}${item.answeredAt ? `, ${dateTime(item.answeredAt)}` : ""}.${said ? followed : ""}`
                 : (ENDED[item.state] ?? "This is closed.")}
             </span>
           </Notice>

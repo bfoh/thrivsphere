@@ -90,6 +90,7 @@ export default async function GuidePage() {
         points={[
           { lead: "An AI employee asks when a task is unclear or it is stuck.", more: <>Answer in <Link href={`${BASE}/inbox`}>the inbox</Link> and it carries on from your answer. If nobody answers within three days, the task stops.</> },
           { lead: "Answer in your own words here too.", more: "Whatever you write in an answer is read by the AI employee as coming from you, so do not paste in text from somewhere else." },
+          { lead: "Some questions are not for everyone.", more: "A question about a task that was given figures about the business may repeat them, so only the person who gave the task and the founder can read and answer it. Everyone else sees that it is there." },
           { lead: "The system writes to the inbox as well.", more: `It says when a task could not be confirmed, when a spending limit is near, and when a task was stopped because it kept trying things it is not allowed to do (${TASK_LIMITS.refusals} refused steps end a task).` },
         ]}
       />
