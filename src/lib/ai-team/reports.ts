@@ -1,3 +1,4 @@
+import { addressWords, strangeAddress } from "./addresses";
 import type { AiFinding, AiReportBody } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
 
@@ -110,6 +111,9 @@ export function findingsProblems(report: { title: string; pagesChecked: string[]
   }
   const found = personalDataFound(findingsWritten(report.title, report.findings));
   if (found) problems.push(`The report includes ${found}. Take it out.`);
+  // A suggested wording may keep an address the page's own passage already has. Any other leads away from the website.
+  const address = strangeAddress(report.title) ?? report.findings.map((f) => strangeAddress(f.suggestion, f.passage)).find(Boolean);
+  if (address) problems.push(`The report includes ${addressWords(address)}. Take it out.`);
   return [...new Set(problems)];
 }
 
@@ -174,6 +178,8 @@ export function summaryProblems(summary: { title: string; sections: { heading: s
   if (!used.length) problems.push("The summary refers to none of the totals. A summary is written around the figures you were handed.");
   const found = personalDataFound(summaryWritten(summary.title, summary.sections).replace(REFERENCE, " "));
   if (found) problems.push(`The summary includes ${found}. Take it out.`);
+  const address = strangeAddress(summaryWritten(summary.title, summary.sections).replace(REFERENCE, " "));
+  if (address) problems.push(`The summary includes ${addressWords(address)}. Take it out.`);
   return [...new Set(problems)];
 }
 

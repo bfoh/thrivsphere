@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { aiLessons, aiRequests } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
+import { addressWords, strangeAddress } from "../addresses";
 import { TRAINING } from "../config";
 import { answerWords } from "../requests";
 import { defineTool } from "./types";
@@ -38,6 +39,8 @@ export const proposeRule = defineTool({
   async run({ db, now, task, employee }, input) {
     const found = personalDataFound([input.title, input.rule, input.quote].join("\n"));
     if (found) return { ok: false, code: "personal_data", text: `The rule was not proposed: it includes ${found}. Take that out.` };
+    const address = strangeAddress([input.title, input.rule].join("\n"));
+    if (address) return { ok: false, code: "web_address", text: `The rule was not proposed: it includes ${addressWords(address)}. Take that out.` };
 
     // The corrections on this task: what people answered, in their own words or by the option they picked.
     const answered = await db

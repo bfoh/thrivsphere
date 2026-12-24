@@ -2,6 +2,7 @@ import { and, desc, eq, gt } from "drizzle-orm";
 import { z } from "zod";
 import { aiNotes } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
+import { addressWords, strangeAddress } from "../addresses";
 import { NOTES } from "../config";
 import { DAY_MS } from "../rules";
 import { defineTool } from "./types";
@@ -28,6 +29,8 @@ export const saveNote = defineTool({
   async run({ db, now, task, employee }, input) {
     const found = personalDataFound(input.note);
     if (found) return { ok: false, code: "personal_data", text: `The note was not kept: it includes ${found}. Take that out.` };
+    const address = strangeAddress(input.note);
+    if (address) return { ok: false, code: "web_address", text: `The note was not kept: it includes ${addressWords(address)}. Take that out.` };
     if (task.dryRun) return { ok: true, text: "Noted. This is a trial run, so the note was not kept." };
     const [note] = await db
       .insert(aiNotes)

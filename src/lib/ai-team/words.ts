@@ -272,6 +272,7 @@ const REFUSED: Record<string, string> = {
   blog_rules: "the draft did not pass the blog's checks",
   draft_refused: "the draft did not pass the blog's checks",
   personal_data: "it included personal details",
+  web_address: "it included a web address that leads away from this website and the trusted sites",
   research_declined: "the research step declined the question",
   research_failed: "the research step came back with nothing usable",
   already_asked: "it already had a question waiting for an answer",

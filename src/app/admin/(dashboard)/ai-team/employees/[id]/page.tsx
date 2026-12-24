@@ -10,6 +10,8 @@ import { Fold } from "@/components/admin/ai-team/parts";
 import { StandingNotice } from "@/components/admin/ai-team/training";
 import { Empty } from "@/components/admin/RecordUI";
 import { Badge, Card, Notice, Stat, Stats } from "@/components/admin/ui";
+import { getDb } from "@/db";
+import { draftsFiled } from "@/lib/ai-team/activity";
 import { briefKind } from "@/lib/ai-team/assign";
 import { TASK_BUDGET } from "@/lib/ai-team/config";
 import { employeeDetail } from "@/lib/ai-team/employee-queries";
@@ -54,7 +56,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_employees", entityId: id, detail: "opened an AI employee" });
-  const [stop, e, [stands], { done }] = await Promise.all([stopState(), employeeDetail(id), standing(id), searchParams]);
+  const [stop, e, [stands], { done }, drafts] = await Promise.all([stopState(), employeeDetail(id), standing(id), searchParams, draftsFiled(getDb(), id)]);
   if (!e) notFound();
 
   const { employee, version, counts } = e;
@@ -217,6 +219,19 @@ export default async function EmployeePage({ params, searchParams }: { params: P
         <Stat label="Cost of a finished task" value={counts.eachMicroUsd === null ? "–" : dollars(Math.round(counts.eachMicroUsd / 10_000) / 100)} hint="on average" />
       </Stats>
       <p className="ait-facts">These are counts, not a grade. Trials and test runs are left out.</p>
+
+      {drafts.filed > 0 && (
+        <>
+          <h2 className="ait-h">What became of its drafts</h2>
+          <Stats>
+            <Stat label="Published as written" value={drafts.as_written} />
+            <Stat label="Published after a person's changes" value={drafts.after_changes} />
+            <Stat label="Not used" value={drafts.not_used} hint="deleted or archived" />
+            <Stat label="Still with a person" value={drafts.with_a_person} />
+          </Stats>
+          <p className="ait-facts">Read from the blog itself, for the {drafts.filed === 1 ? "one blog draft" : `${drafts.filed} blog drafts`} it has filed. Nothing is published until a person has reviewed and approved it.</p>
+        </>
+      )}
 
       <p className="ait-facts" style={{ marginTop: 20 }}>
         <Link href={`${BASE}/${id}/history`}>History: every version, who made it and why</Link>

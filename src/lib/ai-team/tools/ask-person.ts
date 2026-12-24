@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { aiRequests, aiTaskSteps } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
+import { addressWords, strangeAddress } from "../addresses";
 import { TRAINING } from "../config";
 import { ASK, QUESTION_KINDS, raiseQuestion } from "../requests";
 import { defineTool } from "./types";
@@ -41,6 +42,9 @@ export const askPerson = defineTool({
     if (input.recommended > input.options.length) return { ok: false, code: "bad_input", text: "The option you recommend must be one of the options you gave." };
     const found = personalDataFound([input.question, input.tried ?? "", ...input.options].join("\n"));
     if (found) return { ok: false, code: "personal_data", text: `Your question was not sent: it includes ${found}. Take that out and ask again.` };
+    // A question is read by a person, who may follow an address in it. One that leads away from this website is not passed on.
+    const address = strangeAddress([input.question, input.tried ?? "", ...input.options].join("\n"));
+    if (address) return { ok: false, code: "web_address", text: `Your question was not sent: it includes ${addressWords(address)}. Take that out and ask again.` };
 
     if (task.dryRun) return { ok: true, text: "This is a trial run, so nobody is here to answer. Go with the option you recommended, and say in your account that you did." };
 

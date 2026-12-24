@@ -1,3 +1,4 @@
+import { addressWords, strangeAddress } from "../addresses";
 import { and, eq, like } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -128,6 +129,10 @@ export function draftProblems(c: BlogContent, researchedAddresses: Set<string>):
   problems.push(...linkProblems(c.body, listed));
   const found = personalDataFound(draftText(c));
   if (found) problems.push(`The draft includes ${found}. Take it out.`);
+  // The title and the summary are shown as plain words, and the text may name a website without linking to it.
+  // Either way, a reader is not sent anywhere but this website and the trusted list.
+  const address = strangeAddress(draftText(c));
+  if (address) problems.push(`The draft includes ${addressWords(address)}. Take it out.`);
   return problems;
 }
 

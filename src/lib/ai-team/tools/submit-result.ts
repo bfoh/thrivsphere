@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { addressWords, strangeAddress } from "../addresses";
 import { defineTool } from "./types";
 
 /**
@@ -23,7 +24,10 @@ export const submitResult = defineTool({
   everyone: true,
   always: "Every AI employee needs this: it is how one says it has finished.",
   finishes: "Then call submit_result once, with a short plain account of what you did and anything the reader should check.",
-  async run() {
+  async run(_ctx, input) {
+    // Its account is read by a person. An address that leads away from this website has no place in it. A refused call does not use up the one call a task has.
+    const address = strangeAddress(input.summary);
+    if (address) return { ok: false, code: "web_address", text: `Your account was not recorded: it includes ${addressWords(address)}. Take that out and call submit_result again.` };
     return { ok: true, text: "Recorded. The task will now be checked." };
   },
 });

@@ -10,10 +10,11 @@ export function AiTeamTabs({ waiting, proposed }: { waiting: number; proposed: n
   const path = usePathname() ?? "";
   const under = (href: string) => path === href || path.startsWith(`${href}/`);
   const tabs = [
-    { href: BASE, label: "Overview", current: !under(`${BASE}/inbox`) && !under(`${BASE}/tasks`) && !under(`${BASE}/training`) },
+    { href: BASE, label: "Overview", current: !under(`${BASE}/inbox`) && !under(`${BASE}/tasks`) && !under(`${BASE}/training`) && !under(`${BASE}/activity`) },
     { href: `${BASE}/inbox`, label: "Inbox", current: under(`${BASE}/inbox`), count: waiting, counted: "waiting" },
     { href: `${BASE}/tasks`, label: "Tasks", current: under(`${BASE}/tasks`) },
     { href: `${BASE}/training`, label: "Training", current: under(`${BASE}/training`), count: proposed, counted: "proposed" },
+    { href: `${BASE}/activity`, label: "Activity and cost", current: under(`${BASE}/activity`) },
   ];
   return (
     <nav aria-label="AI team" className="adm-subnav">
