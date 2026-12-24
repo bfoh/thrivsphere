@@ -1,0 +1,130 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
+import { Card } from "@/components/admin/ui";
+import { TASK_LIMITS } from "@/lib/ai-team/config";
+import { requireAiTeam } from "@/lib/ai-team/guard";
+import { stopState } from "@/lib/ai-team/queries";
+import { can } from "@/lib/authz";
+
+export const metadata: Metadata = { title: "Working with the AI team", robots: { index: false, follow: false } };
+
+type Point = { lead: string; more: React.ReactNode };
+
+/** One part of the guide: a heading, who may do it, and a few points. */
+function Part({ title, who, points }: { title: string; who?: string; points: Point[] }) {
+  return (
+    <>
+      <h2 className="ait-h">{title}</h2>
+      {who && <p className="ait-sub">{who}</p>}
+      <Card>
+        <ul className="ait-list">
+          {points.map((point) => (
+            <li key={point.lead}>
+              <strong>{point.lead}</strong>
+              <small>{point.more}</small>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </>
+  );
+}
+
+const BASE = "/admin/ai-team";
+
+/** A short guide for staff: hiring, giving tasks, the inbox, reading what is filed, training and stopping. */
+export default async function GuidePage() {
+  const actor = await requireAiTeam("aiteam:view", { entity: "ai_settings", detail: "opened the AI team guide" });
+  const stop = await stopState();
+
+  return (
+    <div className="adm-page ait-page">
+      <AiTeamHead
+        title="Working with the AI team"
+        description="AI employees prepare drafts, checks and reports. They cannot publish or send anything, and they never see anything about a client. A person reads everything before it is used."
+        back={{ href: BASE, label: "AI team" }}
+        stop={stop}
+        viewerId={actor.userId}
+        canStop={can(actor, "aiteam:stop")}
+      />
+
+      <Part
+        title="Stopping"
+        who="The founder and admins can stop. Only the founder can start the team again."
+        points={[
+          { lead: "Stop all is at the top of every AI team page.", more: "It stops every task at once, and no new task starts until the founder starts the team again." },
+          { lead: "If in doubt, stop first and ask afterwards.", more: "Stopping removes nothing that was already filed. A task that was stopped can be run again later." },
+          { lead: "To stop one AI employee, open it and choose Pause or Switch off.", more: "The others carry on." },
+        ]}
+      />
+
+      <Part
+        title="Hiring"
+        who="The founder hires."
+        points={[
+          { lead: "Choose a ready-made AI employee, or set one up yourself.", more: <>Start from <Link href={BASE}>the AI team page</Link>. A ready-made one comes with its role, its abilities and its limits already set.</> },
+          { lead: "It starts switched off. Run a trial before you switch it on.", more: "A trial does the whole task and files nothing: what it would have filed is kept with the trial for you to read. A trial costs money like any task." },
+          { lead: "Give it only the abilities it needs.", more: "Its page lists everything it may do. It can do nothing that is not on that list." },
+          { lead: "Everyone who can use the AI team is told by email.", more: "An email goes out when an AI employee is hired, switched on or changed, and says if a change gave it more reach." },
+        ]}
+      />
+
+      <Part
+        title="Giving a task"
+        who="The founder and admins give tasks."
+        points={[
+          { lead: "Open the AI employee and choose Give a task.", more: "A blog draft has its own brief. Other AI employees take a plain request." },
+          { lead: "Never put anything about a client or anyone else in a task.", more: "No names, email addresses or phone numbers. A task that holds them is refused, and nothing is sent." },
+          { lead: "Write the task in your own words.", more: "Do not paste text from an email or a website into a task. An AI employee reads everything in a task as coming from you." },
+          { lead: "Every task has a spending limit, and stops when it reaches it.", more: "Each AI employee also has a limit for the month, and so does the whole team." },
+          { lead: "Each AI employee can be given only so many tasks a week.", more: "This keeps what it files down to what a person can read properly." },
+          { lead: "A regular duty gives the same task again on a schedule.", more: "Set one on the AI employee's page. Each run spends money, up to its limit." },
+        ]}
+      />
+
+      <Part
+        title="The inbox"
+        who="The founder and admins answer."
+        points={[
+          { lead: "An AI employee asks when a task is unclear or it is stuck.", more: <>Answer in <Link href={`${BASE}/inbox`}>the inbox</Link> and it carries on from your answer. If nobody answers within three days, the task stops.</> },
+          { lead: "Answer in your own words here too.", more: "Whatever you write in an answer is read by the AI employee as coming from you, so do not paste in text from somewhere else." },
+          { lead: "The system writes to the inbox as well.", more: `It says when a task could not be confirmed, when a spending limit is near, and when a task was stopped because it kept trying things it is not allowed to do (${TASK_LIMITS.refusals} refused steps end a task).` },
+        ]}
+      />
+
+      <Part
+        title="Reading what it files"
+        points={[
+          { lead: "Done means the system checked that something was filed. It does not mean the work is good.", more: "Not confirmed means the AI employee said it had finished and the system found nothing it could confirm." },
+          { lead: "A blog draft goes to the blog as a draft, marked as an AI draft.", more: "It goes through the same review as any post. Read it, open each source, and send it for review. Nobody approves their own post." },
+          { lead: "A findings report quotes each passage word for word from the page.", more: "It changes nothing on the website. Decide what to do with each finding yourself." },
+          { lead: "In a summary, every figure is the system's own.", more: "The AI employee writes the words around the figures. It cannot type a number of its own." },
+          { lead: "Read an AI employee's own account as its opinion.", more: "The record is the step-by-step list on the task's page, which the system writes." },
+          { lead: "Once a week, read two or three finished tasks for each AI employee from start to end.", more: <>The counts on <Link href={`${BASE}/activity`}>Activity and cost</Link> say how much was done and what it cost, not how good it was.</> },
+        ]}
+      />
+
+      <Part
+        title="Training"
+        who="The founder trains."
+        points={[
+          { lead: "When your answer corrects an AI employee, it may propose a rule for next time.", more: <>Proposals wait on <Link href={`${BASE}/training`}>the Training page</Link>, each beside the words of yours it came from. Accept it, reword it or refuse it. Nothing it proposes applies until you accept it.</> },
+          { lead: "You can teach it a fact, a rule or a method yourself.", more: "Write it plainly, and leave out anything about a person." },
+          { lead: "Where an AI employee has saved tests, a change is tried against them first.", more: "It comes into use when they pass, and the inbox says either way. Running the tests costs money." },
+        ]}
+      />
+
+      <Part
+        title="What an AI employee can never do"
+        points={[
+          { lead: "Publish, approve or schedule anything.", more: "It files drafts and reports. A person does the rest." },
+          { lead: "Send an email or a message to anyone.", more: "It has no way to. The only emails about the AI team are the ones the system sends to staff when a person hires or changes an AI employee." },
+          { lead: "See a client's record, name or contact details.", more: "Nothing about a client is ever handed to it, and what clients wrote on the website, such as reviews, is left out of the pages it reads." },
+          { lead: "Change its own instructions, abilities or limits.", more: "Only the founder can, and every change is kept in its history." },
+          { lead: "Send people to another website.", more: "A web address is refused in anything it writes for people, unless it is this website's or one of the trusted sites." },
+        ]}
+      />
+    </div>
+  );
+}

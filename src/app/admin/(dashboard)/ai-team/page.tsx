@@ -37,7 +37,11 @@ export default async function AiTeamPage() {
     <div className="adm-page ait-page">
       <AiTeamHead
         title="AI team"
-        description="AI employees prepare drafts, checks and reports. A person approves anything before it is used."
+        description={
+          <>
+            AI employees prepare drafts, checks and reports. A person approves anything before it is used. <Link href="/admin/ai-team/guide">How to work with the AI team</Link>
+          </>
+        }
         stop={stop}
         viewerId={actor.userId}
         canStop={can(actor, "aiteam:stop")}
