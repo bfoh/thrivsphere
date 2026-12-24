@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { aiTeamEnabled, aiTeamOpenTo } from "./config";
 import { answerMeans } from "./requests";
 import { briefText, budgetAmount, canMove, canonical, configHash, haltReason, hashOf, isFinished, ledgerOutcome, mayStart, mayUse, monthKey, monthStart, retention, spendLevel, versionProblems, type ToolFacts } from "./rules";
+import { TEMPLATES } from "./templates";
 import { TOOLS, remoteTools, toolFacts } from "./tools/registry";
 
 describe("the developer's switch", () => {
@@ -69,10 +70,38 @@ describe("saving a version", () => {
     assert.match(versionProblems({ read_enquiry: "ask", save_note: "auto" }, known).join(" "), /cannot both/);
     assert.deepEqual(versionProblems({ read_enquiry: "auto", read_site: "auto", file_draft: "off" }, known), []);
   });
-  it("passes for the tools this system has today", () => {
+  it("refuses reading the business's figures together with writing that other people read", () => {
+    const figures: ToolFacts[] = [
+      { key: "get_totals", loosest: "auto", changes: "nothing", forSetter: true },
+      { key: "file_summary", loosest: "auto", changes: "files_report", forSetter: true },
+      { key: "file_findings", loosest: "auto", changes: "files_report" },
+      { key: "file_draft", loosest: "auto", changes: "files_draft" },
+      { key: "save_note", loosest: "auto", changes: "own_notes" },
+      { key: "read_notes", loosest: "auto", changes: "nothing" },
+      { key: "ask_person", loosest: "auto", changes: "raises_request" },
+    ];
+    // The report writer's own set: the figures, a summary of them, and a question to a person.
+    assert.deepEqual(versionProblems({ get_totals: "auto", file_summary: "auto", ask_person: "auto", read_notes: "auto" }, figures), []);
+    for (const other of ["file_findings", "file_draft", "save_note"]) {
+      assert.match(versionProblems({ get_totals: "auto", [other]: "auto" }, figures).join(" "), new RegExp(`cannot both read the business's figures \\(get_totals\\) and file or keep words that other people read \\(${other}\\)`), other);
+      assert.match(versionProblems({ file_summary: "auto", [other]: "auto" }, figures).join(" "), /cannot both read the business's figures/, other);
+      assert.deepEqual(versionProblems({ get_totals: "auto", [other]: "off" }, figures), []);
+    }
+    // Without the figures, each of them is allowed.
+    assert.deepEqual(versionProblems({ file_findings: "auto", file_draft: "auto", save_note: "auto" }, figures), []);
+  });
+  it("passes for every ready-made role, and no tool this system has returns an outsider's own words", () => {
     const facts = toolFacts(TOOLS);
-    assert.deepEqual(versionProblems(Object.fromEntries(facts.map((t) => [t.key, t.loosest])), facts), []);
     assert.equal(facts.some((t) => t.rawOutsiderText), false);
+    assert.ok(TEMPLATES.length >= 3);
+    for (const template of TEMPLATES) assert.deepEqual(versionProblems(template.tools, facts), [], template.key);
+  });
+  it("names the real abilities that cannot go with the business's figures", () => {
+    const facts = toolFacts(TOOLS);
+    const all = Object.fromEntries(facts.map((t) => [t.key, t.loosest]));
+    const [problem, ...rest] = versionProblems(all, facts);
+    assert.deepEqual(rest, []);
+    assert.equal(problem, "One AI employee cannot both read the business's figures (get_business_totals, file_summary) and file or keep words that other people read (file_blog_draft, file_findings, save_note).");
   });
 });
 

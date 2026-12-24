@@ -106,6 +106,11 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
           <p className="ait-sub">
             {byAi ? `${lesson.asker ?? "An AI employee"} wrote this wording from the answer above. ` : ""}Change it until it says what you mean. Nothing changes until you accept it.
           </p>
+          {byAi && lesson.sourceHandedFigures && (
+            <p className="ait-facts">
+              The task this came from was given figures about the business. Once you accept it, everyone who can open Training can read this wording and the name of its saved test, so take any figure out of it first.
+            </p>
+          )}
           <LessonForm mode="accept" {...form} willSave={lesson.willSave} />
           <div className="ait-actions" style={{ marginTop: 20 }}>
             <ActionButton action={refuseLessonAction} fields={{ id: lesson.id }} busy="Saving…" className="pill pill-ghost">

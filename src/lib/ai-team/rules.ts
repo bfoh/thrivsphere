@@ -96,14 +96,22 @@ export type ToolFacts = {
   /** Returns text an outsider wrote, as they wrote it. */
   rawOutsiderText?: boolean;
   changes: string;
+  /** What it hands over or takes is the business's figures, which are for the person who gave the task. */
+  forSetter?: boolean;
 };
+
+/** What a tool changes when what it writes is read by other people, or by a later task that someone else gave. */
+const READ_BY_OTHERS = new Set(["files_draft", "files_report", "own_notes"]);
 
 /**
  * Why a set of tool settings may not be saved. Empty when it may.
  *
- * Two rules. No tool is set looser than its ceiling. And no AI employee holds both a tool that
+ * Three rules. No tool is set looser than its ceiling. No AI employee holds both a tool that
  * returns an outsider's own words and a tool that changes anything: text that can carry
- * instructions is kept away from the ability to act on them.
+ * instructions is kept away from the ability to act on them. And no AI employee holds both a tool
+ * that hands it the business's figures and a tool whose writing other people read: a draft, a
+ * findings report, a note kept for later tasks. What it writes about the figures goes only where
+ * the rule on who may read it is kept (figures-access.ts), which is a summary and its questions.
  */
 export function versionProblems(tools: ToolSettings, known: ToolFacts[]): string[] {
   const problems: string[] = [];
@@ -126,6 +134,11 @@ export function versionProblems(tools: ToolSettings, known: ToolFacts[]): string
   const acts = granted.filter((t) => t.changes !== "nothing").map((t) => t.key);
   if (reads.length && acts.length) {
     problems.push(`One AI employee cannot both read an outsider's own words (${reads.join(", ")}) and change things (${acts.join(", ")}).`);
+  }
+  const figures = granted.filter((t) => t.forSetter).map((t) => t.key);
+  const carries = granted.filter((t) => !t.forSetter && READ_BY_OTHERS.has(t.changes)).map((t) => t.key);
+  if (figures.length && carries.length) {
+    problems.push(`One AI employee cannot both read the business's figures (${figures.join(", ")}) and file or keep words that other people read (${carries.join(", ")}).`);
   }
   return problems;
 }

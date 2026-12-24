@@ -9,6 +9,7 @@ import { ASK, STOP_ASKED, answerForModel, answerMeans, raiseSystemRequest, type 
 import { OPEN_STATES, briefText, canMove, haltReason, isFinished, mayStart, mayUse, retention, sessionBudgetCents, type EndState, type Reason, type TaskState } from "./rules";
 import { RuntimeError, type Cost, type NormalisedEvent, type ToolCall, type ToolResult } from "./runtime/types";
 import { readSettings } from "./settings";
+import { withdrawLateStop } from "./stop";
 import { recordSessionCost, spendFor } from "./spend";
 import { askPerson } from "./tools/ask-person";
 import { finishLines, remoteTools, standingInstructions } from "./tools/registry";
@@ -660,6 +661,8 @@ async function finish(run: Run, loaded: Loaded, to: EndState, reason: Reason, ch
       .update(aiRequests)
       .set({ state: "cancelled" })
       .where(and(eq(aiRequests.taskId, task.id), eq(aiRequests.state, "open"), sql`jsonb_array_length(${aiRequests.options}) > 0`)),
+    // A person's word to stop this task that was not what ended it came too late. It is withdrawn, so it is not kept as a record that the task was stopped.
+    reason === "stopped_by_person" ? null : withdrawLateStop(ctx.db, task.id, at),
     recordSessionCost(ctx.db, at, ended, version.model, cost),
     note(run, "state", ENDED[to], reason),
     ctx.audit({ aiEmployeeId: employee.id, action: "update", entity: "ai_tasks", entityId: task.id, detail: `task ${to}: ${reason}` }),

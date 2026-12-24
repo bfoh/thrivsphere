@@ -52,6 +52,17 @@ export async function startAgain(deps: Pick<Deps, "db" | "now">, actor: Actor): 
 export type StoppedOne = { ok: true; ended: boolean } | { ok: false; message: string };
 
 /**
+ * A word to stop one task that has not reached it is withdrawn. Called when the task has ended
+ * some other way: because everything was stopped, because it finished, because a question went
+ * unanswered. What stopped a task is then always what its record says.
+ */
+export const withdrawLateStop = (db: Db, taskId: string, at: Date) =>
+  db
+    .update(aiRequests)
+    .set({ state: "cancelled", deliveredAt: at })
+    .where(and(eq(aiRequests.taskId, taskId), eq(aiRequests.trigger, STOP_ASKED), eq(aiRequests.state, "answered"), isNull(aiRequests.deliveredAt)));
+
+/**
  * Stop one task. Open to anyone who may stop them all, and never waits for a reason.
  *
  * The person's word is stored first, the way every answer to a task is: answered, and not yet
@@ -98,5 +109,9 @@ export async function stopTask(deps: Deps, actor: Actor, taskId: string): Promis
   // The word is stored, so the task stops even if this look at it fails: the scheduled job looks again.
   await deps.advance(taskId).catch((err) => console.error("[ai-team] could not stop a task", { taskId, err }));
   const after = await state();
-  return { ok: true, ended: !after || isFinished(after.state) };
+  const ended = !after || isFinished(after.state);
+  // The task may have ended some other way in the moment between the check above and the word being stored.
+  // A word that reached the task is marked as delivered and is left alone here; one that did not is withdrawn.
+  if (ended) await withdrawLateStop(deps.db, taskId, deps.now());
+  return { ok: true, ended };
 }

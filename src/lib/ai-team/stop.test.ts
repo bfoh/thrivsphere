@@ -6,6 +6,7 @@ import { advanceTask } from "./advance";
 import { recordAiAudit } from "./audit";
 import type { Db } from "./context";
 import { STOP_ASKED } from "./requests";
+import { saveSettings } from "./settings";
 import { saveStopReason, startAgain, stopAll, stopTask } from "./stop";
 import { aiWorld } from "./testing/setup";
 
@@ -250,6 +251,47 @@ describe("stop one task", () => {
       console.error = errors;
     }
     assert.equal((await w.advance(task.id)).state, "stopped");
+  });
+
+  it("withdraws the word when the task ends another way first, so nothing says a person stopped it", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "everything stops" });
+    w.runtime.script({ pause: true });
+    await w.advance(task.id);
+    // Everything was stopped a moment ago, and this task has not been looked at since.
+    await saveSettings(w.db, { stoppedAt: w.clock.now, stoppedBy: dana.userId, stopReason: null }, w.clock.now);
+
+    assert.deepEqual(await stopTask(deps(), dana, task.id), { ok: true, ended: true });
+    const after = await w.task(task.id);
+    assert.deepEqual([after.state, after.stateReason], ["stopped", "stop_all"]);
+    const [word, ...more] = await words(task.id);
+    assert.deepEqual(more, []);
+    assert.equal(word.state, "cancelled");
+    assert.ok(word.deliveredAt);
+  });
+
+  it("withdraws the word when the task had ended in the moment before it was stored", async () => {
+    const dana = await w.staff("dana", "admin");
+    const task = await w.give(await w.hire(), { title: "finishing" });
+    w.runtime.script({ pause: true });
+    await w.advance(task.id);
+    // Another call finishes the task between the check and the word being stored: the look that follows finds it ended.
+    const justEnded = {
+      ...deps(),
+      advance: async () => {
+        await w.db.update(w.schema.aiTasks).set({ state: "done", stateReason: "verified", finishedAt: w.clock.now }).where(eq(w.schema.aiTasks.id, task.id));
+        return { did: "ended" };
+      },
+    };
+    assert.deepEqual(await stopTask(justEnded, dana, task.id), { ok: true, ended: true });
+    assert.equal((await w.task(task.id)).state, "done");
+    const [word] = await words(task.id);
+    assert.equal(word.state, "cancelled");
+    // A word that did reach its task is left as the record of who stopped it.
+    const other = await w.give(await w.hire({ name: "Second" }), { title: "stopped by a person" });
+    await stopTask(deps(), dana, other.id);
+    const [kept] = await words(other.id);
+    assert.equal(kept.state, "answered");
   });
 
   it("says so for a task that has ended or does not exist, and stores nothing", async () => {

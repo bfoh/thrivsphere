@@ -1,7 +1,7 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { aiEmployees, aiLessonVersions, aiLessons, aiTasks, aiTestCases, type AiTestCheck } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
-import { TRAINING } from "../config";
+import { MOST_TESTS_IN_USE, TRAINING } from "../config";
 import type { Db } from "../context";
 import type { LessonKind } from "./compile";
 
@@ -201,8 +201,19 @@ export async function restoreLesson(deps: Deps, by: string, lessonId: string, nu
   return { ok: true, lessonId, employeeIds: await reached(db, lesson.employeeId), label: labelOf(old) };
 }
 
-/** Stop using a saved test, or use it again. Its past runs are kept. */
-export async function setCaseActive({ db }: Deps, caseId: string, active: boolean): Promise<boolean> {
-  const rows = await db.update(aiTestCases).set({ active }).where(eq(aiTestCases.id, caseId)).returning({ id: aiTestCases.id });
-  return rows.length > 0;
+/**
+ * Stop using a saved test, or use it again. Its past runs are kept. One is not put back into use
+ * when its AI employee already has as many in use as it may: `full`.
+ */
+export async function setCaseActive({ db }: Deps, caseId: string, active: boolean): Promise<"done" | "missing" | "full"> {
+  // The table is named in full inside the count: left to itself, a column there would be read as the inner table's.
+  const room = sql`(${aiTestCases.active} or (select count(*) from "ai_test_cases" c where c."employee_id" = "ai_test_cases"."employee_id" and c."active") < ${MOST_TESTS_IN_USE})`;
+  const rows = await db
+    .update(aiTestCases)
+    .set({ active })
+    .where(and(eq(aiTestCases.id, caseId), active ? room : undefined))
+    .returning({ id: aiTestCases.id });
+  if (rows.length) return "done";
+  const [there] = await db.select({ id: aiTestCases.id }).from(aiTestCases).where(eq(aiTestCases.id, caseId)).limit(1);
+  return there ? "full" : "missing";
 }

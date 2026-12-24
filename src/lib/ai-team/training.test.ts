@@ -617,7 +617,7 @@ describe("saved tests", () => {
   it("skips a test that is no longer in use", async () => {
     const { id } = await taughtFromATask();
     const [saved] = await w.db.select().from(w.schema.aiTestCases);
-    assert.equal(await setCaseActive(deps(), saved.id, false), true);
+    assert.equal(await setCaseActive(deps(), saved.id, false), "done");
     const brought = await bringUpToDate(deps(), id, founder, { test: true, reason: "Accepted." });
     assert.equal(brought.ok && brought.state, "live");
     assert.equal((await live(id)).reason, "Accepted.");

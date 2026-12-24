@@ -3,6 +3,7 @@ import "server-only";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { aiEmployees, aiReports, aiTasks, users, type AiReportBody } from "@/db/schema";
+import { handedFigures } from "./figures-access";
 import { nameOf } from "./person-name";
 import { isKeptReport } from "./reports";
 import { trialContent } from "./results";
@@ -50,13 +51,19 @@ export type ReportView = {
   forName: string | null;
   createdAt: Date;
   readAt: Date | null;
+  /**
+   * It holds the business's figures, or was written in a task that was handed them: a summary
+   * always, and any other report whose task read the figures. It is for the person it was written
+   * for and for whoever may manage the AI team.
+   */
+  figures: boolean;
 };
 
 /** One report as the page shows it. Null when there is none with that id. */
 export async function reportView(id: string): Promise<ReportView | null> {
   const db = getDb();
   const [filed] = await db
-    .select({ report: aiReports, employee: aiEmployees.name, taskTitle: aiTasks.title, forName: nameOf(users) })
+    .select({ report: aiReports, employee: aiEmployees.name, taskTitle: aiTasks.title, forName: nameOf(users), handedFigures: handedFigures(aiTasks.id) })
     .from(aiReports)
     .innerJoin(aiTasks, eq(aiTasks.id, aiReports.taskId))
     .innerJoin(aiEmployees, eq(aiEmployees.id, aiReports.employeeId))
@@ -66,12 +73,12 @@ export async function reportView(id: string): Promise<ReportView | null> {
   if (filed) {
     const { report } = filed;
     if ((report.kind !== "findings" && report.kind !== "summary") || report.body?.kind !== report.kind) return null;
-    return { id: report.id, trial: false, kind: report.kind, title: report.title, body: report.body, employee: filed.employee, taskId: report.taskId, taskTitle: filed.taskTitle, forUser: report.forUser, forName: filed.forName, createdAt: report.createdAt, readAt: report.readAt };
+    return { id: report.id, trial: false, kind: report.kind, title: report.title, body: report.body, employee: filed.employee, taskId: report.taskId, taskTitle: filed.taskTitle, forUser: report.forUser, forName: filed.forName, createdAt: report.createdAt, readAt: report.readAt, figures: report.kind === "summary" || filed.handedFigures };
   }
 
   // Nothing filed under that id. It may be the task of a trial, which kept what it would have filed.
   const [task] = await db
-    .select({ id: aiTasks.id, title: aiTasks.title, setBy: aiTasks.setBy, createdAt: aiTasks.createdAt, employee: aiEmployees.name, forName: nameOf(users) })
+    .select({ id: aiTasks.id, title: aiTasks.title, setBy: aiTasks.setBy, createdAt: aiTasks.createdAt, employee: aiEmployees.name, forName: nameOf(users), handedFigures: handedFigures(aiTasks.id) })
     .from(aiTasks)
     .innerJoin(aiEmployees, eq(aiEmployees.id, aiTasks.employeeId))
     .leftJoin(users, eq(users.id, aiTasks.setBy))
@@ -80,7 +87,7 @@ export async function reportView(id: string): Promise<ReportView | null> {
   if (!task) return null;
   const kept = await trialContent(db, task.id);
   if (!isKeptReport(kept)) return null;
-  return { id: task.id, trial: true, kind: kept.report.kind, title: kept.report.title, body: kept.report.body, employee: task.employee, taskId: task.id, taskTitle: task.title, forUser: task.setBy, forName: task.forName, createdAt: task.createdAt, readAt: null };
+  return { id: task.id, trial: true, kind: kept.report.kind, title: kept.report.title, body: kept.report.body, employee: task.employee, taskId: task.id, taskTitle: task.title, forUser: task.setBy, forName: task.forName, createdAt: task.createdAt, readAt: null, figures: kept.report.kind === "summary" || task.handedFigures };
 }
 
 /** The reports written for one person that they have not opened yet, newest first. */
@@ -109,8 +116,9 @@ export const REPORTS_SHOWN = 200;
 /**
  * Every report that was filed, newest first. A trial files nothing, so none is here.
  *
- * A summary holds figures about the business, so it is for the person it was written for and for
- * whoever may manage the AI team. Everyone else sees that it exists, without its title.
+ * A summary holds figures about the business, and so may any report whose task was handed them.
+ * Each is for the person it was written for and for whoever may manage the AI team. Everyone else
+ * sees that it exists, without its title.
  */
 export async function reportList(viewer: { userId: string; mayManage: boolean }) {
   const rows = await getDb()
@@ -124,14 +132,15 @@ export async function reportList(viewer: { userId: string; mayManage: boolean })
       forName: nameOf(users),
       createdAt: aiReports.createdAt,
       readAt: aiReports.readAt,
+      handedFigures: handedFigures(aiReports.taskId),
     })
     .from(aiReports)
     .innerJoin(aiEmployees, eq(aiEmployees.id, aiReports.employeeId))
     .leftJoin(users, eq(users.id, aiReports.forUser))
     .orderBy(desc(aiReports.createdAt))
     .limit(REPORTS_SHOWN + 1);
-  return rows.map(({ title, ...row }) => {
-    const mayRead = row.kind !== "summary" || viewer.mayManage || row.forUser === viewer.userId;
+  return rows.map(({ title, handedFigures: handed, ...row }) => {
+    const mayRead = (row.kind !== "summary" && !handed) || viewer.mayManage || row.forUser === viewer.userId;
     return { ...row, mayRead, title: mayRead ? title : null, mine: row.forUser === viewer.userId };
   });
 }

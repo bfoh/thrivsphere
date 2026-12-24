@@ -62,7 +62,7 @@ export function standingInstructions(version: { instructions: string; tools: Too
 }
 
 /** The facts the version checks need (rules.ts). */
-export const toolFacts = (tools: ToolDef[]): ToolFacts[] => tools.map((t) => ({ key: t.key, loosest: t.loosest, rawOutsiderText: t.rawOutsiderText, changes: t.changes }));
+export const toolFacts = (tools: ToolDef[]): ToolFacts[] => tools.map((t) => ({ key: t.key, loosest: t.loosest, rawOutsiderText: t.rawOutsiderText, changes: t.changes, forSetter: t.forSetter }));
 
 /** The tools one version may use, as the model is shown them. A tool that is off is never mentioned. */
 export function remoteTools(settings: ToolSettings, tools: ToolDef[]): RemoteTool[] {

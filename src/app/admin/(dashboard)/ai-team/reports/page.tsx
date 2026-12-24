@@ -52,7 +52,7 @@ export default async function ReportsPage() {
                   return (
                     <tr key={r.id}>
                       <td data-label="Report">
-                        {r.mayRead ? <Link href={`/admin/ai-team/reports/${r.id}`}>{maskContacts(r.title ?? "Report")}</Link> : <span>A summary of the business. Only the person it was written for and the founder can open it.</span>}
+                        {r.mayRead ? <Link href={`/admin/ai-team/reports/${r.id}`}>{maskContacts(r.title ?? "Report")}</Link> : <span>{r.kind === "summary" ? "A summary of the business." : "A report written with the business's figures."} Only the person it was written for and the founder can open it.</span>}
                       </td>
                       <td data-label="Kind">
                         <Badge tone="info">{r.kind === "summary" ? "Summary" : "Findings"}</Badge>

@@ -46,7 +46,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
 
   const forWhom = report.forUser === actor.userId ? "you" : (firstName(report.forName) ?? "someone who has left");
   // A summary holds the business's figures. It is for the person who asked for it, and for whoever runs the AI team.
-  const mayRead = report.kind === "findings" || report.forUser === actor.userId || can(actor, "aiteam:manage");
+  const mayRead = !report.figures || report.forUser === actor.userId || can(actor, "aiteam:manage");
   if (mayRead && !report.trial && report.forUser === actor.userId && !report.readAt) await markReportRead(report.id, actor.userId, new Date());
 
   const body = report.body;
@@ -79,7 +79,9 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
       {!mayRead && (
         <div style={{ marginTop: 14 }}>
           <Notice tone="info">
-            <span>This summary was written for {forWhom}. It holds figures about the business, so only the person it was written for and the founder can open it.</span>
+            <span>
+              {report.kind === "summary" ? `This summary was written for ${forWhom}. It holds figures about the business` : `This report was written for ${forWhom}, in a task that was given figures about the business`}, so only the person it was written for and the founder can open it.
+            </span>
           </Notice>
         </div>
       )}

@@ -158,6 +158,9 @@ export const TRIAL = { content: "trial_result", ref: "trial" } as const;
 /** Training: how long a lesson's parts may be, and how many times a task may ask or propose. */
 export const TRAINING = { title: 80, rule: 500, method: 4000, reason: 300, quote: 600, phrase: 120, asksPerTask: 3, proposalsPerTask: 2 } as const;
 
+/** The most saved tests one AI employee may have in use. Each one is a paid task every time they are run. */
+export const MOST_TESTS_IN_USE = 50;
+
 /** Working notes an AI employee keeps for itself: how long one is kept, how long it may be, how many a task may save. */
 export const NOTES = { days: 30, chars: 1000, perTask: 5, read: 20 } as const;
 

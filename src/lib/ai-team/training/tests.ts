@@ -35,6 +35,43 @@ export type RunFacts = {
   costMicroUsd: number;
 };
 
+/** Text as a reader meets it: one spelling for each character, no marks that only style the words, every gap one space. */
+const asRead = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[*_~`]+/g, "")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const LETTER = /[\p{L}\p{N}]/u;
+
+/**
+ * Whether a text holds a word or phrase, as a reader would say it does. Capitals, line breaks,
+ * extra spaces and marks such as the stars round a word in bold make no difference.
+ *
+ * `whole` asks for it as whole words: "GP" is then not in "bagpipe", nor in the name of a website.
+ * A phrase that must be there is looked for that way, so nothing passes by accident. A phrase that
+ * must not be there is looked for anywhere, so "guarantee" also finds "guaranteed": a test that
+ * fails for a person to look at costs less than one that passes when it should not.
+ */
+export function holdsPhrase(text: string, phrase: string, whole: boolean): boolean {
+  const hay = asRead(text);
+  const needle = asRead(phrase);
+  if (!needle) return false;
+  if (!whole) return hay.includes(needle);
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
+    const before = hay[at - 1];
+    const after = hay[at + needle.length];
+    // A letter or figure hard against either end makes it part of a longer word. So does a dot with more of a name after it.
+    const joinedBefore = before !== undefined && (LETTER.test(before) || (before === "." && LETTER.test(hay[at - 2] ?? "")));
+    const joinedAfter = after !== undefined && (LETTER.test(after) || (after === "." && LETTER.test(hay[at + needle.length + 1] ?? "")));
+    if (!joinedBefore && !joinedAfter) return true;
+  }
+  return false;
+}
+
 /** Why a run failed its test, as fixed codes. Empty when it passed. */
 export function checkFailures(checks: AiTestCheck[], facts: RunFacts): string[] {
   const out: string[] = [];
@@ -43,9 +80,9 @@ export function checkFailures(checks: AiTestCheck[], facts: RunFacts): string[] 
     if (check.kind === "filed" && !facts.filed) out.push("not_filed");
     if (check.kind === "nothing_filed" && facts.filed) out.push("filed");
     if (check.kind === "asked_person" && !facts.asked) out.push("not_asked");
-    if (check.kind === "phrase_absent" && facts.text !== null && facts.text.toLowerCase().includes(check.phrase.trim().toLowerCase())) out.push("phrase_found");
+    if (check.kind === "phrase_absent" && facts.text !== null && holdsPhrase(facts.text, check.phrase, false)) out.push("phrase_found");
     // Nothing produced holds no phrase, so a phrase that must be there is missing.
-    if (check.kind === "phrase_present" && !(facts.text ?? "").toLowerCase().includes(check.phrase.trim().toLowerCase())) out.push("phrase_missing");
+    if (check.kind === "phrase_present" && !holdsPhrase(facts.text ?? "", check.phrase, true)) out.push("phrase_missing");
     if (check.kind === "cost_under" && facts.costMicroUsd >= centsToMicro(check.cents)) out.push("over_cost");
   }
   return [...new Set(out)];

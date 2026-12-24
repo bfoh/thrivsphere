@@ -7,7 +7,7 @@ import { advanceTask } from "@/lib/ai-team/advance";
 import type { AiTeamFormState } from "@/lib/ai-team/form-state";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { aiTeamContext, teamDeps } from "@/lib/ai-team/server";
-import { addStartingTests, saveTaskAsTest } from "@/lib/ai-team/training/cases";
+import { MOST_TESTS_IN_USE, addStartingTests, saveTaskAsTest } from "@/lib/ai-team/training/cases";
 import type { LessonKind } from "@/lib/ai-team/training/compile";
 import { proposeLesson, refuseLesson, restoreLesson, retireLesson, saveLesson, setCaseActive, type Saved } from "@/lib/ai-team/training/lessons";
 import { bringUpToDate } from "@/lib/ai-team/training/update";
@@ -137,7 +137,9 @@ export async function bringUpToDateAction(_prev: AiTeamFormState, fd: FormData):
 export async function setTestInUseAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
   const id = idOf(fd);
   await requireAiTeam("aiteam:train", { entity: "ai_test_cases", entityId: id, action: "update", detail: "changed whether a saved test is used" });
-  if (!id || !(await setCaseActive(teamDeps(), id, text(fd, "active") === "1"))) return failed("That saved test could not be found.");
+  const set = id ? await setCaseActive(teamDeps(), id, text(fd, "active") === "1") : "missing";
+  if (set === "missing") return failed("That saved test could not be found.");
+  if (set === "full") return failed(`It already has ${MOST_TESTS_IN_USE} saved tests in use, which is the most it may have. Stop using another first.`);
   revalidatePath("/admin/ai-team", "layout");
   const back = text(fd, "back");
   redirect(back.startsWith(`${BASE}/`) && !back.includes("//") ? back : BASE);
@@ -173,7 +175,8 @@ export async function addStartingTestsAction(_prev: AiTeamFormState, fd: FormDat
   const id = idOf(fd);
   const actor = await requireAiTeam("aiteam:train", { entity: "ai_employees", entityId: id, action: "update", detail: "added the starting tests for an AI employee" });
   if (!id) return failed("That AI employee could not be found.");
-  if (!(await addStartingTests(teamDeps(), actor.userId, id))) return failed("There are no starting tests left to add.");
+  const out = await addStartingTests(teamDeps(), actor.userId, id);
   revalidatePath("/admin/ai-team", "layout");
+  if (out.message) return failed(out.message);
   redirect(`${BASE}/employee/${id}?done=added#saved-tests`);
 }

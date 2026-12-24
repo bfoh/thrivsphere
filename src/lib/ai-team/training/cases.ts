@@ -1,8 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { aiEmployees, aiTasks, aiTestCases, aiTestRuns, type AiTestCheck } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
 import { strangeAddress } from "../addresses";
-import { TASK_BUDGET, TRAINING } from "../config";
+import { MOST_TESTS_IN_USE, TASK_BUDGET, TRAINING } from "../config";
 import type { Db } from "../context";
 import { isFinished } from "../rules";
 
@@ -17,8 +17,33 @@ import { isFinished } from "../rules";
 
 type Deps = { db: Db; now: () => Date };
 
-/** The most saved tests one AI employee may have in use. Each one is a paid task every time they are run. */
-export const MOST_TESTS_IN_USE = 50;
+export { MOST_TESTS_IN_USE };
+
+const FULL = `It has ${MOST_TESTS_IN_USE} saved tests in use, which is the most it may have. Stop using one first: each is a paid task every time they are run.`;
+
+type NewCase = { employeeId: string; title: string; input: Record<string, unknown>; checks: AiTestCheck[]; origin: string; createdBy: string; createdAt: Date };
+
+/**
+ * Adds one saved test, unless one that is `same` is already there or the AI employee has as many
+ * in use as it may. The looking and the adding are one statement, so a form sent twice, or from
+ * two windows, adds one test and cannot pass the limit a test at a time. Returns its id, or null
+ * when nothing was added.
+ */
+async function addCase(db: Db, c: NewCase, same: SQL): Promise<string | null> {
+  const added = await db.execute(sql`
+    insert into "ai_test_cases" ("employee_id", "title", "input", "checks", "origin", "created_by", "created_at")
+    select ${c.employeeId}::uuid, ${c.title}, ${JSON.stringify(c.input)}::jsonb, ${JSON.stringify(c.checks)}::jsonb, ${c.origin}, ${c.createdBy}::uuid, ${c.createdAt.toISOString()}::timestamptz
+    where not exists (select 1 from "ai_test_cases" c where c."employee_id" = ${c.employeeId}::uuid and ${same})
+      and (select count(*) from "ai_test_cases" c where c."employee_id" = ${c.employeeId}::uuid and c."active") < ${MOST_TESTS_IN_USE}
+    on conflict do nothing
+    returning "id"
+  `);
+  const [row] = added.rows as { id: string }[];
+  return row?.id ?? null;
+}
+
+const inUse = async (db: Db, employeeId: string) =>
+  (await db.select({ n: sql<number>`count(*)::int` }).from(aiTestCases).where(and(eq(aiTestCases.employeeId, employeeId), eq(aiTestCases.active, true))))[0]?.n ?? 0;
 
 const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -92,23 +117,14 @@ export async function saveTaskAsTest({ db, now }: Deps, by: string, taskId: stri
   const checks = checksFrom(input);
   if (typeof checks === "string") return no(checks);
 
-  const brief = JSON.stringify(task.brief);
-  const mine = and(eq(aiTestCases.employeeId, task.employeeId), eq(aiTestCases.active, true));
-  const [[same], [inUse]] = await Promise.all([
-    db
-      .select({ id: aiTestCases.id })
-      .from(aiTestCases)
-      .where(and(mine, sql`${aiTestCases.input} = ${brief}::jsonb`, sql`${aiTestCases.checks} = ${JSON.stringify(checks)}::jsonb`))
-      .limit(1),
-    db.select({ n: sql<number>`count(*)::int` }).from(aiTestCases).where(mine),
-  ]);
-  if (same) return no("This task is already saved as a test that checks the same things.");
-  if ((inUse?.n ?? 0) >= MOST_TESTS_IN_USE) return no(`It has ${MOST_TESTS_IN_USE} saved tests in use, which is the most it may have. Stop using one first: each is a paid task every time they are run.`);
-
   // A task that did not end well is a failure to guard against. One that did is an example to keep doing.
   const origin = task.state === "done" ? "task" : "failure";
-  const [saved] = await db.insert(aiTestCases).values({ employeeId: task.employeeId, title, input: task.brief, checks, origin, createdBy: by, createdAt: now() }).returning({ id: aiTestCases.id });
-  return { ok: true, caseId: saved.id, employeeId: task.employeeId };
+  // The same task checked for the same things, and still in use, is the same test.
+  const same = sql`c."active" and c."input" = ${JSON.stringify(task.brief)}::jsonb and c."checks" = ${JSON.stringify(checks)}::jsonb`;
+  const caseId = await addCase(db, { employeeId: task.employeeId, title, input: task.brief, checks, origin, createdBy: by, createdAt: now() }, same);
+  if (caseId) return { ok: true, caseId, employeeId: task.employeeId };
+  // Nothing was added. Say which of the two reasons it was.
+  return no((await inUse(db, task.employeeId)) >= MOST_TESTS_IN_USE ? FULL : "This task is already saved as a test that checks the same things.");
 }
 
 // ---------------------------------------------------------------------------
@@ -230,12 +246,21 @@ export async function startingTestsLeft(db: Db, employeeId: string): Promise<Sta
   return all.filter((test) => !titles.has(test.title));
 }
 
-/** Give an AI employee the starting tests it does not have yet. Returns how many were added. */
-export async function addStartingTests({ db, now }: Deps, by: string, employeeId: string): Promise<number> {
+/**
+ * Give an AI employee the starting tests it does not have yet. Returns how many were added, and
+ * why any were left out: there were none left to add, or it has as many in use as it may.
+ */
+export async function addStartingTests({ db, now }: Deps, by: string, employeeId: string): Promise<{ added: number; message?: string }> {
   const left = await startingTestsLeft(db, employeeId);
-  if (!left.length) return 0;
+  if (!left.length) return { added: 0, message: "There are no starting tests left to add." };
   const at = now();
-  // Oldest first is the order they are shown and run in, so each is a moment after the one before.
-  await db.insert(aiTestCases).values(left.map((test, i) => ({ employeeId, title: test.title, input: test.input, checks: test.checks, origin: "seed", createdBy: by, createdAt: new Date(at.getTime() + i) })));
-  return left.length;
+  let added = 0;
+  for (const [i, test] of left.entries()) {
+    // Oldest first is the order they are shown and run in, so each is a moment after the one before.
+    // A starting test is told from the others by its name: one that was added before is not added again.
+    const id = await addCase(db, { employeeId, title: test.title, input: test.input, checks: test.checks, origin: "seed", createdBy: by, createdAt: new Date(at.getTime() + i) }, sql`c."origin" = 'seed' and c."title" = ${test.title}`);
+    if (id) added++;
+  }
+  if (added === left.length) return { added };
+  return { added, message: (await inUse(db, employeeId)) >= MOST_TESTS_IN_USE ? (added ? `${added} of the ${left.length} were added. ${FULL}` : FULL) : added ? undefined : "There are no starting tests left to add." };
 }

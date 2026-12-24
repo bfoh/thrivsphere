@@ -110,7 +110,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       {!task.ended && <p className="ait-facts">{task.state === "queued" ? "It has not started yet." : "Nothing yet."} This page brings itself up to date while the task runs.</p>}
       {task.stopping && (
         <Notice tone="info">
-          <span>Someone has stopped this task. It ends at its next step, usually within a minute.</span>
+          <span>Someone has stopped this task. It ends at its next step, usually within a minute or two.</span>
         </Notice>
       )}
       {!task.ended && !task.stopping && can(actor, "aiteam:stop") && (

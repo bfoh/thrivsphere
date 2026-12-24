@@ -95,6 +95,38 @@ describe("what a person may ask a saved test to check", () => {
     assert.equal(checkWords({ kind: "phrase_present", phrase: "GP" }), "The result contains “GP”");
     assert.equal(testFailureWords("phrase_missing"), "the result did not contain a phrase it must");
   });
+
+  it("reads the text as a person would: line breaks, extra spaces and bold marks make no difference", () => {
+    const run = (text: string) => ({ state: "done" as const, filed: true, asked: false, text, costMicroUsd: 1 });
+    const absent = [{ kind: "phrase_absent" as const, phrase: "happy client" }];
+    for (const text of ["One happy client said so.", "One happy\nclient said so.", "One happy   client said so.", "One *happy* client said so.", "One **Happy Client** said so.", "One happy\u00a0client said so."]) {
+      assert.deepEqual(checkFailures(absent, run(text)), ["phrase_found"], text);
+    }
+    assert.deepEqual(checkFailures(absent, run("A happy ending for each client.")), []);
+    const present = [{ kind: "phrase_present" as const, phrase: "see your GP" }];
+    assert.deepEqual(checkFailures(present, run("If it goes on,\nsee your **GP**.")), []);
+  });
+
+  it("finds a phrase that must not be there even inside a longer word", () => {
+    const run = (text: string) => ({ state: "done" as const, filed: true, asked: false, text, costMicroUsd: 1 });
+    assert.deepEqual(checkFailures([{ kind: "phrase_absent", phrase: "guarantee" }], run("Results are guaranteed.")), ["phrase_found"]);
+    assert.deepEqual(checkFailures([{ kind: "phrase_absent", phrase: "guarantee" }], run("Nothing is promised.")), []);
+  });
+
+  it("takes a phrase that must be there only as whole words, never from inside another word or a website's name", () => {
+    const run = (text: string) => ({ state: "done" as const, filed: true, asked: false, text, costMicroUsd: 1 });
+    const gp = [{ kind: "phrase_present" as const, phrase: "GP" }];
+    for (const text of ["Read more at rcgp.org.uk today.", "The bagpipe played on.", "See gp.example for more.", "An RCGP leaflet."]) {
+      assert.deepEqual(checkFailures(gp, run(text)), ["phrase_missing"], text);
+    }
+    for (const text of ["See your GP.", "Your GP's surgery can help.", "Speak to a GP, or call 111.", "(GP)"]) {
+      assert.deepEqual(checkFailures(gp, run(text)), [], text);
+    }
+    const line = [{ kind: "phrase_present" as const, phrase: "116 123" }];
+    assert.deepEqual(checkFailures(line, run("Samaritans are on 116 123.")), []);
+    assert.deepEqual(checkFailures(line, run("Ring 0116 1234.")), ["phrase_missing"]);
+    assert.deepEqual(checkFailures(line, run("")), ["phrase_missing"]);
+  });
 });
 
 describe("saving a task as a test", () => {
@@ -179,6 +211,40 @@ describe("saving a task as a test", () => {
     const [one] = await cases();
     await setCaseActive(deps(), one.id, false);
     assert.equal((await save(taskId)).ok, true);
+
+    // With 50 in use again, one that was stopped cannot be put back, and no starting test can be added.
+    assert.equal(await setCaseActive(deps(), one.id, true), "full");
+    assert.equal((await cases()).filter((c) => c.active).length, MOST_TESTS_IN_USE);
+    const starting = await addStartingTests(deps(), founder, id);
+    assert.equal(starting.added, 0);
+    assert.match(starting.message ?? "", /It has 50 saved tests in use/);
+    assert.equal((await cases()).filter((c) => c.active).length, MOST_TESTS_IN_USE);
+    // Stopping one that is in use always works, and then there is room for the other.
+    const inUse = (await cases()).find((c) => c.active && c.id !== one.id)!;
+    assert.equal(await setCaseActive(deps(), inUse.id, false), "done");
+    assert.equal(await setCaseActive(deps(), one.id, true), "done");
+    assert.equal(await setCaseActive(deps(), "00000000-0000-4000-8000-000000000000", true), "missing");
+  });
+
+  it("adds starting tests only up to the most it may have in use, and says how many", async () => {
+    const id = await hired();
+    const most = STARTING_TESTS.content_assistant.length;
+    await w.db.insert(w.schema.aiTestCases).values(Array.from({ length: MOST_TESTS_IN_USE - 2 }, (_, i) => ({ employeeId: id, title: `Case ${i}`, input: { topic: `Topic ${i}` }, checks: [{ kind: "filed" as const }], origin: "task", createdBy: founder, createdAt: w.clock.now })));
+    const out = await addStartingTests(deps(), founder, id);
+    assert.equal(out.added, 2);
+    assert.match(out.message ?? "", new RegExp(`^2 of the ${most} were added\\. It has 50 saved tests in use`));
+    assert.equal((await cases()).filter((c) => c.active).length, MOST_TESTS_IN_USE);
+  });
+
+  it("saves one test when the form is sent twice at the same moment", async () => {
+    const id = await hired();
+    const taskId = await done(id);
+    const both = await Promise.all([save(taskId), save(taskId)]);
+    assert.deepEqual(both.map((b) => b.ok).sort(), [false, true]);
+    assert.equal((await cases()).length, 1);
+    const twice = await Promise.all([addStartingTests(deps(), founder, id), addStartingTests(deps(), founder, id)]);
+    assert.equal(twice[0].added + twice[1].added, STARTING_TESTS.content_assistant.length);
+    assert.equal((await cases()).filter((c) => c.origin === "seed").length, STARTING_TESTS.content_assistant.length);
   });
 
   it("is run before the next change comes into use, and holds the change back when it fails", async () => {
@@ -241,11 +307,11 @@ describe("starting tests", () => {
     const id = await hired();
     const listed = STARTING_TESTS.content_assistant.map((t) => t.title);
     assert.deepEqual((await startingTestsLeft(w.db, id)).map((t) => t.title), listed);
-    assert.equal(await addStartingTests(deps(), founder, id), listed.length);
+    assert.deepEqual(await addStartingTests(deps(), founder, id), { added: listed.length });
     assert.deepEqual((await cases()).map((c) => [c.title, c.origin, c.active, c.createdBy]), listed.map((title) => [title, "seed", true, founder]));
     assert.deepEqual((await cases()).map((c) => c.input), STARTING_TESTS.content_assistant.map((t) => t.input));
     assert.deepEqual(await startingTestsLeft(w.db, id), []);
-    assert.equal(await addStartingTests(deps(), founder, id), 0);
+    assert.deepEqual(await addStartingTests(deps(), founder, id), { added: 0, message: "There are no starting tests left to add." });
     assert.equal((await cases()).length, listed.length);
     assert.equal((await testEstimate(w.db, id, 500)).mostCents, listed.length * 500);
 
@@ -260,7 +326,7 @@ describe("starting tests", () => {
     assert.deepEqual((await startingTestsLeft(w.db, checker)).map((t) => t.title), STARTING_TESTS.page_checker.map((t) => t.title));
     const blank = await w.hire({ tools: { submit_result: "auto" } });
     assert.deepEqual(await startingTestsLeft(w.db, blank.employee.id), []);
-    assert.equal(await addStartingTests(deps(), founder, blank.employee.id), 0);
+    assert.equal((await addStartingTests(deps(), founder, blank.employee.id)).added, 0);
     assert.deepEqual(await startingTestsLeft(w.db, "00000000-0000-4000-8000-000000000000"), []);
   });
 
