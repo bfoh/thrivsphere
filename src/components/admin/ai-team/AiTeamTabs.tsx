@@ -6,13 +6,14 @@ import { usePathname } from "next/navigation";
 const BASE = "/admin/ai-team";
 
 /** The AI team's own pages, in the strip under the top bar. On a phone it scrolls sideways. */
-export function AiTeamTabs({ waiting }: { waiting: number }) {
+export function AiTeamTabs({ waiting, proposed }: { waiting: number; proposed: number }) {
   const path = usePathname() ?? "";
   const under = (href: string) => path === href || path.startsWith(`${href}/`);
   const tabs = [
-    { href: BASE, label: "Overview", current: !under(`${BASE}/inbox`) && !under(`${BASE}/tasks`) },
-    { href: `${BASE}/inbox`, label: "Inbox", current: under(`${BASE}/inbox`), count: waiting },
+    { href: BASE, label: "Overview", current: !under(`${BASE}/inbox`) && !under(`${BASE}/tasks`) && !under(`${BASE}/training`) },
+    { href: `${BASE}/inbox`, label: "Inbox", current: under(`${BASE}/inbox`), count: waiting, counted: "waiting" },
     { href: `${BASE}/tasks`, label: "Tasks", current: under(`${BASE}/tasks`) },
+    { href: `${BASE}/training`, label: "Training", current: under(`${BASE}/training`), count: proposed, counted: "proposed" },
   ];
   return (
     <nav aria-label="AI team" className="adm-subnav">
@@ -22,7 +23,7 @@ export function AiTeamTabs({ waiting }: { waiting: number }) {
           {!!t.count && (
             <>
               &nbsp;
-              <span className="adm-tab-count" aria-label={`${t.count} waiting`}>
+              <span className="adm-tab-count" aria-label={`${t.count} ${t.counted}`}>
                 {t.count}
               </span>
             </>

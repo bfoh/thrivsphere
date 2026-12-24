@@ -5,14 +5,18 @@ import { aiEmployeeVersions, aiEmployees, aiRequests, aiTaskContent, aiTaskSteps
 import { briefForModel } from "./brief";
 import { RESEARCH, TASK_LIMITS, TIMING } from "./config";
 import type { AiTeamCtx, Employee, Task, Version } from "./context";
-import { QUESTIONS, answerMeans, raiseSystemRequest } from "./requests";
+import { ASK, answerForModel, answerMeans, raiseSystemRequest, type SystemRequest } from "./requests";
 import { OPEN_STATES, briefText, canMove, haltReason, isFinished, mayStart, mayUse, retention, sessionBudgetCents, type EndState, type Reason, type TaskState } from "./rules";
 import { RuntimeError, type Cost, type NormalisedEvent, type ToolCall, type ToolResult } from "./runtime/types";
 import { readSettings } from "./settings";
 import { recordSessionCost, spendFor } from "./spend";
-import { finishLines, remoteTools } from "./tools/registry";
+import { askPerson } from "./tools/ask-person";
+import { finishLines, remoteTools, standingInstructions } from "./tools/registry";
 import { runTool, toolSeconds } from "./tools/run";
 import { submitResult } from "./tools/submit-result";
+import type { ToolDef } from "./tools/types";
+import { settleTestRun } from "./training/tests";
+import { refusedWords } from "./words";
 
 /**
  * Move one task forward. This is the only code that changes a task's state.
@@ -278,7 +282,8 @@ async function publish({ ctx }: Run, { employee, version }: Loaded) {
     agentId: employee.remoteAgentId,
     // The provider's record cannot be deleted, so it carries no name.
     label: `ai-employee-${employee.id.slice(0, 8)}`,
-    instructions: version.instructions,
+    // What a person wrote for it, then what code adds: how to use what it holds, and what it has been taught.
+    instructions: standingInstructions(version, ctx.tools),
     model: version.model,
     effort: version.effort,
     tools: remoteTools(version.tools, ctx.tools),
@@ -317,12 +322,16 @@ async function work(run: Run, loaded: Loaded): Promise<Next> {
 
   switch (progress.status) {
     case "running":
+      // A test run asks nobody anything: one that has shown nothing for half an hour is ended.
+      if (task.dryRun && task.lastEventAt && ctx.now().getTime() - task.lastEventAt.getTime() > TIMING.stalledMinutes * 60_000) return end(run, current, "failed", "test_stalled");
       return fresh ? "poll" : "idle";
     case "waiting_for_tools":
       return runTools(run, current, progress.pendingToolCalls);
     case "finished":
       return verify(run, current);
     case "budget_reached":
+      // A test run asks nobody anything: reaching its limit is how that test ends.
+      if (task.dryRun) return end(run, current, "failed", "test_over_budget");
       await raiseSystemRequest(ctx.db, ctx.now(), task, { trigger: "budget_reached", limitCents: task.budgetCents, moreCents: loaded.version.taskBudgetCents });
       await move(run, "working", "waiting", "budget_reached");
       await note(run, "request", "Reached its spending limit. Waiting for a person.");
@@ -372,6 +381,8 @@ async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Ne
   const { employee, version } = loaded;
   let { task } = loaded;
   const results: ToolResult[] = [];
+  /** Why the results are held back, when they are: the task waits for a person, and the model hears nothing until then. */
+  let hold: "asked_person" | "tool_refused" | null = null;
 
   /** Write how a call ended and what the model is told about it, and line that up to be sent. */
   const close = async (stepId: string, call: ToolCall, outcome: string, code: string, text: string) => {
@@ -379,12 +390,30 @@ async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Ne
     results.push({ toolUseId: call.id, text, isError: outcome !== "ok" });
   };
 
+  /** Whether a question from this task is in the inbox, unanswered. */
+  const asking = async () => {
+    const [open] = await ctx.db
+      .select({ id: aiRequests.id })
+      .from(aiRequests)
+      .where(and(eq(aiRequests.taskId, task.id), eq(aiRequests.state, "open"), eq(aiRequests.trigger, ASK)))
+      .limit(1);
+    return !!open;
+  };
+  /** Leave a call open: its result is a person's answer, which has not come yet. */
+  const leaveOpen = (stepId: string) => ctx.db.update(aiTaskSteps).set({ outcome: "waiting", detail: "asked", deadline: null }).where(eq(aiTaskSteps.id, stepId));
+
   for (const call of calls) {
     const [seen] = await ctx.db
       .select()
       .from(aiTaskSteps)
       .where(and(eq(aiTaskSteps.taskId, task.id), eq(aiTaskSteps.remoteEventId, call.id)))
       .limit(1);
+
+    if (seen?.outcome === "waiting") {
+      // A question a person has not answered yet.
+      hold ??= "asked_person";
+      continue;
+    }
 
     if (seen && seen.outcome !== "started") {
       // Already run. Send the same result again; never run it again.
@@ -400,7 +429,14 @@ async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Ne
     if (seen) {
       // Started by an earlier call that never finished. Until its time limit passes, leave it.
       if (seen.deadline && seen.deadline > ctx.now()) return "rest";
+      if (seen.tool === askPerson.key && (await asking())) {
+        // Its question reached the inbox before the call was cut off. The question stands, and the call waits for the answer.
+        await leaveOpen(seen.id);
+        hold = "asked_person";
+        continue;
+      }
       await close(seen.id, call, "failed", "timeout", LOST);
+      await repeated(run, task, ctx.tools.find((t) => t.key === seen.tool), "failed");
       continue;
     }
 
@@ -421,20 +457,72 @@ async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Ne
     if (!started) return "rest";
     await keep(run, [{ stepId: started.id, kind: "tool_input", body: JSON.stringify(call.input ?? null) }]);
 
-    const out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, research: ctx.research, tools: ctx.tools, audit: ctx.audit }, call);
+    let out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, research: ctx.research, tools: ctx.tools, audit: ctx.audit }, call);
+    // The question is in the inbox although the call then went wrong (its record could not be
+    // written, or it ran out of time). A person will answer it, so the call waits like any other.
+    if (out.outcome === "failed" && tool?.key === askPerson.key && (await asking())) out = { outcome: "waiting", code: "asked", text: "" };
+    if (out.outcome === "waiting") {
+      // It asked a person. This call has no result until they answer, so the step stays open.
+      await leaveOpen(started.id);
+      task = await patch(run, { toolCalls: task.toolCalls + 1 });
+      hold = "asked_person";
+      continue;
+    }
     await close(started.id, call, out.outcome, out.code, out.text);
     task = await patch(run, { toolCalls: task.toolCalls + 1, refusals: task.refusals + (out.outcome === "refused" ? 1 : 0), resultRef: out.resultRef ?? task.resultRef });
 
     if (task.refusals >= TASK_LIMITS.refusals) return overLimit(run, { ...loaded, task }, "too_many_refusals");
+    if (out.outcome !== "ok" && (await repeated(run, task, tool, out.outcome))) hold ??= "tool_refused";
+  }
+
+  if (!hold) {
+    // What is in the inbox decides, not what this call remembers: the question that holds the
+    // task may have been raised by a call that was cut off before it set the task waiting.
+    const [open] = await ctx.db
+      .select({ trigger: aiRequests.trigger })
+      .from(aiRequests)
+      .where(and(eq(aiRequests.taskId, task.id), eq(aiRequests.state, "open"), inArray(aiRequests.trigger, HOLDING)))
+      .limit(1);
+    if (open) hold = open.trigger === ASK ? "asked_person" : "tool_refused";
+  }
+
+  if (hold) {
+    // The session is left waiting on these calls. What has been run is stored, and all of it is sent once a person has answered.
+    await move(run, "working", "waiting", hold);
+    await note(run, "request", hold === "asked_person" ? "Asked a person. Waiting for the answer." : "Refused three times. Waiting for a person.");
+    return "rest";
   }
 
   await ctx.runtime.sendToolResults(task.sessionId!, results);
   return "poll";
 }
 
-/** A limit on one task was reached: end it and tell a person. */
+/** The questions that hold a task with its steps' results unsent: one an AI employee asked, and "it keeps being refused". */
+const HOLDING = [ASK, "tool_refused"];
+
+/**
+ * One ability keeps going wrong in a task: say so in the inbox, once. Refused three times, the
+ * task waits for a person to say whether it should keep trying; returns true when it now waits.
+ * Failing twice is the system's fault, not the AI employee's: the developer is told and the task
+ * carries on. A test run asks nobody anything.
+ */
+async function repeated({ ctx }: Run, task: Task, tool: ToolDef | undefined, outcome: "refused" | "failed"): Promise<boolean> {
+  if (!tool || task.dryRun) return false;
+  const same = await ctx.db
+    .select({ detail: aiTaskSteps.detail })
+    .from(aiTaskSteps)
+    .where(and(eq(aiTaskSteps.taskId, task.id), eq(aiTaskSteps.tool, tool.key), eq(aiTaskSteps.outcome, outcome)));
+  if (outcome === "failed") {
+    if (same.length === TASK_LIMITS.sameToolFailures) await raiseSystemRequest(ctx.db, ctx.now(), task, { trigger: "tool_failed", tool: tool.label });
+    return false;
+  }
+  if (same.length !== TASK_LIMITS.sameToolRefusals) return false;
+  return raiseSystemRequest(ctx.db, ctx.now(), task, { trigger: "tool_refused", tool: tool.label, reasons: same.map((step) => refusedWords(step.detail)) });
+}
+
+/** A limit on one task was reached: end it and tell a person. A test run tells nobody: how it ended is its test's outcome. */
 async function overLimit(run: Run, loaded: Loaded, limit: "tool_limit" | "too_many_refusals"): Promise<Next> {
-  await raiseSystemRequest(run.ctx.db, run.ctx.now(), loaded.task, { trigger: limit });
+  if (!loaded.task.dryRun) await raiseSystemRequest(run.ctx.db, run.ctx.now(), loaded.task, { trigger: limit });
   return end(run, loaded, "failed", limit);
 }
 
@@ -462,41 +550,80 @@ async function verify(run: Run, loaded: Loaded): Promise<Next> {
 async function deliver(run: Run, loaded: Loaded, request: RequestRow): Promise<void> {
   const { ctx } = run;
   const { task, employee, version } = loaded;
+  // Marked last, in every branch. A call cut off before that acts on the answer again, and each
+  // branch does nothing the second time. Marked first, a cut would leave the task waiting on an
+  // answer that nothing would ever look at again.
   const delivered = () => ctx.db.update(aiRequests).set({ deliveredAt: ctx.now() }).where(eq(aiRequests.id, request.id));
   const stop = answerMeans(request) === "stop";
+  const ended = async (to: EndState, reason: Reason) => {
+    await finish(run, loaded, to, reason);
+    await delivered();
+  };
+  const carryOn = async (said: string) => {
+    if (task.state !== "waiting") return;
+    // Two questions can hold one task. It waits until both have been answered.
+    const [other] = await ctx.db
+      .select({ id: aiRequests.id })
+      .from(aiRequests)
+      .where(and(eq(aiRequests.taskId, task.id), eq(aiRequests.state, "open"), inArray(aiRequests.trigger, HOLDING)))
+      .limit(1);
+    if (other) return;
+    await move(run, "waiting", "working", null, { lastEventAt: ctx.now() });
+    await note(run, "request", said);
+  };
+
+  // A question the AI employee asked. The answer is the result of the call it is waiting on: it is
+  // stored against that step, and goes back with the rest once the task is working again.
+  if (request.raisedBy === "ai_employee") {
+    if (stop) return ended("stopped", "stopped_by_person");
+    // The call that has waited longest. A task has one question open at a time, so it is this question's.
+    const [asked] = await ctx.db
+      .select({ id: aiTaskSteps.id })
+      .from(aiTaskSteps)
+      .where(and(eq(aiTaskSteps.taskId, task.id), eq(aiTaskSteps.tool, askPerson.key), eq(aiTaskSteps.outcome, "waiting")))
+      .orderBy(asc(aiTaskSteps.seq))
+      .limit(1);
+    // No open step means an earlier call was cut off after it stored the answer: only the rest is left to do.
+    if (asked) {
+      await keep(run, [{ stepId: asked.id, kind: "tool_result", body: answerForModel(request) }]);
+      await ctx.db.update(aiTaskSteps).set({ outcome: "ok", detail: "answered" }).where(eq(aiTaskSteps.id, asked.id));
+    }
+    await carryOn("A person answered. Carrying on.");
+    await delivered();
+    return;
+  }
+
+  // One ability was refused three times, and a person was asked whether it should keep trying.
+  if (request.trigger === "tool_refused") {
+    if (stop) return ended("stopped", "stopped_by_person");
+    await carryOn("A person said to keep trying. Carrying on.");
+    await delivered();
+    return;
+  }
 
   if (request.trigger === "budget_reached" && task.state === "waiting") {
-    if (stop || !task.sessionId) {
-      await delivered();
-      await finish(run, loaded, "stopped", "stopped_by_person");
-      return;
-    }
+    if (stop || !task.sessionId) return ended("stopped", "stopped_by_person");
     // Carrying on is new spending, so the month's limits are checked again.
     const extra = version.taskBudgetCents;
     const allowed = mayStart({ taskBudgetCents: extra, ...(await spendFor(ctx.db, ctx.now(), task, employee)) });
-    if (!allowed.ok) {
-      await delivered();
-      await finish(run, loaded, "failed", allowed.reason);
-      return;
-    }
+    if (!allowed.ok) return ended("failed", allowed.reason);
     const budgetCents = task.budgetCents + extra;
     await ctx.runtime.raiseBudget(task.sessionId, sessionBudgetCents(budgetCents, version.tools));
-    await patch(run, { budgetCents });
     await ctx.runtime.sendMessage(task.sessionId, "Your spending limit for this task has been raised. Carry on from where you stopped.");
-    await delivered();
-    await move(run, "waiting", "working", null, { lastEventAt: ctx.now() });
+    // The new limit is stored in the write that sets the task working. A call cut off before it
+    // raises the limit to the same figure again, never higher.
+    await move(run, "waiting", "working", null, { budgetCents, lastEventAt: ctx.now() });
     await note(run, "request", "A person raised the limit. Carrying on.");
+    await delivered();
     return;
   }
 
-  await delivered();
-  if (request.trigger !== "stalled") return;
-  if (stop) {
-    await finish(run, loaded, "stopped", "stopped_by_person");
-    return;
+  if (request.trigger === "stalled") {
+    if (stop) return ended("stopped", "stopped_by_person");
+    // Keep waiting: the half hour starts again.
+    await patch(run, { lastEventAt: ctx.now() });
   }
-  // Keep waiting: the half hour starts again.
-  await patch(run, { lastEventAt: ctx.now() });
+  await delivered();
 }
 
 /** End a task. Interrupts the session where it is being stopped, and sets when its copies are deleted. */
@@ -521,12 +648,28 @@ async function finish(run: Run, loaded: Loaded, to: EndState, reason: Reason, ch
     ctx.db
       .update(aiRequests)
       .set({ state: "cancelled" })
-      .where(and(eq(aiRequests.taskId, task.id), eq(aiRequests.state, "open"), inArray(aiRequests.trigger, QUESTIONS))),
+      .where(and(eq(aiRequests.taskId, task.id), eq(aiRequests.state, "open"), sql`jsonb_array_length(${aiRequests.options}) > 0`)),
     recordSessionCost(ctx.db, at, ended, version.model, cost),
     note(run, "state", ENDED[to], reason),
     ctx.audit({ aiEmployeeId: employee.id, action: "update", entity: "ai_tasks", entityId: task.id, detail: `task ${to}: ${reason}` }),
   ]);
+  if (ended.dryRun) {
+    // A test run puts nothing in the inbox itself. Its outcome is judged, and its version settled.
+    await settleTestRun(ctx, ended);
+  } else {
+    const tell = endNotice(to, reason);
+    if (tell) await raiseSystemRequest(ctx.db, at, ended, tell);
+  }
   return to;
+}
+
+/** What a person is told when a task ends in a way they would not otherwise hear of. */
+function endNotice(to: EndState, reason: Reason): SystemRequest | null {
+  if (to === "declined") return { trigger: "declined" };
+  if (to !== "not_confirmed") return null;
+  if (reason === "result_not_found") return { trigger: "not_verified", said: true };
+  // Ending with nothing to check is how a task with nothing to file is meant to end.
+  return reason === "no_result" ? { trigger: "not_verified", said: false } : null;
 }
 
 /** End a task as a step of the loop: there is nothing more to do in this call. */

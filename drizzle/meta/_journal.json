@@ -183,6 +183,13 @@
       "when": 1798063223348,
       "tag": "0025_ai_team",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798099208286,
+      "tag": "0026_ai_training",
+      "breakpoints": true
     }
   ]
 }

@@ -1,16 +1,40 @@
 import { z } from "zod";
 import { mayUse, type ToolFacts, type ToolSettings } from "../rules";
 import type { RemoteTool } from "../runtime/types";
+import { askPerson } from "./ask-person";
 import { getBrandKit } from "./brand-kit";
 import { fileBlogDraft } from "./file-blog-draft";
+import { getProcedure } from "./get-procedure";
+import { readNotes, saveNote } from "./notes";
 import { listPostTitles } from "./post-titles";
+import { proposeRule } from "./propose-rule";
 import { research } from "./research";
 import { getServiceFacts } from "./service-facts";
 import { submitResult } from "./submit-result";
 import type { ToolDef } from "./types";
 
 /** Every tool this system has. Each later phase adds its own here and nowhere else. */
-export const TOOLS: ToolDef[] = [getBrandKit, getServiceFacts, listPostTitles, research, fileBlogDraft, submitResult];
+export const TOOLS: ToolDef[] = [getBrandKit, getServiceFacts, listPostTitles, research, fileBlogDraft, askPerson, proposeRule, getProcedure, saveNote, readNotes, submitResult];
+
+/**
+ * A version's settings with what every AI employee has added: asking a person, proposing a rule,
+ * reading a method, saying it has finished. Only a tool the settings do not name is added. One
+ * that has been set to off stays off. `added` holds the labels of what was added.
+ */
+export function withEveryoneTools(settings: ToolSettings, tools: ToolDef[]): { tools: ToolSettings; added: string[] } {
+  const missing = tools.filter((t) => t.everyone && !Object.hasOwn(settings, t.key));
+  return { tools: { ...settings, ...Object.fromEntries(missing.map((t) => [t.key, "auto" as const])) }, added: missing.map((t) => t.label) };
+}
+
+/**
+ * An AI employee's standing instructions as the model is given them: what a person wrote for
+ * it, then what code adds about the tools it holds, then what it has been taught. The last two
+ * are never typed by anyone into the first.
+ */
+export function standingInstructions(version: { instructions: string; tools: ToolSettings; taught: string }, tools: ToolDef[]): string {
+  const guidance = tools.filter((t) => t.guidance && mayUse(version, t.key)).map((t) => `- ${t.guidance}`);
+  return [version.instructions.trim(), ...(guidance.length ? [["Working with the people you work for:", ...guidance].join("\n")] : []), ...(version.taught.trim() ? [version.taught.trim()] : [])].join("\n\n");
+}
 
 /** The facts the version checks need (rules.ts). */
 export const toolFacts = (tools: ToolDef[]): ToolFacts[] => tools.map((t) => ({ key: t.key, loosest: t.loosest, rawOutsiderText: t.rawOutsiderText, changes: t.changes }));

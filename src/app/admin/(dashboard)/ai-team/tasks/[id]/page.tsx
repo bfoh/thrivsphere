@@ -66,6 +66,16 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </span>
       </p>
 
+      {task.dryRun && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="info">
+            <span>
+              This is a run of a saved test: an earlier task done again to check a change in <Link href="/admin/ai-team/training">Training</Link> before it is used. Nothing it does is filed.
+            </span>
+          </Notice>
+        </div>
+      )}
+
       {task.requests.map((r) => (
         <div key={r.id} style={{ marginTop: 14 }}>
           <Notice tone="warn">
@@ -91,7 +101,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </div>
       )}
       {task.state === "done" && task.verifiedDetail && <p className="ait-facts">Checked by the system: {lowerFirst(task.verifiedDetail)}.</p>}
-      {task.state === "done" && <p className="ait-facts">It is a draft. A person still has to read it, send it for review and approve it before it can be published.</p>}
+      {task.state === "done" && !task.dryRun && <p className="ait-facts">It is a draft. A person still has to read it, send it for review and approve it before it can be published.</p>}
 
       {(task.account || (task.ended && task.steps.some((s) => s.tool === "submit_result" && s.outcome === "ok"))) && (
         <>
@@ -134,7 +144,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </div>
       </Fold>
 
-      {task.ended && can(actor, "aiteam:assign") && !stop.stopped && task.employeeStatus === "on" && (
+      {task.ended && !task.dryRun && can(actor, "aiteam:assign") && !stop.stopped && task.employeeStatus === "on" && (
         <div className="ait-actions" style={{ marginTop: 24 }}>
           <ActionButton action={runAgainAction} fields={{ id: task.id }} busy="Starting…" className="pill pill-ghost">
             Run again

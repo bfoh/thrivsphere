@@ -39,3 +39,7 @@ export function briefRows(brief: Record<string, unknown>): { label: string; valu
 
 /** The brief as the AI employee is to read it: the same rows, keyed by their label. */
 export const briefForModel = (brief: Record<string, unknown>): Record<string, string> => Object.fromEntries(briefRows(brief).map((row) => [row.label, row.value]));
+
+/** A task's title, from its brief: the first thing the AI employee reads, and what the lists show. */
+export const taskTitle = (brief: Record<string, unknown>): string =>
+  typeof brief.topic === "string" ? `Blog draft: ${brief.topic}`.slice(0, 200) : (typeof brief.request === "string" ? brief.request : "").split("\n")[0].slice(0, 120);

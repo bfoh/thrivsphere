@@ -46,6 +46,8 @@ export type Reason =
   | "provider_error"
   | "tool_limit"
   | "too_many_refusals"
+  | "test_over_budget"
+  | "test_stalled"
   // declined
   | "model_declined"
   // done, and not confirmed
@@ -54,7 +56,9 @@ export type Reason =
   | "nothing_to_check"
   | "no_result"
   // waiting
-  | "budget_reached";
+  | "budget_reached"
+  | "asked_person"
+  | "tool_refused";
 
 export type EmployeeStatus = "draft" | "on" | "paused" | "off";
 
@@ -141,8 +145,31 @@ export function canonical(value: unknown): string {
 export const hashOf = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
 
 /** Everything that makes one version what it is. Two versions with the same hash are the same. */
-export function configHash(v: { role: string; duties: string[]; instructions: string; tools: ToolSettings; knowledge: string[]; model: string; effort: string; taskBudgetCents: number }): string {
-  return hashOf({ role: v.role, duties: v.duties, instructions: v.instructions, tools: v.tools, knowledge: v.knowledge, model: v.model, effort: v.effort, taskBudgetCents: v.taskBudgetCents });
+export function configHash(v: {
+  role: string;
+  duties: string[];
+  instructions: string;
+  tools: ToolSettings;
+  knowledge: string[];
+  model: string;
+  effort: string;
+  taskBudgetCents: number;
+  taught?: string;
+  lessonRefs?: { lessonId: string; number: number }[];
+}): string {
+  return hashOf({
+    role: v.role,
+    duties: v.duties,
+    instructions: v.instructions,
+    tools: v.tools,
+    knowledge: v.knowledge,
+    model: v.model,
+    effort: v.effort,
+    taskBudgetCents: v.taskBudgetCents,
+    // Left out while there is nothing taught, so a version made before training existed keeps its hash.
+    taught: v.taught || undefined,
+    lessonRefs: v.lessonRefs?.length ? v.lessonRefs : undefined,
+  });
 }
 
 /** Spending is kept in millionths of a US dollar; limits are whole US cents. */

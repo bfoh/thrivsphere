@@ -50,6 +50,9 @@ Rules that always apply:
 - A person reads, edits and approves everything you file. You cannot publish, and you should not try to do anything you have no tool for. If you cannot finish, say so plainly in submit_result instead of filing something you do not stand behind.`,
   tools: {
     submit_result: "auto",
+    ask_person: "auto",
+    propose_rule: "auto",
+    get_procedure: "auto",
     get_brand_kit: "auto",
     get_service_facts: "auto",
     list_post_titles: "auto",

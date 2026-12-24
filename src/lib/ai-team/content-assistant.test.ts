@@ -7,7 +7,7 @@ import { RESEARCH } from "./config";
 import { hireFromTemplate, switchOn } from "./employees";
 import { markRead, raiseSystemRequest } from "./requests";
 import { resultOf, verifyResult } from "./results";
-import { minTaskBudgetCents, sessionBudgetCents, versionProblems } from "./rules";
+import { mayUse, minTaskBudgetCents, sessionBudgetCents, versionProblems } from "./rules";
 import { saveSettings } from "./settings";
 import { CONTENT_ASSISTANT, TEMPLATES } from "./templates";
 import { MIND, NHS, draft, finding } from "./testing/content";
@@ -40,12 +40,15 @@ const give = (employeeId: string, o: { brief?: Record<string, unknown>; budgetCe
 describe("the templates", () => {
   it("ask for nothing a tool does not allow, and name only tools that exist", () => {
     for (const t of TEMPLATES) assert.deepEqual(versionProblems(t.tools, toolFacts(TOOLS)), [], t.name);
-    assert.deepEqual(Object.keys(CONTENT_ASSISTANT.tools).sort(), TOOLS.map((t) => t.key).sort());
+    // Everything this system can do, except keeping working notes, which no ready-made AI employee is given.
+    assert.deepEqual(Object.keys(CONTENT_ASSISTANT.tools).sort(), TOOLS.filter((t) => t.changes !== "own_notes" && t.key !== "read_notes").map((t) => t.key).sort());
+    for (const t of TEMPLATES) for (const key of ["save_note", "read_notes"]) assert.equal(mayUse(t, key), null, `${t.name}: ${key}`);
   });
 
   it("give the content assistant no tool that sends, publishes or reads an outsider's own words", () => {
     const granted = TOOLS.filter((t) => CONTENT_ASSISTANT.tools[t.key] === "auto");
-    assert.deepEqual(granted.filter((t) => t.changes !== "nothing").map((t) => t.key), ["file_blog_draft"]);
+    // It files drafts. The other two only put something in front of a person: a question, and a rule for someone to decide on.
+    assert.deepEqual(granted.filter((t) => t.changes !== "nothing").map((t) => t.key), ["file_blog_draft", "ask_person", "propose_rule"]);
     assert.deepEqual(granted.filter((t) => t.rawOutsiderText), []);
   });
 });
@@ -202,8 +205,10 @@ describe("the content assistant, from brief to checked draft", () => {
 
     // The provider's record holds the instructions and tool definitions, and no name.
     const [spec] = w.runtime.published;
-    assert.deepEqual(spec.tools.map((t) => t.name).sort(), TOOLS.map((t) => t.key).sort());
-    assert.equal(spec.instructions, CONTENT_ASSISTANT.instructions);
+    assert.deepEqual(spec.tools.map((t) => t.name).sort(), Object.keys(CONTENT_ASSISTANT.tools).sort());
+    // What a person wrote for it comes first, unchanged. Code then adds how to use what it holds.
+    assert.ok(spec.instructions.startsWith(CONTENT_ASSISTANT.instructions));
+    assert.match(spec.instructions, /Working with the people you work for:\n- If the task leaves out something only a person can know/);
 
     // Two rows in the cost ledger: the session, and the research request billed outside it.
     assert.deepEqual((await w.usage()).map((u) => (u.sessionId ? "session" : "research")).sort(), ["research", "session"]);

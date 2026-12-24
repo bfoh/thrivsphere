@@ -2504,6 +2504,77 @@ a.adm-stat:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Training. Text shown exactly as an AI employee reads it: the same box as stored detail, in the page's own type. */
+.ait-reads {
+  max-height: 460px;
+  font-family: inherit;
+  font-size: var(--fs-base);
+  line-height: 1.55;
+  color: var(--a-text);
+}
+/* A person's answer, quoted where a lesson came from it. */
+.ait-quote {
+  margin: 10px 0 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--a-line-strong);
+}
+.ait-quote p {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--a-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ait-quote footer {
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+  color: var(--a-muted);
+}
+/* An AI employee that does not read the latest training yet, and the buttons that bring it up to date. */
+.ait-behind {
+  padding: 13px 14px;
+  border: 1px solid var(--a-line-strong);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-surface);
+}
+.ait-behind > p:first-child {
+  margin: 0;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+}
+/* "Save this as a rule": a tick box with its explanation, and the fields it opens. */
+.ait-save {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--a-line);
+}
+.ait-check {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 11px;
+  align-items: start;
+  min-height: 44px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.ait-check input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+}
+.ait-check small {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--a-muted);
+}
 /* On a phone: the action bar is fixed to the bottom of the screen, tabs are finger-sized, and a
    field is 16px, because a smaller one makes the browser zoom in when it is tapped. */
 @media (max-width: 1023px) {

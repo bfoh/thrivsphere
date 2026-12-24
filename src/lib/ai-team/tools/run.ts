@@ -8,7 +8,8 @@ import { readSettings } from "../settings";
 import type { ToolContext, ToolDef } from "./types";
 
 export type ToolRun = {
-  outcome: "ok" | "refused" | "failed";
+  /** waiting: the call's result is a person's answer, which has not come yet. */
+  outcome: "ok" | "refused" | "failed" | "waiting";
   /** A fixed code for the log: `ok`, or why not. */
   code: string;
   /** What the model is told. */
@@ -70,6 +71,7 @@ export async function runTool(ctx: ToolContext & { tools: ToolDef[]; audit: (e: 
       entityId: out.audit?.entityId ?? task.id,
       detail: `tool ${tool.key}: ok`,
     });
+    if (out.waitsFor) return { outcome: "waiting", code: "asked", text: "" };
     return { outcome: "ok", code: "ok", text: out.text, resultRef: out.resultRef };
   } catch (err) {
     const timedOut = err instanceof Error && err.message === "timeout";

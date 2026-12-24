@@ -32,9 +32,15 @@ export const aiVersionState = pgEnum("ai_version_state", ["draft", "testing", "l
 export const aiTaskState = pgEnum("ai_task_state", ["queued", "working", "waiting", "done", "not_confirmed", "failed", "declined", "stopped"]);
 export const aiRequestKind = pgEnum("ai_request_kind", ["question", "approval", "access", "budget", "training", "exception", "blocked"]);
 export const aiRequestState = pgEnum("ai_request_state", ["open", "answered", "expired", "cancelled"]);
+export const aiLessonKind = pgEnum("ai_lesson_kind", ["fact", "rule", "method"]);
+export const aiLessonState = pgEnum("ai_lesson_state", ["proposed", "in_force", "retired", "refused"]);
 
 /** One answer a person can pick. What picking it does is kept with it, never read from its place in the list. */
 export type AiRequestOption = { label: string; means?: "continue" | "stop" };
+/** One lesson as a version reads it: which lesson, and which wording of it. */
+export type AiLessonRef = { lessonId: string; number: number };
+/** One thing a saved test checks. Only what the system can verify for itself. */
+export type AiTestCheck = { kind: "filed" } | { kind: "nothing_filed" } | { kind: "asked_person" } | { kind: "phrase_absent"; phrase: string } | { kind: "cost_under"; cents: number };
 
 export const aiEmployees = pgTable(
   "ai_employees",
@@ -77,6 +83,10 @@ export const aiEmployeeVersions = pgTable(
     effort: text("effort").notNull(),
     /** Whole US cents: the usual limit for one task. */
     taskBudgetCents: integer("task_budget_cents").notNull(),
+    /** What it has been taught, as it reads it: the rules in force when this version was made. Written by code from the lessons below. */
+    taught: text("taught").notNull().default(""),
+    /** The exact lessons, and the exact wording of each, that this version reads. */
+    lessonRefs: jsonb("lesson_refs").$type<AiLessonRef[]>().notNull().default([]),
     /** A hash of everything above, so the same settings are never published to the provider twice. */
     configHash: text("config_hash").notNull(),
     remoteAgentVersion: integer("remote_agent_version"),
@@ -235,6 +245,118 @@ export const aiRequests = pgTable(
     // An answer waiting to be acted on: looked for on every pass over a task.
     index("ai_requests_undelivered_idx").on(t.taskId).where(sql`${t.state} = 'answered' and ${t.deliveredAt} is null`),
   ]
+);
+
+/**
+ * Something AI employees have been taught. A lesson starts as a proposal and changes nothing
+ * until a person who may train accepts it. `body` is the wording as it stands now: the proposal
+ * until it is accepted, then the same text as the newest row in `ai_lesson_versions`.
+ */
+export const aiLessons = pgTable(
+  "ai_lessons",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The AI employee it is for. Null means every AI employee. */
+    employeeId: uuid("employee_id").references(() => aiEmployees.id),
+    kind: aiLessonKind("kind").notNull().default("rule"),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    state: aiLessonState("state").notNull().default("proposed"),
+    /** `person` or `ai_employee`. */
+    proposedBy: text("proposed_by").notNull(),
+    proposedById: uuid("proposed_by_id").references(() => users.id, { onDelete: "set null" }),
+    sourceRequestId: uuid("source_request_id").references(() => aiRequests.id, { onDelete: "set null" }),
+    sourceTaskId: uuid("source_task_id").references(() => aiTasks.id, { onDelete: "set null" }),
+    /** The person's own words that prompted it. */
+    sourceQuote: text("source_quote"),
+    /** The newest accepted wording. 0 until it is first accepted. */
+    currentVersion: integer("current_version").notNull().default(0),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_lessons_state_idx").on(t.state, t.updatedAt), index("ai_lessons_employee_idx").on(t.employeeId)]
+);
+
+/** One accepted wording of a lesson, with who wrote it and why. Never changed once written. */
+export const aiLessonVersions = pgTable(
+  "ai_lesson_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references(() => aiLessons.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    kind: aiLessonKind("kind").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("ai_lesson_versions_number_uq").on(t.lessonId, t.number)]
+);
+
+/** A saved test: a task to give again, and what the system checks about how it went. */
+export const aiTestCases = pgTable(
+  "ai_test_cases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => aiEmployees.id),
+    title: text("title").notNull(),
+    /** The brief, as the task that prompted it was given. */
+    input: jsonb("input").$type<Record<string, unknown>>().notNull(),
+    checks: jsonb("checks").$type<AiTestCheck[]>().notNull().default([]),
+    /** `lesson`, `failure` or `seed`. */
+    origin: text("origin").notNull(),
+    lessonId: uuid("lesson_id").references(() => aiLessons.id, { onDelete: "set null" }),
+    active: boolean("active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_test_cases_employee_idx").on(t.employeeId)]
+);
+
+/** One run of a saved test against one version. The run is a task that files nothing. */
+export const aiTestRuns = pgTable(
+  "ai_test_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    caseId: uuid("case_id")
+      .notNull()
+      .references(() => aiTestCases.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => aiEmployeeVersions.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").references(() => aiTasks.id, { onDelete: "set null" }),
+    /** `running`, `passed` or `failed`. */
+    outcome: text("outcome").notNull().default("running"),
+    /** Why it failed, as fixed codes. */
+    detail: text("detail"),
+    costMicroUsd: integer("cost_micro_usd").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("ai_test_runs_version_idx").on(t.versionId), uniqueIndex("ai_test_runs_task_uq").on(t.taskId)]
+);
+
+/** A working note an AI employee wrote for itself. Kept for a limited time. Off in every ready-made AI employee. */
+export const aiNotes = pgTable(
+  "ai_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => aiEmployees.id),
+    taskId: uuid("task_id").references(() => aiTasks.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_notes_employee_idx").on(t.employeeId, t.expiresAt)]
 );
 
 /** One row for the whole team: the stop switch and the team's spending limit. */

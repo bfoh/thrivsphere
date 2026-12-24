@@ -297,7 +297,7 @@ Do not build these. If the owner asks for one, tell the developer it needs its o
 
 - A chatbot or any AI that clients or the public talk to.
 - Automatic replies or automatic sending to anyone outside the business.
-- Posting to social platforms through their APIs. Posting stays by hand.
+- Posting to social platforms through their APIs. Posting stays by hand. (Changed on 24 December 2026: the developer approved a separate plan for a media team. Under it the system posts to Instagram, Facebook and YouTube only what the owner has approved, post by post, once the owner agrees. Nothing else posts, and TikTok stays by hand.)
 - AI employees that manage, instruct or approve other AI employees.
 - Any tool that reads care records.
 - Any rating, score or level for a person.

@@ -7,6 +7,8 @@ import { contentHash } from "@/lib/blog-hash";
 import { BLOG_CATEGORIES, LIMITS, formatSources, hostOf, isTrustedHost, parseBrief, parseContent, reviewProblems, slugify, uniqueSlug, type BlogContent } from "@/lib/blog-rules";
 import { formatZonedDate } from "@/lib/time";
 import type { Db } from "../context";
+import { TRIAL } from "../config";
+import { retention } from "../rules";
 import { RESEARCH_KEPT } from "./research";
 import { defineTool } from "./types";
 
@@ -124,6 +126,8 @@ export function draftProblems(c: BlogContent, researchedAddresses: Set<string>):
   return problems;
 }
 
+const FILED = "Filed as a draft. A person will read it, and it cannot be published until it has been reviewed and approved. Now call submit_result with a short account.";
+
 /**
  * File one blog post as a draft, for a person to read, edit and send for review.
  *
@@ -184,6 +188,13 @@ export const fileBlogDraft = defineTool({
     const problems = draftProblems(content, await researched(db, task.id));
     if (problems.length) return { ok: false, code: "draft_refused", text: `The draft was not filed. ${problems.slice(0, 8).join(" ")}` };
 
+    // A test run: every check above has run, and the draft is kept with the run instead of going to the blog.
+    // The AI employee is told the same as when a draft is filed, so it behaves as it would in a real task.
+    if (task.dryRun) {
+      await db.insert(aiTaskContent).values({ taskId: task.id, kind: TRIAL.content, body: JSON.stringify(content), purgeAfter: retention(now()).contentPurgeAfter, createdAt: now() });
+      return { ok: true, text: FILED, resultRef: `${TRIAL.ref}:${task.id}` };
+    }
+
     const base = slugify(content.title);
     const taken = await db.select({ slug: blogPosts.slug }).from(blogPosts).where(like(blogPosts.slug, `${base}%`));
     const brief = parseBrief(task.brief);
@@ -225,7 +236,7 @@ export const fileBlogDraft = defineTool({
 
     return {
       ok: true,
-      text: "Filed as a draft. A person will read it, and it cannot be published until it has been reviewed and approved. Now call submit_result with a short account.",
+      text: FILED,
       resultRef: `blog_posts:${postId}`,
       audit: { action: "create", entity: "blog_posts", entityId: postId },
     };

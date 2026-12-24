@@ -54,6 +54,12 @@ export default async function TasksPage() {
                     <td data-label="AI employee">{t.employee}</td>
                     <td data-label="How it stands">
                       <Badge tone={badge.tone}>{badge.label}</Badge>
+                      {t.dryRun && (
+                        <>
+                          {" "}
+                          <Badge>Test run</Badge>
+                        </>
+                      )}
                     </td>
                     <td data-label="Given by">{firstName(t.givenBy) ?? "–"}</td>
                     <td data-label="When">{dateTime(t.createdAt)}</td>

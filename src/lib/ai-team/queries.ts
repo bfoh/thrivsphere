@@ -16,7 +16,7 @@ import type { Stopped } from "./words";
 /** What the AI team's pages read. Nothing here changes anything. */
 
 /** A person's name as the pages show it: their display name, or their email if they have set none. Null only when the person is gone. */
-const nameOf = (person: { displayName: AnyPgColumn; email: AnyPgColumn }) => sql<string | null>`coalesce(nullif(btrim(${person.displayName}), ''), ${person.email})`;
+export const nameOf = (person: { displayName: AnyPgColumn; email: AnyPgColumn }) => sql<string | null>`coalesce(nullif(btrim(${person.displayName}), ''), ${person.email})`;
 
 /** Whether everything is stopped, and by whom. */
 export async function stopState(): Promise<Stopped> {
@@ -91,13 +91,14 @@ export async function employeeCards() {
       .from(aiUsage)
       .where(and(eq(aiUsage.feature, LEDGER_FEATURE), gte(aiUsage.createdAt, monthStart(new Date())), isNotNull(aiUsage.aiEmployeeId)))
       .groupBy(aiUsage.aiEmployeeId),
-    db.select({ employeeId: aiTasks.employeeId, n }).from(aiTasks).where(inArray(aiTasks.state, OPEN_STATES)).groupBy(aiTasks.employeeId),
+    // Test runs are left out of all three: they are not work anyone was given.
+    db.select({ employeeId: aiTasks.employeeId, n }).from(aiTasks).where(and(inArray(aiTasks.state, OPEN_STATES), eq(aiTasks.dryRun, false))).groupBy(aiTasks.employeeId),
     db.select({ employeeId: aiRequests.employeeId, n }).from(aiRequests).where(and(eq(aiRequests.state, "open"), eq(aiRequests.forDeveloper, false))).groupBy(aiRequests.employeeId),
     // The task each one ended most recently.
     db
       .selectDistinctOn([aiTasks.employeeId], { employeeId: aiTasks.employeeId, id: aiTasks.id, title: aiTasks.title, state: aiTasks.state, finishedAt: aiTasks.finishedAt })
       .from(aiTasks)
-      .where(isNotNull(aiTasks.finishedAt))
+      .where(and(isNotNull(aiTasks.finishedAt), eq(aiTasks.dryRun, false)))
       .orderBy(aiTasks.employeeId, desc(aiTasks.finishedAt)),
   ]);
   const of = <T extends { employeeId: string | null }>(list: T[], id: string) => list.find((row) => row.employeeId === id);
@@ -121,7 +122,7 @@ export async function employeeCards() {
 export async function monthFigures() {
   const db = getDb();
   const [[finished], [waiting]] = await Promise.all([
-    db.select({ n }).from(aiTasks).where(and(eq(aiTasks.state, "done"), gte(aiTasks.finishedAt, monthStart(new Date())))),
+    db.select({ n }).from(aiTasks).where(and(eq(aiTasks.state, "done"), eq(aiTasks.dryRun, false), gte(aiTasks.finishedAt, monthStart(new Date())))),
     db.select({ n }).from(aiRequests).where(and(eq(aiRequests.state, "open"), eq(aiRequests.forDeveloper, false))),
   ]);
   return { finished: finished?.n ?? 0, waiting: waiting?.n ?? 0 };
@@ -130,6 +131,12 @@ export async function monthFigures() {
 /** How many inbox items are waiting for a person. Shown beside "Inbox" in the area's own menu. */
 export async function waitingCount(): Promise<number> {
   const [row] = await getDb().select({ n }).from(aiRequests).where(and(eq(aiRequests.state, "open"), eq(aiRequests.forDeveloper, false)));
+  return row?.n ?? 0;
+}
+
+/** How many items are waiting on the developer's own list: faults of the system, and abilities an AI employee asked for. */
+export async function developerCount(): Promise<number> {
+  const [row] = await getDb().select({ n }).from(aiRequests).where(and(eq(aiRequests.state, "open"), eq(aiRequests.forDeveloper, true)));
   return row?.n ?? 0;
 }
 
@@ -149,14 +156,20 @@ const requestRow = {
   taskTitle: aiTasks.title,
 };
 
-/** The inbox: what is waiting (soonest deadline first), or what has been dealt with (newest first). */
-export function inbox(view: "waiting" | "answered", limit = 50) {
+/**
+ * The inbox: what is waiting (soonest deadline first), what has been dealt with (newest first),
+ * or the developer's own list (what is still open first).
+ */
+export function inbox(view: "waiting" | "answered" | "developer", limit = 50) {
   const waiting = view === "waiting";
-  return getDb()
-    .select(requestRow)
-    .from(aiRequests)
-    .innerJoin(aiEmployees, eq(aiEmployees.id, aiRequests.employeeId))
-    .leftJoin(aiTasks, eq(aiTasks.id, aiRequests.taskId))
+  const list = getDb().select(requestRow).from(aiRequests).innerJoin(aiEmployees, eq(aiEmployees.id, aiRequests.employeeId)).leftJoin(aiTasks, eq(aiTasks.id, aiRequests.taskId));
+  if (view === "developer") {
+    return list
+      .where(eq(aiRequests.forDeveloper, true))
+      .orderBy(sql`(${aiRequests.state} = 'open') desc`, desc(aiRequests.createdAt))
+      .limit(limit);
+  }
+  return list
     .where(and(waiting ? eq(aiRequests.state, "open") : ne(aiRequests.state, "open"), eq(aiRequests.forDeveloper, false)))
     .orderBy(waiting ? asc(aiRequests.answerBy) : desc(aiRequests.createdAt))
     .limit(limit);
@@ -175,7 +188,18 @@ const stepsOf = (taskId: string) =>
 export async function inboxItem(id: string) {
   const db = getDb();
   const [item] = await db
-    .select({ ...requestRow, options: aiRequests.options, recommended: aiRequests.recommended, answer: aiRequests.answer, answeredBy: nameOf(users), brief: aiTasks.brief, taskState: aiTasks.state })
+    .select({
+      ...requestRow,
+      tried: aiRequests.tried,
+      forDeveloper: aiRequests.forDeveloper,
+      employeeId: aiRequests.employeeId,
+      options: aiRequests.options,
+      recommended: aiRequests.recommended,
+      answer: aiRequests.answer,
+      answeredBy: nameOf(users),
+      brief: aiTasks.brief,
+      taskState: aiTasks.state,
+    })
     .from(aiRequests)
     .innerJoin(aiEmployees, eq(aiEmployees.id, aiRequests.employeeId))
     .leftJoin(aiTasks, eq(aiTasks.id, aiRequests.taskId))
@@ -198,6 +222,8 @@ const taskRow = {
   employeeId: aiTasks.employeeId,
   employee: aiEmployees.name,
   givenBy: nameOf(givenBy),
+  /** A run of a saved test: nothing it does is filed. */
+  dryRun: aiTasks.dryRun,
 };
 
 /** What each of these tasks has cost so far: the session and any research, from the ledger. */

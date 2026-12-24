@@ -39,6 +39,10 @@ export const DEFAULT_EFFORT = "high";
 export const TASK_LIMITS = {
   toolCalls: 40,
   refusals: 5,
+  /** One ability refused this many times makes the task wait for a person. */
+  sameToolRefusals: 3,
+  /** One ability failing this many times is reported to the developer. */
+  sameToolFailures: 2,
 } as const;
 
 export const TIMING = {
@@ -124,3 +128,15 @@ export const RESEARCH = {
 
 /** A task's spending limit, as a person may set it: from $1 to $10, and enough for a session after any research reserve. */
 export const TASK_BUDGET = { minCents: 100, maxCents: 1000, minSessionCents: 100 } as const;
+
+/**
+ * A test run is a task that files nothing: what it would have filed is kept with the run itself,
+ * under this kind, and its result is recorded as `trial:<task id>`.
+ */
+export const TRIAL = { content: "trial_result", ref: "trial" } as const;
+
+/** Training: how long a lesson's parts may be, and how many times a task may ask or propose. */
+export const TRAINING = { title: 80, rule: 500, method: 4000, reason: 300, quote: 600, phrase: 120, asksPerTask: 3, proposalsPerTask: 2 } as const;
+
+/** Working notes an AI employee keeps for itself: how long one is kept, how long it may be, how many a task may save. */
+export const NOTES = { days: 30, chars: 1000, perTask: 5, read: 20 } as const;

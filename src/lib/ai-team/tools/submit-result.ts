@@ -20,6 +20,7 @@ export const submitResult = defineTool({
   changes: "nothing",
   loosest: "auto",
   limitPerTask: 1,
+  everyone: true,
   finishes: "Then call submit_result once, with a short plain account of what you did and anything the reader should check.",
   async run() {
     return { ok: true, text: "Recorded. The task will now be checked." };

@@ -1,8 +1,28 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { briefForModel, briefRows } from "./brief";
+import { briefForModel, briefRows, taskTitle } from "./brief";
 import { TOOLS, toolWords } from "./tools/registry";
-import { TASK_BADGE, agoWords, dollars, employeeBadge, ifNoAnswerLine, maskContacts, onlyCan, onlyCanStart, reasonWords, requestTitle, spentOf, stepLine, stoppedLine, taskNow, whenWords } from "./words";
+import {
+  TASK_BADGE,
+  agoWords,
+  checkWords,
+  dollars,
+  employeeBadge,
+  estimateWords,
+  ifNoAnswerLine,
+  lessonOrigin,
+  maskContacts,
+  onlyCan,
+  onlyCanStart,
+  reasonWords,
+  requestTitle,
+  spentOf,
+  stepLine,
+  stoppedLine,
+  taskNow,
+  testFailureWords,
+  whenWords,
+} from "./words";
 
 const now = new Date("2026-12-23T16:30:00Z");
 
@@ -148,5 +168,59 @@ describe("a brief in words", () => {
   it("sends the AI employee the same words staff see", () => {
     assert.deepEqual(briefForModel(brief), { Topic: "Sleep and stress", "Who it is for": "Workplace Wellbeing", Length: "Short read (about 3 minutes), 450 to 700 words", Notes: "Keep it gentle." });
     assert.deepEqual(briefForModel({ request: "Check the pricing page." }), { "What to do": "Check the pricing page." });
+  });
+});
+
+describe("the Training pages' sentences", () => {
+  const lesson = { proposedBy: "person", proposer: "Ama Mensah", asker: "Content assistant", answeredAt: new Date("2026-12-23T10:00:00Z"), answeredById: "u1", answeredBy: "Ama Mensah", createdAt: new Date("2026-12-23T10:05:00Z") };
+
+  it("says where a lesson came from, and whose answer it was", () => {
+    assert.equal(lessonOrigin(lesson, "u1"), "From your answer on 23 Dec");
+    assert.equal(lessonOrigin(lesson, "u2"), "From Ama's answer on 23 Dec");
+    assert.equal(lessonOrigin({ ...lesson, proposedBy: "ai_employee" }, "u2"), "Proposed by Content assistant from Ama's answer on 23 Dec");
+    assert.equal(lessonOrigin({ ...lesson, answeredBy: null, answeredById: null }, "u2"), "From an answer on 23 Dec");
+    assert.equal(lessonOrigin({ ...lesson, answeredAt: null }, "u2"), "Added by Ama Mensah on 23 Dec");
+    assert.equal(lessonOrigin({ ...lesson, answeredAt: null, proposer: null }, "u2"), "Added by someone who has left on 23 Dec");
+  });
+
+  it("says what a saved test checks and why a run failed, from fixed words only", () => {
+    assert.equal(checkWords({ kind: "filed" }), "A draft is produced and passes every check");
+    assert.equal(checkWords({ kind: "phrase_absent", phrase: "guaranteed" }), "The result does not contain “guaranteed”");
+    assert.equal(checkWords({ kind: "cost_under", cents: 250 }), "It costs less than $2.50");
+    assert.equal(checkWords({ kind: "made_up" }), "Something this system no longer checks");
+    assert.equal(testFailureWords("phrase_found,over_cost"), "the result contained a phrase it must not; it cost more than the test allows");
+    assert.equal(testFailureWords("something_new"), "it did not pass");
+    assert.equal(testFailureWords(null), "");
+  });
+
+  it("gives the likely cost of saved tests, and never less than a dollar or more than the limit", () => {
+    assert.equal(estimateWords({ likelyCents: 194, mostCents: 500 }), "about $2, at most $5");
+    assert.equal(estimateWords({ likelyCents: 20, mostCents: 500 }), "about $1, at most $5");
+    assert.equal(estimateWords({ likelyCents: 500, mostCents: 500 }), "up to $5");
+  });
+
+  it("titles what the system raises, and says what silence means", () => {
+    assert.equal(requestTitle({ raisedBy: "system", trigger: "tests_failed", kind: "training" }, "Content assistant"), "A saved test failed");
+    assert.equal(requestTitle({ raisedBy: "system", trigger: "tool_failed", kind: "blocked" }, "Content assistant"), "Part of the system failed");
+    assert.equal(requestTitle({ raisedBy: "ai_employee", trigger: "ask", kind: "access" }, "Content assistant"), "Access from Content assistant");
+    assert.equal(ifNoAnswerLine({ ifNoAnswer: "keep_current", answerBy: now }), "Until someone answers, the AI employee carries on as it was before.");
+    assert.equal(reasonWords("asked_person", "Content assistant"), "Content assistant asked a question and is waiting for the answer.");
+    assert.equal(reasonWords("test_over_budget", "Content assistant"), "This test run reached its spending limit before it finished.");
+    assert.equal(reasonWords("test_stalled", "Content assistant"), "This test run showed no activity for half an hour, so it was ended.");
+  });
+
+  it("titles a task from its brief, the same whether a person gives it or a saved test gives it again", () => {
+    assert.equal(taskTitle({ topic: "Sleep and stress", audience: "general" }), "Blog draft: Sleep and stress");
+    assert.equal(taskTitle({ request: "Check the pricing page.\nThen the booking page." }), "Check the pricing page.");
+    assert.equal(taskTitle({}), "");
+  });
+
+  it("leaves a question that is still waiting out of the log's lines, since the next line says so", () => {
+    assert.equal(stepLine({ kind: "tool", tool: "ask_person", outcome: "waiting", detail: "asked" }, toolWords(TOOLS)), null);
+    assert.deepEqual(stepLine({ kind: "tool", tool: "ask_person", outcome: "ok", detail: "answered" }, toolWords(TOOLS)), { text: "Asked a person, and was answered.", outcome: "ok" });
+    assert.deepEqual(stepLine({ kind: "tool", tool: "propose_rule", outcome: "refused", detail: "no_such_correction" }, toolWords(TOOLS)), {
+      text: "Tried to propose a rule. The system refused it: the words it quoted were not in anything a person had answered.",
+      outcome: "refused",
+    });
   });
 });

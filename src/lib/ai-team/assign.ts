@@ -3,6 +3,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { aiEmployeeVersions, aiEmployees, aiTasks } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
 import { parseBrief } from "@/lib/blog-rules";
+import { taskTitle } from "./brief";
 import { TASK_BUDGET } from "./config";
 import type { Db } from "./context";
 import { DAY_MS, isFinished, mayStart, mayUse, minTaskBudgetCents } from "./rules";
@@ -45,20 +46,18 @@ export async function giveTask(deps: Deps, by: string, input: { employeeId: stri
   const { employee, version } = row;
   if (employee.status !== "on" || version.state !== "live") return { ok: false, message: `${employee.name} is not switched on, so it cannot be given a task.` };
 
-  let title: string;
   let brief: Record<string, unknown>;
   if (briefKind(version) === "blog") {
     const parsed = parseBrief(input.brief);
     if (!parsed.ok) return { ok: false, message: parsed.message };
     brief = parsed.brief;
-    title = `Blog draft: ${parsed.brief.topic}`.slice(0, 200);
   } else {
     const request = typeof input.brief.request === "string" ? input.brief.request.replace(/\r\n?/g, "\n").trim() : "";
     if (request.length < 10) return { ok: false, message: "Say what you want done." };
     if (request.length > 2000) return { ok: false, message: "Keep the request under 2,000 characters." };
     brief = { request };
-    title = request.split("\n")[0].slice(0, 120);
   }
+  const title = taskTitle(brief);
 
   const found = personalDataFound(Object.values(brief).filter((v): v is string => typeof v === "string").join("\n"));
   if (found) return { ok: false, message: `Nothing was sent: the text includes ${found}. AI employees never receive details about clients or anyone else. Take it out and try again.` };
@@ -72,7 +71,8 @@ export async function giveTask(deps: Deps, by: string, input: { employeeId: stri
   const [week] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(aiTasks)
-    .where(and(eq(aiTasks.employeeId, employee.id), gte(aiTasks.createdAt, new Date(now.getTime() - 7 * DAY_MS))));
+    // A test run puts nothing in front of anyone, so it is not counted.
+    .where(and(eq(aiTasks.employeeId, employee.id), eq(aiTasks.dryRun, false), gte(aiTasks.createdAt, new Date(now.getTime() - 7 * DAY_MS))));
   if ((week?.n ?? 0) >= employee.weeklyItemLimit) {
     return { ok: false, message: `${employee.name} has been given ${week.n} tasks in the last seven days, which is its limit. The limit keeps down how much there is for a person to review.` };
   }
@@ -90,6 +90,8 @@ export async function runAgain(deps: Deps, by: string, taskId: string): Promise<
   const [task] = await deps.db.select().from(aiTasks).where(eq(aiTasks.id, taskId)).limit(1);
   if (!task) return { ok: false, message: "That task could not be found." };
   if (!isFinished(task.state)) return { ok: false, message: "That task has not ended yet." };
+  // Done again as an ordinary task, a test would file what it produces.
+  if (task.dryRun) return { ok: false, message: "That was a run of a saved test. Saved tests are run from Training." };
   // A limit that was raised while the task ran may be over the most a new task can be given.
   return giveTask(deps, by, { employeeId: task.employeeId, brief: task.brief, budgetCents: Math.min(task.budgetCents, TASK_BUDGET.maxCents) });
 }

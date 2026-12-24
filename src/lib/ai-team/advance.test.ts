@@ -365,11 +365,22 @@ describe("tool calls are never run twice", () => {
 });
 
 describe("limits on one task", () => {
-  it("refuses a tool the version does not grant, and ends the task after five refusals", async () => {
+  it("refuses a tool the version does not grant, asks a person after three refusals, and ends the task after five", async () => {
     const hired = await w.hire({ tools: { look: "off", submit_result: "auto" } });
     const task = await w.give(hired);
     w.runtime.script(...Array.from({ length: TASK_LIMITS.refusals + 2 }, () => ({ call: "look", input: { what: "x" } })));
 
+    // The third refusal of the same thing: the task waits, and a person is asked whether it should keep trying.
+    assert.equal((await w.advance(task.id)).state, "waiting");
+    const waiting = await w.task(task.id);
+    assert.equal(waiting.stateReason, "tool_refused");
+    assert.equal(waiting.refusals, TASK_LIMITS.sameToolRefusals);
+    const [asked] = await w.requests(task.id);
+    assert.equal(asked.trigger, "tool_refused");
+    assert.match(asked.ask, /"Look" three times .*it is not allowed to do that \(3 times\)/);
+    assert.equal(w.runtime.results.length, TASK_LIMITS.sameToolRefusals - 1, "the third refusal is not sent until a person answers");
+
+    await w.answer(asked.id, 0);
     assert.equal((await w.advance(task.id)).state, "failed");
     const after = await w.task(task.id);
     assert.equal(after.stateReason, "too_many_refusals");
@@ -378,8 +389,7 @@ describe("limits on one task", () => {
     assert.ok(w.runtime.stopped.includes(after.sessionId!), "the session is interrupted");
     assert.equal(w.audits.filter((a) => a.action === "permission_denied" && a.detail === "tool look: not_allowed").length, TASK_LIMITS.refusals);
 
-    const [notice] = await w.requests(task.id);
-    assert.equal(notice.trigger, "too_many_refusals");
+    const notice = (await w.requests(task.id)).find((r) => r.trigger === "too_many_refusals")!;
     assert.equal(notice.raisedBy, "system");
     assert.equal(notice.state, "open", "the notice stays for a person to read");
   });

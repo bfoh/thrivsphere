@@ -6,7 +6,7 @@ import { advanceTask } from "../advance";
 import type { AiAuditEntry } from "../audit";
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from "../config";
 import type { AiTeamCtx, Db, Notice } from "../context";
-import { answerRequest } from "../requests";
+import { answerRequest, type Answer } from "../requests";
 import type { ResearchOutcome } from "../research";
 import { configHash, type ToolSettings } from "../rules";
 import { TOOLS } from "../tools/registry";
@@ -19,7 +19,7 @@ import { ScriptedRuntime } from "./scripted-runtime";
  */
 export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: string) => Promise<string | null> } = {}) {
   const db = (await testDb()) as Db;
-  await db.execute(sql`truncate table ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
+  await db.execute(sql`truncate table ai_notes, ai_test_runs, ai_test_cases, ai_lesson_versions, ai_lessons, ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
 
   const clock = { now: new Date("2026-12-23T10:00:00Z") };
   const switches = { enabled: true };
@@ -100,7 +100,7 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
   /** Move the clock on. */
   const pass = (minutes: number) => (clock.now = new Date(clock.now.getTime() + minutes * 60_000));
   /** A person answers a request, as the inbox will. */
-  const answer = (requestId: string, choice: number, by?: string) => answerRequest(db, clock.now, requestId, choice, by ?? null);
+  const answer = (requestId: string, given: Answer, by?: string) => answerRequest(db, clock.now, requestId, given, by ?? null);
 
   return { db, ctx, clock, switches, runtime, audits, notices, sleeps, researchAnswers, questions, staff, hire, give, task, steps, requests, content, usage, settings, advance, pass, answer, schema };
 }

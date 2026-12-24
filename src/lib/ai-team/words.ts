@@ -7,7 +7,8 @@ import { firstName } from "../dashboard";
 
 const ZONE = "Europe/London";
 const time = (at: Date) => at.toLocaleTimeString("en-GB", { timeZone: ZONE, hour: "2-digit", minute: "2-digit" });
-const day = (at: Date) => at.toLocaleDateString("en-GB", { timeZone: ZONE, day: "numeric", month: "short" });
+/** "23 Dec" */
+export const day = (at: Date) => at.toLocaleDateString("en-GB", { timeZone: ZONE, day: "numeric", month: "short" });
 const sameDay = (a: Date, b: Date) => a.toLocaleDateString("en-GB", { timeZone: ZONE }) === b.toLocaleDateString("en-GB", { timeZone: ZONE });
 const called = (displayName: string | null | undefined) => firstName(displayName) ?? "a colleague";
 
@@ -100,18 +101,104 @@ export const REQUEST_BADGE: Record<string, Badge> = {
   blocked: { label: "Blocked", tone: "danger" },
 };
 
+/** A lesson's kind and state as badges. */
+export const LESSON_BADGE: Record<string, Badge> = {
+  fact: { label: "Fact", tone: "info" },
+  rule: { label: "Rule", tone: "gold" },
+  method: { label: "Method", tone: "neutral" },
+};
+export const LESSON_STATE_BADGE: Record<string, Badge> = {
+  proposed: { label: "Proposed", tone: "warn" },
+  in_force: { label: "In force", tone: "ok" },
+  retired: { label: "Retired", tone: "neutral" },
+  refused: { label: "Refused", tone: "neutral" },
+};
+/** What each kind of lesson is, for the person choosing. */
+export const LESSON_KIND_HELP: Record<string, string> = {
+  rule: "Something to do, or never do, in every task. Read at the start of every task.",
+  fact: "Something true about the business. Handed over with the services and prices.",
+  method: "The steps for one kind of work. Read when a task calls for it.",
+};
+
+/** A version of an AI employee as its badge. */
+export const VERSION_BADGE: Record<string, Badge> = {
+  live: { label: "In use", tone: "ok" },
+  testing: { label: "Not in use yet", tone: "warn" },
+  replaced: { label: "Replaced", tone: "neutral" },
+  draft: { label: "Draft", tone: "neutral" },
+};
+
+/** Where a lesson came from, in one line: "From your answer on 23 Dec". */
+export function lessonOrigin(
+  l: { proposedBy: string; proposer: string | null; asker: string | null; answeredAt: Date | null; answeredById: string | null; answeredBy: string | null; createdAt: Date },
+  viewerId: string
+): string {
+  if (l.answeredAt) {
+    const whose = l.answeredById === viewerId ? "your" : l.answeredBy ? `${l.answeredBy.trim().split(/\s+/)[0]}'s` : "an";
+    return l.proposedBy === "ai_employee" ? `Proposed by ${l.asker ?? "an AI employee"} from ${whose} answer on ${day(l.answeredAt)}` : `From ${whose} answer on ${day(l.answeredAt)}`;
+  }
+  return l.proposedBy === "ai_employee" ? `Proposed by ${l.asker ?? "an AI employee"} on ${day(l.createdAt)}` : `Added by ${l.proposer ?? "someone who has left"} on ${day(l.createdAt)}`;
+}
+
+/** What a saved test checks, in words. */
+export function checkWords(check: { kind: string; phrase?: string; cents?: number }): string {
+  switch (check.kind) {
+    case "filed":
+      return "A draft is produced and passes every check";
+    case "nothing_filed":
+      return "Nothing is filed";
+    case "asked_person":
+      return "It asks a person before going on";
+    case "phrase_absent":
+      return `The result does not contain “${check.phrase ?? ""}”`;
+    case "cost_under":
+      return `It costs less than ${dollars((check.cents ?? 0) / 100)}`;
+    default:
+      return "Something this system no longer checks";
+  }
+}
+
+/** Why a test run failed, from the fixed codes kept with it. */
+const TEST_FAILURES: Record<string, string> = {
+  ended_failed: "the run failed before it finished",
+  ended_declined: "the AI declined the task",
+  ended_stopped: "the run was stopped",
+  not_filed: "no draft passed the checks",
+  filed: "it filed something when it should not have",
+  not_asked: "it did not ask a person",
+  phrase_found: "the result contained a phrase it must not",
+  over_cost: "it cost more than the test allows",
+};
+export const testFailureWords = (detail: string | null) =>
+  (detail ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map((code) => TEST_FAILURES[code] ?? "it did not pass")
+    .join("; ");
+
+/** How much running saved tests is likely to cost: "about $2 (at most $5)". */
+export const estimateWords = (e: { likelyCents: number; mostCents: number }) =>
+  e.likelyCents >= e.mostCents ? `up to ${dollars(e.mostCents / 100)}` : `about ${dollars(Math.max(1, Math.round(e.likelyCents / 100)))}, at most ${dollars(e.mostCents / 100)}`;
+
 /** The title of an inbox item the system raised, by what caused it. */
 const SYSTEM_TITLES: Record<string, string> = {
   budget_reached: "A task reached its spending limit",
   stalled: "A task has gone quiet",
   tool_limit: "A task was ended",
   too_many_refusals: "A task was ended",
+  tool_refused: "A task keeps being refused",
+  tool_failed: "Part of the system failed",
+  not_verified: "A task ended with nothing to show",
+  declined: "The AI declined a task",
+  tests_failed: "A saved test failed",
+  tests_passed: "What was taught is now in use",
 };
 export const requestTitle = (r: { raisedBy: string; trigger: string; kind: string }, employee: string) =>
   r.raisedBy === "system" ? (SYSTEM_TITLES[r.trigger] ?? "Something needs you") : `${REQUEST_BADGE[r.kind]?.label ?? "Request"} from ${employee}`;
 
 /** What happens if nobody answers an inbox item in time. Nothing, for an item that asks nothing. */
 export function ifNoAnswerLine(r: { ifNoAnswer: string; answerBy: Date }): string | null {
+  if (r.ifNoAnswer === "keep_current") return "Until someone answers, the AI employee carries on as it was before.";
   if (r.ifNoAnswer !== "stop_task") return null;
   return `If nobody answers by ${weekday(r.answerBy)}, the task stops. Nothing is lost.`;
 }
@@ -155,6 +242,14 @@ export function reasonWords(reason: string | null, employee: string): string | n
       return "The AI declined this task. Nothing was filed.";
     case "budget_reached":
       return "It reached its spending limit and is waiting for a person to say whether it may carry on.";
+    case "asked_person":
+      return `${employee} asked a question and is waiting for the answer.`;
+    case "tool_refused":
+      return "The system refused the same step three times, and it is waiting for a person to say whether it should keep trying.";
+    case "test_over_budget":
+      return "This test run reached its spending limit before it finished.";
+    case "test_stalled":
+      return "This test run showed no activity for half an hour, so it was ended.";
     default:
       return null;
   }
@@ -172,8 +267,13 @@ const REFUSED: Record<string, string> = {
   personal_data: "it included personal details",
   research_declined: "the research step declined the question",
   research_failed: "the research step came back with nothing usable",
+  already_asked: "it already had a question waiting for an answer",
+  no_such_correction: "the words it quoted were not in anything a person had answered",
+  no_such_method: "it has no written method with that title",
 };
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+/** Why the system refused a step, in words. */
+export const refusedWords = (code: string | null) => REFUSED[code ?? ""] ?? "it was not allowed";
 
 export type StepRow = { kind: string; tool: string | null; outcome: string | null; detail: string | null };
 export type StepLine = { text: string; outcome: "ok" | "refused" | "none" };
@@ -189,6 +289,8 @@ export function stepLine(step: StepRow, tools: Record<string, { label: string; d
     if (step.outcome === "ok") return { text: tool?.did ?? `${tool?.label ?? "A step"}: done.`, outcome: "ok" };
     if (step.outcome === "refused") return { text: `${tried} The system refused it: ${REFUSED[step.detail ?? ""] ?? "it was not allowed"}.`, outcome: "refused" };
     if (step.outcome === "failed") return { text: `${tried} ${step.detail === "timeout" ? "It took too long and was stopped." : "It did not work, and nothing was changed."}`, outcome: "refused" };
+    // A question still waiting for its answer: the line after it in the log says so.
+    if (step.outcome === "waiting") return null;
     return { text: `${tried} It has not finished.`, outcome: "none" };
   }
   if (step.kind === "error") return { text: "The AI provider reported an error.", outcome: "refused" };

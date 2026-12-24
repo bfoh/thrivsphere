@@ -7,7 +7,8 @@ import { BriefFold, Said, Steps } from "@/components/admin/ai-team/parts";
 import { Notice } from "@/components/admin/ui";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { inboxItem, stopState } from "@/lib/ai-team/queries";
-import { answerMeans } from "@/lib/ai-team/requests";
+import { TRAINING } from "@/lib/ai-team/config";
+import { OWN_ANSWER_MAX, answerMeans, answerWords } from "@/lib/ai-team/requests";
 import { TOOLS, toolWords } from "@/lib/ai-team/tools/registry";
 import { dateTime, ifNoAnswerLine, requestTitle } from "@/lib/ai-team/words";
 import { can } from "@/lib/authz";
@@ -18,6 +19,12 @@ export const metadata: Metadata = { title: "AI team inbox", robots: { index: fal
 export const maxDuration = 300;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** What was done about a failed saved test, as recorded with the decision once it was carried out. */
+const DECIDED: Record<string, string> = {
+  in_use: " What was taught was put into use.",
+  left_out: " It was left out of use.",
+  overtaken: " A newer change had already taken its place, so nothing was put into use.",
+};
 const ENDED: Record<string, string> = { expired: "Nobody answered in time, so the task stopped.", cancelled: "Withdrawn: the task ended before this was answered." };
 
 /** One inbox item: what is asked first, then what the task has done, then the answer. */
@@ -30,8 +37,17 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
 
   const fromSystem = item.raisedBy === "system";
   const open = item.state === "open";
-  const mayAnswer = can(actor, "aiteam:answer");
-  const chosen = item.options[Number((item.answer as { choice?: unknown } | null)?.choice)];
+  // What to do about a failed saved test is a training decision, which is the founder's.
+  const decides = item.trigger === "tests_failed";
+  const mayAnswer = can(actor, decides ? "aiteam:train" : "aiteam:answer");
+  const said = answerWords(item);
+  // What followed from the answer, for an item that asked something.
+  const followed =
+    item.trigger === "tests_failed"
+      ? (DECIDED[String(item.answer?.did ?? "")] ?? " That is being carried out.")
+      : answerMeans(item) === "continue"
+        ? " The task carried on."
+        : " The task was stopped.";
 
   return (
     <div className={`adm-page adm-page--narrow ait-page${open && mayAnswer ? " ait-page--bar" : ""}`}>
@@ -51,6 +67,16 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
       />
 
       {fromSystem ? <p style={{ margin: 0, fontSize: "var(--fs-md)", lineHeight: 1.5 }}>{item.ask}</p> : <Said by={item.employee}>{item.ask}</Said>}
+      {item.forDeveloper && <p className="ait-facts">This is on the developer’s list.</p>}
+
+      {!fromSystem && item.tried && (
+        <>
+          <h2 className="ait-h">What it tried first</h2>
+          <Said by={item.employee} note>
+            {item.tried}
+          </Said>
+        </>
+      )}
 
       {item.taskId && (
         <>
@@ -60,16 +86,25 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
         </>
       )}
 
+      {open && decides && !mayAnswer && <p className="ait-facts">Only the founder can decide this.</p>}
       {open ? (
-        mayAnswer && <AnswerForm id={item.id} options={item.options.map((o) => o.label)} recommended={item.recommended} note={ifNoAnswerLine(item)} from={fromSystem ? null : item.employee} />
+        mayAnswer && (
+          <AnswerForm
+            id={item.id}
+            options={item.options.map((o) => o.label)}
+            recommended={item.recommended}
+            note={ifNoAnswerLine(item)}
+            from={fromSystem ? null : item.employee}
+            ownMax={OWN_ANSWER_MAX}
+            ruleMax={TRAINING.rule}
+          />
+        )
       ) : (
         <div style={{ marginTop: 24 }}>
           <Notice tone="info">
             <span>
               {item.state === "answered"
-                ? `${chosen ? `Answered: “${chosen.label}”` : "Marked as read"}${item.answeredBy ? ` by ${firstName(item.answeredBy)}` : ""}${item.answeredAt ? `, ${dateTime(item.answeredAt)}` : ""}.${
-                    chosen ? (answerMeans(item) === "continue" ? " The task carried on." : " The task was stopped.") : ""
-                  }`
+                ? `${said ? `Answered: “${said}”` : "Marked as read"}${item.answeredBy ? ` by ${firstName(item.answeredBy)}` : ""}${item.answeredAt ? `, ${dateTime(item.answeredAt)}` : ""}.${said ? followed : ""}`
                 : (ENDED[item.state] ?? "This is closed.")}
             </span>
           </Notice>

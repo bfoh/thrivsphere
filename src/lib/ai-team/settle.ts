@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { aiTaskContent, aiTasks, aiWebhookEvents } from "@/db/schema";
+import { aiNotes, aiTaskContent, aiTasks, aiWebhookEvents } from "@/db/schema";
 import { advanceTask } from "./advance";
 import { RETENTION, SETTLE, TIMING } from "./config";
 import type { AiTeamCtx, Notice } from "./context";
@@ -7,6 +7,7 @@ import { raiseSystemRequest } from "./requests";
 import { DAY_MS, OPEN_STATES, monthKey } from "./rules";
 import { readSettings, saveSettings } from "./settings";
 import { teamSpend } from "./spend";
+import { settleLeftovers } from "./training/tests";
 
 /**
  * The scheduled job, every five minutes. It is the net under everything else: a webhook that
@@ -39,7 +40,8 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
     const quiet = await db
       .select({ id: aiTasks.id, employeeId: aiTasks.employeeId })
       .from(aiTasks)
-      .where(and(eq(aiTasks.state, "working"), lt(aiTasks.lastEventAt, ago(TIMING.stalledMinutes * MINUTE))));
+      // A test run asks nobody anything. One that goes quiet is ended when it is next looked at.
+      .where(and(eq(aiTasks.state, "working"), eq(aiTasks.dryRun, false), lt(aiTasks.lastEventAt, ago(TIMING.stalledMinutes * MINUTE))));
     let raised = 0;
     for (const task of quiet) if (await raiseSystemRequest(db, now, task, { trigger: "stalled" })) raised++;
     return raised;
@@ -62,6 +64,10 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
     }
     return moved;
   });
+
+  // Saved tests that a cut-off call left unsettled: a run never judged, a version never settled,
+  // a person's decision about a failed test never acted on.
+  await attempt("settling saved tests", 0, () => settleLeftovers({ db, now: ctx.now }, ago(TIMING.untouchedMinutes * MINUTE)));
 
   // The provider's copy of a finished task's session, past its date.
   const sessionsDeleted = await attempt("deleting sessions", 0, async () => {
@@ -93,6 +99,8 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
     ? 0
     : await attempt("the daily clear-out", 0, async () => {
         await db.delete(aiWebhookEvents).where(lt(aiWebhookEvents.receivedAt, ago(RETENTION.webhookDays * DAY_MS)));
+        // Working notes past their date.
+        await db.delete(aiNotes).where(lte(aiNotes.expiresAt, now));
         const old = await ctx.runtime.listSessions(ago(DAY_MS));
         const ids = old.map((s) => s.sessionId);
         const owned = ids.length ? await db.select({ sessionId: aiTasks.sessionId }).from(aiTasks).where(inArray(aiTasks.sessionId, ids)) : [];

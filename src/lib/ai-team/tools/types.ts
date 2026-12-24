@@ -21,7 +21,15 @@ export type ToolContext = {
 
 /** What a tool did. `text` is what the model is told. */
 export type ToolOutcome =
-  | { ok: true; text: string; /** What it filed, as `table:id`. */ resultRef?: string; audit?: Pick<AiAuditEntry, "action" | "entity" | "entityId"> }
+  | {
+      ok: true;
+      text: string;
+      /** What it filed, as `table:id`. */
+      resultRef?: string;
+      /** The inbox item whose answer is this call's result. The task waits, and the model is told nothing until a person answers. */
+      waitsFor?: string;
+      audit?: Pick<AiAuditEntry, "action" | "entity" | "entityId">;
+    }
   | { ok: false; /** A fixed code, kept in the log. */ code: string; text: string };
 
 export type ToolDef<I = unknown> = {
@@ -47,6 +55,10 @@ export type ToolDef<I = unknown> = {
   seconds?: number;
   /** What the AI employee is told counts as finishing a task, when it holds this tool. */
   finishes?: string;
+  /** What an AI employee holding this tool is told about it in its standing instructions. Written here, added by code. */
+  guidance?: string;
+  /** Every AI employee has this unless it has been set to off: it is added when a new version is made. */
+  everyone?: boolean;
   run(ctx: ToolContext, input: I): Promise<ToolOutcome>;
 };
 

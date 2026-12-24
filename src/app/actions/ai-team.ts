@@ -11,10 +11,14 @@ import { giveTask, runAgain, type Given } from "@/lib/ai-team/assign";
 import { hireFromTemplate, switchOn } from "@/lib/ai-team/employees";
 import type { AiTeamFormState } from "@/lib/ai-team/form-state";
 import { requireAiTeam } from "@/lib/ai-team/guard";
-import { answerRequest, markRead } from "@/lib/ai-team/requests";
+import { OWN_ANSWER_MAX, answerRequest, markRead, type Answer } from "@/lib/ai-team/requests";
 import { aiTeamContext, stopDeps, teamDeps } from "@/lib/ai-team/server";
 import { saveStopReason, startAgain, stopAll } from "@/lib/ai-team/stop";
 import { templateByKey } from "@/lib/ai-team/templates";
+import { proposeLesson, wordingProblem } from "@/lib/ai-team/training/lessons";
+import { resolveFailedTests } from "@/lib/ai-team/training/tests";
+import { personalDataFound } from "@/lib/ai/personal-data";
+import { can } from "@/lib/authz";
 
 /**
  * What people do to the AI team from the back office: stop it, hire, give a task, answer.
@@ -114,19 +118,63 @@ export async function runAgainAction(_prev: AiTeamFormState, fd: FormData): Prom
   return opened(await runAgain(teamDeps(), actor.userId, id));
 }
 
-/** Answer an inbox item by picking one of its options. The task carries on, or stops, once the page has been sent. */
+/** A short title for a rule saved from an answer: its first sentence. Whoever accepts it can change it. */
+function ruleTitle(rule: string): string {
+  const first = rule
+    .split(/(?<=[.!?])\s|\n/)[0]
+    .trim()
+    .replace(/[.!?]+$/, "");
+  return first.length > 60 ? `${first.slice(0, 57).trimEnd()}…` : first;
+}
+
+/**
+ * Answer an inbox item: one of its options, or, for an AI employee's question, the person's own
+ * words. The task carries on, or stops, once the page has been sent.
+ *
+ * The answer applies to this task only. Ticking "save this as a rule" also files a proposed rule
+ * in Training, which changes nothing until someone who may train accepts it there.
+ */
 export async function answerAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
   const id = idOf(fd);
   const actor = await requireAiTeam("aiteam:answer", { entity: "ai_requests", entityId: id, action: "update", detail: "answered an AI team inbox item" });
-  const choice = Number(text(fd, "choice") || "x");
   if (!id) return failed("That item could not be found.");
-  if (!Number.isInteger(choice)) return failed("Choose an answer.");
+  const own = text(fd, "own").trim();
+  const choice = Number(text(fd, "choice") || "x");
+  if (!own && !Number.isInteger(choice)) return failed("Choose an answer, or write your own.");
+  if (own.length > OWN_ANSWER_MAX) return failed(`Keep your answer under ${OWN_ANSWER_MAX.toLocaleString("en-GB")} characters.`);
+  const found = own ? personalDataFound(own) : null;
+  if (found) return failed(`Nothing was sent: your answer includes ${found}. Nothing about a client, or anyone's contact details, goes to an AI employee. Take it out and try again.`);
+  const given: Answer = own ? { text: own } : choice;
+
   const db = getDb();
-  if (!(await answerRequest(db, new Date(), id, choice, actor.userId))) return failed("That could not be saved. Someone may already have answered it.");
-  const [request] = await db.select({ taskId: aiRequests.taskId }).from(aiRequests).where(eq(aiRequests.id, id)).limit(1);
-  if (request?.taskId) startSoon(request.taskId);
+  const [request] = await db.select({ taskId: aiRequests.taskId, employeeId: aiRequests.employeeId, trigger: aiRequests.trigger, options: aiRequests.options }).from(aiRequests).where(eq(aiRequests.id, id)).limit(1);
+  if (!request) return failed("That item could not be found.");
+  // Putting a change into use after its test failed is a training decision, which is the founder's.
+  if (request.trigger === "tests_failed" && !can(actor, "aiteam:train")) return failed("Only the founder can decide this.");
+
+  // A rule to save with the answer is checked before anything is saved, so a refusal loses nothing.
+  const saving = text(fd, "saveRule") === "1";
+  const rule = text(fd, "rule").trim();
+  if (saving && !rule) return failed("Write the rule to save, or untick the box.");
+  const lesson = saving ? { kind: "rule" as const, title: ruleTitle(rule), body: rule, employeeId: text(fd, "ruleFor") === "everyone" ? null : request.employeeId } : null;
+  const problem = lesson && wordingProblem(lesson);
+  if (problem) return failed(problem);
+
+  if (!(await answerRequest(db, new Date(), id, given, actor.userId))) return failed("That could not be saved. Someone may already have answered it.");
+
+  let done = "answered";
+  if (lesson) {
+    const quote = typeof given === "number" ? (request.options[given]?.label ?? "") : given.text;
+    const saved = await proposeLesson(teamDeps(), actor.userId, { ...lesson, source: { requestId: id, taskId: request.taskId, quote } });
+    done = saved.ok ? "answered_rule" : "answered_norule";
+  }
+  if (request.trigger === "tests_failed") {
+    // Nothing is running to carry this answer: it is acted on here.
+    const outcome = await resolveFailedTests(teamDeps(), id);
+    if (outcome) done = `tests_${outcome}`;
+  } else if (request.taskId) startSoon(request.taskId);
   revalidatePath("/admin/ai-team", "layout");
-  redirect("/admin/ai-team/inbox?done=answered");
+  redirect(`/admin/ai-team/inbox?done=${done}`);
 }
 
 /** Mark something the system told you as read. */
