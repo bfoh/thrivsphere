@@ -1,7 +1,7 @@
 import "server-only";
 
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
 import { aiEmployeeVersions, aiEmployees, aiRequests, aiTaskContent, aiTaskSteps, aiTasks, aiUsage, blogPosts, users } from "@/db/schema";
 import { STAFF_ROLES, can, type Capability } from "@/lib/authz";
@@ -15,12 +15,15 @@ import type { Stopped } from "./words";
 
 /** What the AI team's pages read. Nothing here changes anything. */
 
+/** A person's name as the pages show it: their display name, or their email if they have set none. Null only when the person is gone. */
+const nameOf = (person: { displayName: AnyPgColumn; email: AnyPgColumn }) => sql<string | null>`coalesce(nullif(btrim(${person.displayName}), ''), ${person.email})`;
+
 /** Whether everything is stopped, and by whom. */
 export async function stopState(): Promise<Stopped> {
   const db = getDb();
   const settings = await readSettings(db);
   if (!settings.stoppedAt) return { stopped: false };
-  const [by] = settings.stoppedBy ? await db.select({ displayName: users.displayName }).from(users).where(eq(users.id, settings.stoppedBy)).limit(1) : [];
+  const [by] = settings.stoppedBy ? await db.select({ displayName: nameOf(users) }).from(users).where(eq(users.id, settings.stoppedBy)).limit(1) : [];
   return { stopped: true, at: settings.stoppedAt, byId: settings.stoppedBy, byName: by?.displayName ?? null, reason: settings.stopReason };
 }
 
@@ -30,7 +33,7 @@ const rolesWith = (capability: Capability) => STAFF_ROLES.filter((role) => can({
 /** The people who may start the team again. */
 export async function starters() {
   return getDb()
-    .select({ id: users.id, displayName: users.displayName })
+    .select({ id: users.id, displayName: nameOf(users) })
     .from(users)
     .where(and(inArray(users.role, rolesWith("aiteam:manage")), eq(users.status, "active")))
     .orderBy(asc(users.createdAt));
@@ -72,7 +75,7 @@ export async function employeeCards() {
       name: aiEmployees.name,
       status: aiEmployees.status,
       monthlyBudgetCents: aiEmployees.monthlyBudgetCents,
-      owner: users.displayName,
+      owner: nameOf(users),
       role: aiEmployeeVersions.role,
       tools: aiEmployeeVersions.tools,
     })
@@ -172,7 +175,7 @@ const stepsOf = (taskId: string) =>
 export async function inboxItem(id: string) {
   const db = getDb();
   const [item] = await db
-    .select({ ...requestRow, options: aiRequests.options, recommended: aiRequests.recommended, answer: aiRequests.answer, answeredBy: users.displayName, brief: aiTasks.brief, taskState: aiTasks.state })
+    .select({ ...requestRow, options: aiRequests.options, recommended: aiRequests.recommended, answer: aiRequests.answer, answeredBy: nameOf(users), brief: aiTasks.brief, taskState: aiTasks.state })
     .from(aiRequests)
     .innerJoin(aiEmployees, eq(aiEmployees.id, aiRequests.employeeId))
     .leftJoin(aiTasks, eq(aiTasks.id, aiRequests.taskId))
@@ -194,7 +197,7 @@ const taskRow = {
   finishedAt: aiTasks.finishedAt,
   employeeId: aiTasks.employeeId,
   employee: aiEmployees.name,
-  givenBy: givenBy.displayName,
+  givenBy: nameOf(givenBy),
 };
 
 /** What each of these tasks has cost so far: the session and any research, from the ledger. */

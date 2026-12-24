@@ -2479,6 +2479,10 @@ a.adm-stat:hover {
 .ait-actions .pill {
   min-height: 44px;
 }
+/* The shared pill has no padding of its own: each screen sets it. The AI team sets it once, here. */
+.ait-page .pill {
+  padding: 0 18px;
+}
 .ait-facts {
   margin: 6px 0 0;
   font-size: var(--fs-sm);
