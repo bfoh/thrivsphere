@@ -57,7 +57,7 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
     let moved = 0;
     for (const task of waiting) {
       if (Date.now() - began > ctx.pace.budgetMs) break;
-      const result = await attempt("advancing a task", null, () => advanceTask(ctx, task.id, { poll: false }));
+      const result = await attempt("advancing a task", null, () => advanceTask(ctx, task.id, { poll: false, began }));
       if (result?.did === "advanced") moved++;
     }
     return moved;

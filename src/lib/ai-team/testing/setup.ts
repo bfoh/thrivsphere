@@ -7,6 +7,7 @@ import type { AiAuditEntry } from "../audit";
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from "../config";
 import type { AiTeamCtx, Db, Notice } from "../context";
 import { answerRequest } from "../requests";
+import type { ResearchOutcome } from "../research";
 import { configHash, type ToolSettings } from "../rules";
 import { TOOLS } from "../tools/registry";
 import type { ToolDef } from "../tools/types";
@@ -18,7 +19,7 @@ import { ScriptedRuntime } from "./scripted-runtime";
  */
 export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: string) => Promise<string | null> } = {}) {
   const db = (await testDb()) as Db;
-  await db.execute(sql`truncate table ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log cascade`);
+  await db.execute(sql`truncate table ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
 
   const clock = { now: new Date("2026-12-23T10:00:00Z") };
   const switches = { enabled: true };
@@ -28,6 +29,9 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
   /** How long each pause between looks at a running session would have been. Nothing really waits. */
   const sleeps: number[] = [];
   const tools = options.tools ?? TOOLS;
+  /** What the research step answers, in order. With nothing lined up it finds nothing. */
+  const researchAnswers: Partial<ResearchOutcome>[] = [];
+  const questions: string[] = [];
 
   const ctx: AiTeamCtx = {
     db,
@@ -36,11 +40,15 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
     runtime,
     tools,
     audit: async (entry) => void audits.push(entry),
+    research: async (question) => {
+      questions.push(question);
+      return { outcome: "ok", findings: [], notFound: [], usage: { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 }, searches: 1, unanswered: 0, model: DEFAULT_MODEL, requestId: null, ...researchAnswers.shift() };
+    },
     verify: options.verify ?? (async () => null),
     notify: async (notice) => void notices.push(notice),
     sleep: async (ms) => void sleeps.push(ms),
     // A session still running is looked at a few times, without waiting: the test decides when it moves.
-    pace: { pollMs: 1, pollMaxMs: 4, maxPolls: 5, budgetMs: 60_000 },
+    pace: { pollMs: 1, pollMaxMs: 4, maxPolls: 5, budgetMs: 60_000, routeMs: 600_000 },
   };
 
   const staff = async (name: string, role: Role = "founder"): Promise<Actor> => {
@@ -94,5 +102,5 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
   /** A person answers a request, as the inbox will. */
   const answer = (requestId: string, choice: number, by?: string) => answerRequest(db, clock.now, requestId, choice, by ?? null);
 
-  return { db, ctx, clock, switches, runtime, audits, notices, sleeps, staff, hire, give, task, steps, requests, content, usage, settings, advance, pass, answer, schema };
+  return { db, ctx, clock, switches, runtime, audits, notices, sleeps, researchAnswers, questions, staff, hire, give, task, steps, requests, content, usage, settings, advance, pass, answer, schema };
 }

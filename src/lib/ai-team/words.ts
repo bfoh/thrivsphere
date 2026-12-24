@@ -24,14 +24,17 @@ export function stoppedLine(stop: Pick<StoppedNow, "at" | "byId" | "byName">, vi
   return `Stopped by ${you ? "you" : called(stop.byName)} ${whenWords(stop.at, now)}.`;
 }
 
-/** Who may start the team again, said to the person reading: "Only Ama can start them again." */
-export function onlyCanStart(starters: (string | null)[], youAreOne: boolean, what = "them"): string {
-  if (youAreOne && starters.length <= 1) return `Only you can start ${what} again.`;
-  const names = starters.map(called);
-  if (!names.length) return `Only the founder can start ${what} again.`;
+/** Who may do something only the founder may, said to the person reading: "Only Ama can switch it on." */
+export function onlyCan(founders: (string | null)[], youAreOne: boolean, does: string): string {
+  if (youAreOne && founders.length <= 1) return `Only you can ${does}.`;
+  const names = founders.map(called);
+  if (!names.length) return `Only the founder can ${does}.`;
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
-  return `Only ${list} can start ${what} again.`;
+  return `Only ${list} can ${does}.`;
 }
+
+/** Who may start the team again: "Only Ama can start them again." */
+export const onlyCanStart = (starters: (string | null)[], youAreOne: boolean, what = "them") => onlyCan(starters, youAreOne, `start ${what} again`);
 
 /** Where an unfinished task stands, for the list of what stopping will interrupt. */
 export function taskNow(task: { state: string; startedAt: Date | null }): string {
@@ -39,3 +42,161 @@ export function taskNow(task: { state: string; startedAt: Date | null }): string
   if (task.state === "working" && task.startedAt) return `Started at ${time(task.startedAt)}.`;
   return "Not started yet.";
 }
+
+/** An amount in US dollars: "$5", "$1.42". */
+export const dollars = (amount: number) => (Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`);
+/** What has been spent against a limit: "$1.42 of $5". Spending is kept in millionths of a dollar, limits in cents. */
+export const spentOf = (microUsd: number, limitCents: number) => `${dollars(Math.round(microUsd / 10_000) / 100)} of ${dollars(limitCents / 100)}`;
+
+/** "just now", "12 minutes ago", "3 hours ago", "yesterday", then the date. */
+export function agoWords(at: Date, now: Date): string {
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24 && sameDay(at, now)) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  if (sameDay(at, new Date(now.getTime() - 86_400_000))) return "yesterday";
+  return `on ${day(at)}`;
+}
+
+/** "23 Dec, 10:14" */
+export const dateTime = (at: Date) => `${day(at)}, ${time(at)}`;
+/** "Sat 26 Dec" */
+export const weekday = (at: Date) => at.toLocaleDateString("en-GB", { timeZone: ZONE, weekday: "short", day: "numeric", month: "short" });
+
+type BadgeTone = "neutral" | "ok" | "info" | "warn" | "danger" | "gold";
+type Badge = { label: string; tone: BadgeTone };
+
+/** A task's state as its badge. */
+export const TASK_BADGE: Record<string, Badge> = {
+  queued: { label: "Waiting to start", tone: "neutral" },
+  working: { label: "Working", tone: "info" },
+  waiting: { label: "Waiting for you", tone: "gold" },
+  done: { label: "Done", tone: "ok" },
+  not_confirmed: { label: "Not confirmed", tone: "warn" },
+  failed: { label: "Failed", tone: "danger" },
+  declined: { label: "Declined by the AI", tone: "warn" },
+  stopped: { label: "Stopped", tone: "neutral" },
+};
+
+/** An AI employee's badge: its own status first, then what its tasks are doing. */
+export function employeeBadge(e: { status: string; waiting: number; working: number }): Badge {
+  if (e.status === "draft") return { label: "Not switched on yet", tone: "neutral" };
+  if (e.status === "paused") return { label: "Paused", tone: "warn" };
+  if (e.status === "off") return { label: "Switched off", tone: "neutral" };
+  if (e.waiting > 0) return { label: "Waiting for you", tone: "gold" };
+  if (e.working > 0) return { label: "Working", tone: "info" };
+  return { label: "Free", tone: "ok" };
+}
+
+/** The kind of an inbox item as its badge. */
+export const REQUEST_BADGE: Record<string, Badge> = {
+  question: { label: "Question", tone: "info" },
+  approval: { label: "Approval", tone: "gold" },
+  access: { label: "Access", tone: "info" },
+  budget: { label: "Budget", tone: "warn" },
+  training: { label: "Training", tone: "neutral" },
+  exception: { label: "Exception", tone: "warn" },
+  blocked: { label: "Blocked", tone: "danger" },
+};
+
+/** The title of an inbox item the system raised, by what caused it. */
+const SYSTEM_TITLES: Record<string, string> = {
+  budget_reached: "A task reached its spending limit",
+  stalled: "A task has gone quiet",
+  tool_limit: "A task was ended",
+  too_many_refusals: "A task was ended",
+};
+export const requestTitle = (r: { raisedBy: string; trigger: string; kind: string }, employee: string) =>
+  r.raisedBy === "system" ? (SYSTEM_TITLES[r.trigger] ?? "Something needs you") : `${REQUEST_BADGE[r.kind]?.label ?? "Request"} from ${employee}`;
+
+/** What happens if nobody answers an inbox item in time. Nothing, for an item that asks nothing. */
+export function ifNoAnswerLine(r: { ifNoAnswer: string; answerBy: Date }): string | null {
+  if (r.ifNoAnswer !== "stop_task") return null;
+  return `If nobody answers by ${weekday(r.answerBy)}, the task stops. Nothing is lost.`;
+}
+
+/**
+ * Why a task is in the state it is in, for the person reading. Written here from the fixed
+ * code the log keeps, with the AI employee's name put in.
+ */
+export function reasonWords(reason: string | null, employee: string): string | null {
+  switch (reason) {
+    case "verified":
+      return null;
+    case "nothing_to_check":
+    case "result_not_found":
+      return `${employee} said it finished, but the system found no draft. Treat this as not done.`;
+    case "no_result":
+      return `${employee} stopped without saying it had finished, and the system found no draft. Treat this as not done.`;
+    case "stop_all":
+      return "Interrupted when all AI employees were stopped. It can be run again.";
+    case "employee_paused":
+    case "employee_off":
+      return `Interrupted because ${employee} was switched off. It can be run again.`;
+    case "no_answer":
+      return "Stopped because a question about it was not answered in time.";
+    case "stopped_by_person":
+      return "Stopped by a person.";
+    case "task_budget":
+      return "It reached its spending limit before it finished.";
+    case "employee_limit":
+      return `${employee} has reached this month's spending limit.`;
+    case "team_limit":
+      return "The AI team has reached this month's spending limit.";
+    case "session_gone":
+    case "provider_error":
+      return "Something went wrong at the AI provider. Nothing was filed. It can be run again.";
+    case "tool_limit":
+      return "It was ended because it took too many steps without finishing.";
+    case "too_many_refusals":
+      return `It was ended because ${employee} kept trying things it is not allowed to do.`;
+    case "model_declined":
+      return "The AI declined this task. Nothing was filed.";
+    case "budget_reached":
+      return "It reached its spending limit and is waiting for a person to say whether it may carry on.";
+    default:
+      return null;
+  }
+}
+
+/** Why the system refused a step, from the fixed code the log keeps. */
+const REFUSED: Record<string, string> = {
+  stopped: "everything had been stopped",
+  not_allowed: "it is not allowed to do that",
+  needs_approval: "that needs a person's approval",
+  limit_reached: "it had done that as many times as a task allows",
+  bad_input: "what it sent was not in the expected form",
+  blog_rules: "the draft did not pass the blog's checks",
+  draft_refused: "the draft did not pass the blog's checks",
+  personal_data: "it included personal details",
+  research_declined: "the research step declined the question",
+  research_failed: "the research step came back with nothing usable",
+};
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+export type StepRow = { kind: string; tool: string | null; outcome: string | null; detail: string | null };
+export type StepLine = { text: string; outcome: "ok" | "refused" | "none" };
+
+/**
+ * One line of the log in words. Everything here comes from fixed words: the tool's own label,
+ * the outcome and a code. Nothing an AI employee wrote is ever part of a line.
+ */
+export function stepLine(step: StepRow, tools: Record<string, { label: string; did?: string }>): StepLine | null {
+  if (step.kind === "tool") {
+    const tool = step.tool ? tools[step.tool] : undefined;
+    const tried = tool ? `Tried to ${lowerFirst(tool.label)}.` : "Tried something this system cannot do.";
+    if (step.outcome === "ok") return { text: tool?.did ?? `${tool?.label ?? "A step"}: done.`, outcome: "ok" };
+    if (step.outcome === "refused") return { text: `${tried} The system refused it: ${REFUSED[step.detail ?? ""] ?? "it was not allowed"}.`, outcome: "refused" };
+    if (step.outcome === "failed") return { text: `${tried} ${step.detail === "timeout" ? "It took too long and was stopped." : "It did not work, and nothing was changed."}`, outcome: "refused" };
+    return { text: `${tried} It has not finished.`, outcome: "none" };
+  }
+  if (step.kind === "error") return { text: "The AI provider reported an error.", outcome: "refused" };
+  // A message is the AI employee thinking aloud between steps. The log says only that it happened.
+  if (step.kind === "message") return null;
+  return step.detail ? { text: step.detail, outcome: step.kind === "request" ? "none" : "ok" } : null;
+}
+
+/** Hide email addresses and phone numbers in stored detail before it is shown. */
+export const maskContacts = (text: string) =>
+  text.replace(/[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}/gi, "[email address]").replace(/(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,5}\)?[\s-]?){2,4}\d{3,4}\b/g, (m) => (m.replace(/\D/g, "").length >= 10 ? "[phone number]" : m));

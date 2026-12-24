@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { aiRequests, type AiRequestOption } from "@/db/schema";
 import { usd } from "@/lib/ai/budget-rules";
@@ -80,6 +80,20 @@ export async function answerRequest(db: Db, now: Date, requestId: string, choice
   const [request] = await db.select({ options: aiRequests.options }).from(aiRequests).where(open).limit(1);
   if (!request || !Answer.safeParse({ choice }).success || !request.options[choice]) return false;
   const rows = await db.update(aiRequests).set({ state: "answered", answer: { choice }, answeredBy, answeredAt: now }).where(open).returning({ id: aiRequests.id });
+  return rows.length > 0;
+}
+
+/**
+ * Mark something the system told a person as read. Only for items that ask nothing: a question is
+ * answered, not dismissed. False when it is no longer open or it does ask something.
+ */
+export async function markRead(db: Db, now: Date, requestId: string, readBy: string | null): Promise<boolean> {
+  const rows = await db
+    .update(aiRequests)
+    // Nothing follows from reading it, so there is nothing left to deliver.
+    .set({ state: "answered", answer: { read: true }, answeredBy: readBy, answeredAt: now, deliveredAt: now })
+    .where(and(eq(aiRequests.id, requestId), eq(aiRequests.state, "open"), sql`jsonb_array_length(${aiRequests.options}) = 0`))
+    .returning({ id: aiRequests.id });
   return rows.length > 0;
 }
 

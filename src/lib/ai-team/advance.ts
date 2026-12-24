@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { aiEmployeeVersions, aiEmployees, aiRequests, aiTaskContent, aiTaskSteps, aiTasks } from "@/db/schema";
-import { TASK_LIMITS, TIMING } from "./config";
+import { briefForModel } from "./brief";
+import { RESEARCH, TASK_LIMITS, TIMING } from "./config";
 import type { AiTeamCtx, Employee, Task, Version } from "./context";
 import { QUESTIONS, answerMeans, raiseSystemRequest } from "./requests";
-import { OPEN_STATES, briefText, canMove, haltReason, isFinished, mayStart, retention, type EndState, type Reason, type TaskState } from "./rules";
+import { OPEN_STATES, briefText, canMove, haltReason, isFinished, mayStart, mayUse, retention, sessionBudgetCents, type EndState, type Reason, type TaskState } from "./rules";
 import { RuntimeError, type Cost, type NormalisedEvent, type ToolCall, type ToolResult } from "./runtime/types";
 import { readSettings } from "./settings";
 import { recordSessionCost, spendFor } from "./spend";
-import { remoteTools } from "./tools/registry";
+import { finishLines, remoteTools } from "./tools/registry";
 import { runTool, toolSeconds } from "./tools/run";
 import { submitResult } from "./tools/submit-result";
 
@@ -60,6 +61,8 @@ type Run = {
   poll: boolean;
   /** The task's state as this call last read or wrote it. */
   state: TaskState;
+  /** When the route this call runs in began, by the server's own clock. */
+  began: number;
 };
 
 /** Why a task ended, in the fixed words the log keeps. */
@@ -75,7 +78,7 @@ const ENDED: Record<EndState, string> = {
 const leaseFor = (seconds: number) => sql`now() + make_interval(secs => ${seconds})`;
 const held = (run: Pick<Run, "taskId" | "leaseId">) => and(eq(aiTasks.id, run.taskId), eq(aiTasks.leaseId, run.leaseId));
 
-export async function advanceTask(ctx: AiTeamCtx, taskId: string, options: { poll?: boolean } = {}): Promise<AdvanceResult> {
+export async function advanceTask(ctx: AiTeamCtx, taskId: string, options: { poll?: boolean; /** When the route making this call began, if it has done other work first. */ began?: number } = {}): Promise<AdvanceResult> {
   if (!ctx.enabled()) return { did: "off" };
 
   const leaseId = randomUUID();
@@ -90,7 +93,7 @@ export async function advanceTask(ctx: AiTeamCtx, taskId: string, options: { pol
     return { did: isFinished(task.state) ? "finished" : "busy", state: task.state };
   }
 
-  const run: Run = { ctx, taskId, leaseId, poll: options.poll ?? true, state: mine.state };
+  const run: Run = { ctx, taskId, leaseId, poll: options.poll ?? true, state: mine.state, began: options.began ?? Date.now() };
   try {
     return { did: "advanced", state: await loop(run) };
   } catch (err) {
@@ -109,7 +112,7 @@ export async function advanceTask(ctx: AiTeamCtx, taskId: string, options: { pol
 
 async function loop(run: Run): Promise<TaskState> {
   const { ctx } = run;
-  const began = Date.now();
+  const { began } = run;
   let wait: number = ctx.pace.pollMs;
   let polls = 0;
 
@@ -241,7 +244,7 @@ async function start(run: Run, loaded: Loaded): Promise<Next> {
     }
 
     // Opening a session spends nothing. The brief is sent as a step of its own, below.
-    const { sessionId } = await ctx.runtime.startTask({ agentId: employee.remoteAgentId, agentVersion: version.remoteAgentVersion, budgetCents: task.budgetCents, taskId: task.id });
+    const { sessionId } = await ctx.runtime.startTask({ agentId: employee.remoteAgentId, agentVersion: version.remoteAgentVersion, budgetCents: sessionBudgetCents(task.budgetCents, version.tools), taskId: task.id });
     const opened = await patch(run, { sessionId, runtime: ctx.runtime.name });
     await Promise.all([note(run, "state", "Session opened."), recordSessionCost(ctx.db, ctx.now(), opened, version.model, { costMicroUsd: 0, activeSeconds: 0 })]);
     return "again";
@@ -250,10 +253,17 @@ async function start(run: Run, loaded: Loaded): Promise<Next> {
   // The session exists. Send the brief unless an earlier call already did.
   const progress = await ctx.runtime.readProgress(task.sessionId, null);
   if (progress.status === "gone") return end(run, loaded, "failed", "session_gone");
-  if (!progress.started) await ctx.runtime.sendMessage(task.sessionId, briefText(task));
+  if (!progress.started) await ctx.runtime.sendMessage(task.sessionId, firstMessage(ctx, loaded));
   await move(run, "queued", "working", null, { startedAt: ctx.now(), lastEventAt: ctx.now() });
   await note(run, "state", "Started.");
   return "again";
+}
+
+/** What the AI employee is first told: the brief, today's date, what counts as finishing, and the limits. All written by code. */
+function firstMessage(ctx: AiTeamCtx, { task, version }: Loaded): string {
+  const limits = [`At most ${TASK_LIMITS.toolCalls} steps in all.`];
+  if (mayUse(version, RESEARCH.tool)) limits.push(`At most ${RESEARCH.callsPerTask} research questions.`);
+  return briefText({ title: task.title, brief: briefForModel(task.brief) }, { today: ctx.now().toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "long", year: "numeric" }), results: finishLines(version.tools, ctx.tools), limits });
 }
 
 /**
@@ -397,6 +407,9 @@ async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Ne
     if (task.toolCalls >= TASK_LIMITS.toolCalls) return overLimit(run, { ...loaded, task }, "tool_limit");
 
     const tool = ctx.tools.find((t) => t.key === call.name);
+    // A step that could outlast this call is left for the next one. A call cut off part-way could
+    // not record what the step did or what it spent.
+    if (Date.now() - run.began + toolSeconds(tool) * 1000 > ctx.pace.routeMs) return "rest";
     const seconds = toolSeconds(tool) + TIMING.toolGraceSeconds;
     await renew(run, seconds);
     const [started] = await ctx.db
@@ -408,7 +421,7 @@ async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Ne
     if (!started) return "rest";
     await keep(run, [{ stepId: started.id, kind: "tool_input", body: JSON.stringify(call.input ?? null) }]);
 
-    const out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, tools: ctx.tools, audit: ctx.audit }, call);
+    const out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, research: ctx.research, tools: ctx.tools, audit: ctx.audit }, call);
     await close(started.id, call, out.outcome, out.code, out.text);
     task = await patch(run, { toolCalls: task.toolCalls + 1, refusals: task.refusals + (out.outcome === "refused" ? 1 : 0), resultRef: out.resultRef ?? task.resultRef });
 
@@ -467,7 +480,7 @@ async function deliver(run: Run, loaded: Loaded, request: RequestRow): Promise<v
       return;
     }
     const budgetCents = task.budgetCents + extra;
-    await ctx.runtime.raiseBudget(task.sessionId, budgetCents);
+    await ctx.runtime.raiseBudget(task.sessionId, sessionBudgetCents(budgetCents, version.tools));
     await patch(run, { budgetCents });
     await ctx.runtime.sendMessage(task.sessionId, "Your spending limit for this task has been raised. Carry on from where you stopped.");
     await delivered();

@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { AiAuditEntry } from "../audit";
 import type { Db, Employee, Task, Version } from "../context";
+import type { Researcher } from "../research";
 
 /** The kinds of information a tool can hand to the model. None of them is about a client. */
 export type DataClass = "task" | "brand" | "service_facts" | "public_pages" | "business_totals" | "lessons" | "trusted_web";
@@ -14,6 +15,8 @@ export type ToolContext = {
   task: Task;
   employee: Employee;
   version: Version;
+  /** The research step (research.ts). The only way anything from the web reaches an AI employee. */
+  research: Researcher;
 };
 
 /** What a tool did. `text` is what the model is told. */
@@ -26,6 +29,8 @@ export type ToolDef<I = unknown> = {
   key: string;
   /** Shown in the hiring form: "File a blog draft". */
   label: string;
+  /** What the log says when it worked, in the past tense: "Filed a blog draft." */
+  did?: string;
   /** One line for the founder on what allowing it means. */
   explains: string;
   /** For the model. */
@@ -40,6 +45,8 @@ export type ToolDef<I = unknown> = {
   limitPerTask?: number;
   /** How long one call may take. */
   seconds?: number;
+  /** What the AI employee is told counts as finishing a task, when it holds this tool. */
+  finishes?: string;
   run(ctx: ToolContext, input: I): Promise<ToolOutcome>;
 };
 

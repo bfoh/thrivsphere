@@ -1,6 +1,7 @@
 import type { getDb } from "@/db";
 import type { aiEmployeeVersions, aiEmployees, aiTasks } from "@/db/schema";
 import type { AiAuditEntry } from "./audit";
+import type { Researcher } from "./research";
 import type { SpendLevel } from "./rules";
 import type { AgentRuntime } from "./runtime/types";
 import type { ToolDef } from "./tools/types";
@@ -27,6 +28,8 @@ export type AiTeamCtx = {
   /** Every tool this system has. An AI employee may use only those its version grants. */
   tools: ToolDef[];
   audit: (entry: AiAuditEntry) => Promise<void>;
+  /** The research step: one separate request that reads the trusted sites (research.ts). */
+  research: Researcher;
   /**
    * Checks that what a task says it produced is really there. Given the `table:id` a tool filed,
    * returns one line saying what was found, or null when it cannot be confirmed.
@@ -35,5 +38,5 @@ export type AiTeamCtx = {
   notify: (notice: Notice) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
   /** How one call keeps looking at a session that is still running (see `PACE` in config.ts). */
-  pace: { pollMs: number; pollMaxMs: number; maxPolls: number; budgetMs: number };
+  pace: { pollMs: number; pollMaxMs: number; maxPolls: number; budgetMs: number; routeMs: number };
 };

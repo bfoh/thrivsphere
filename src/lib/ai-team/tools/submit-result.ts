@@ -8,6 +8,7 @@ import { defineTool } from "./types";
 export const submitResult = defineTool({
   key: "submit_result",
   label: "Say the task is finished",
+  did: "Said it had finished.",
   explains: "Lets it report that it has finished, with a short account. The system still checks the result itself.",
   description:
     "Call this once, when the task is finished, with a short plain account of what you did and anything the reader should know. " +
@@ -19,6 +20,7 @@ export const submitResult = defineTool({
   changes: "nothing",
   loosest: "auto",
   limitPerTask: 1,
+  finishes: "Then call submit_result once, with a short plain account of what you did and anything the reader should check.",
   async run() {
     return { ok: true, text: "Recorded. The task will now be checked." };
   },

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { formatZonedDate, zonedTimeToUtc } from "../time";
-import { RETENTION, WARN_AT } from "./config";
+import { RESEARCH, RETENTION, TASK_BUDGET, WARN_AT } from "./config";
 
 /**
  * The AI team's rules. Pure functions: what an AI employee may do, which task states follow
@@ -190,12 +190,30 @@ export const monthKey = (now: Date) => formatZonedDate(now, UK).slice(0, 7);
 /** The start of the calendar month in UK time, which is the month a spending limit covers. */
 export const monthStart = (now: Date) => zonedTimeToUtc(`${monthKey(now)}-01`, "00:00", UK);
 
-/** A task as the model is first told it: the title, then each part of the brief on its own line. */
-export function briefText(task: { title: string; brief: Record<string, unknown> }): string {
+/**
+ * What a session may spend. A task's limit covers everything; where the AI employee may use the
+ * research step, part of it is held back for that, because research is billed outside the session.
+ */
+export function sessionBudgetCents(taskBudgetCents: number, tools: ToolSettings): number {
+  return taskBudgetCents - (mayUse({ tools }, RESEARCH.tool) ? RESEARCH.reserveCents : 0);
+}
+
+/** The least a task's limit may be for an AI employee with these tools. */
+export const minTaskBudgetCents = (tools: ToolSettings) => Math.max(TASK_BUDGET.minCents, TASK_BUDGET.minSessionCents + (mayUse({ tools }, RESEARCH.tool) ? RESEARCH.reserveCents : 0));
+
+/**
+ * A task as the model is first told it. Written by code: the title, each part of the brief on its
+ * own line, the date, what counts as a result, and the limits. Nothing here is typed by the model.
+ */
+export function briefText(task: { title: string; brief: Record<string, unknown> }, extra: { today?: string; results?: string[]; limits?: string[] } = {}): string {
   const lines = Object.entries(task.brief)
     .filter(([, value]) => value !== null && value !== undefined && value !== "")
     .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
-  return [`Task: ${task.title}`, ...lines].join("\n");
+  const out = [`Task: ${task.title}`, ...lines];
+  if (extra.today) out.push("", `Today's date: ${extra.today}`);
+  if (extra.results?.length) out.push("", "What counts as finishing this task:", ...extra.results.map((r) => `- ${r}`));
+  if (extra.limits?.length) out.push("", "Limits on this task:", ...extra.limits.map((l) => `- ${l}`));
+  return out.join("\n");
 }
 
 /** How a finished task is marked in the cost ledger. */

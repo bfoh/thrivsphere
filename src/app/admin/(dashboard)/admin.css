@@ -2198,9 +2198,331 @@ a.adm-stat:hover {
   font-size: var(--fs-sm);
   color: var(--a-muted);
 }
-/* On a phone a field under 16px makes the browser zoom in when it is tapped. */
+/* The inbox and task pages, as approved in the phone mock-up. */
+/* Inbox rows: one tap target each, at least 64px tall. */
+.ait-rows {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ait-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 13px 14px;
+  border: 1px solid var(--a-line);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-surface);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.ait-row:hover {
+  border-color: var(--a-line-strong);
+  background: var(--a-subtle);
+}
+.ait-row > svg {
+  color: var(--a-muted);
+}
+.ait-row-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: var(--fs-sm);
+  color: var(--a-muted);
+}
+.ait-row-ask {
+  display: block;
+  margin: 7px 0 5px;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--a-text);
+  overflow-wrap: anywhere;
+}
+.ait-row-due {
+  display: block;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--a-muted);
+}
+
+/* Words written by an AI employee: always in this box, always with this label, always plain text. */
+.ait-said {
+  padding: 13px 14px;
+  border: 1px solid var(--a-line);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-subtle);
+}
+.ait-said-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 7px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--a-muted);
+}
+.ait-said-text {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--a-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ait-said-text[data-size="note"] {
+  font-size: var(--fs-base);
+  line-height: 1.55;
+}
+.ait-h + .ait-sub {
+  margin: -6px 0 10px;
+  font-size: var(--fs-sm);
+  color: var(--a-muted);
+}
+/* What it did: lines written by code from the log. */
+.ait-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+}
+.ait-steps li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+}
+.ait-steps svg {
+  margin-top: 2px;
+  color: var(--a-ok);
+}
+.ait-steps li[data-outcome="refused"] svg {
+  color: var(--a-warn);
+}
+.ait-steps li[data-outcome="none"] svg {
+  color: var(--a-muted);
+}
+
+/* The brief, folded. */
+.ait-fold {
+  border: 1px solid var(--a-line);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-surface);
+}
+.ait-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 14px;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--a-brand);
+  cursor: pointer;
+  list-style: none;
+}
+.ait-fold summary::-webkit-details-marker {
+  display: none;
+}
+.ait-fold summary svg {
+  color: var(--a-muted);
+  transition: transform 0.15s ease;
+}
+.ait-fold[open] summary svg {
+  transform: rotate(180deg);
+}
+.ait-fold dl {
+  margin: 0;
+  padding: 0 14px 14px;
+  display: grid;
+  gap: 10px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+}
+.ait-fold dt,
+.ait-exact dt {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--a-muted);
+}
+.ait-fold dd,
+.ait-exact dd {
+  margin: 2px 0 0;
+}
+/* Answers: full-width choices, none selected to begin with. */
+.ait-choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ait-choices legend {
+  padding: 0;
+}
+.ait-choice {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 11px;
+  align-items: start;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 13px 14px;
+  border: 1px solid var(--a-line-strong);
+  border-radius: var(--a-radius-sm);
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.ait-choice:hover {
+  border-color: #b9b2a5;
+}
+.ait-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+}
+.ait-choice:has(input:checked) {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--a-accent);
+}
+.ait-choice:has(input:focus-visible) {
+  outline: 2px solid var(--a-accent);
+  outline-offset: 2px;
+}
+.ait-choice-text {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--a-text);
+  overflow-wrap: anywhere;
+}
+.ait-choice-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--a-muted);
+}
+/* The action bar: in the page on a desktop, fixed to the bottom of the screen on a phone. */
+.ait-bar {
+  margin-top: 24px;
+}
+.ait-bar-note {
+  margin: 0 0 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--a-muted);
+}
+.ait-bar .pill {
+  min-height: 48px;
+  min-width: 220px;
+  font-size: var(--fs-md);
+}
+.ait-done {
+  margin-top: 16px;
+}
+/* Employee cards and the task header. */
+.ait-cards {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+}
+.ait-card-line {
+  margin: 0 0 6px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--a-text);
+}
+.ait-card-line small {
+  color: var(--a-muted);
+  font-size: var(--fs-sm);
+}
+.ait-meter {
+  height: 6px;
+  margin: 10px 0 6px;
+  border-radius: 999px;
+  background: var(--a-line);
+  overflow: hidden;
+}
+.ait-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--a-brand);
+}
+.ait-meter[data-level="warn"] > span {
+  background: var(--a-warn);
+}
+.ait-meter[data-level="stop"] > span {
+  background: var(--a-danger);
+}
+.ait-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.ait-actions .pill {
+  min-height: 44px;
+}
+.ait-facts {
+  margin: 6px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--a-muted);
+}
+/* Stored detail of one step: plain text, wrapped, and scrolled inside its own box when long. */
+.ait-detail {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--a-line);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* On a phone: the action bar is fixed to the bottom of the screen, tabs are finger-sized, and a
+   field is 16px, because a smaller one makes the browser zoom in when it is tapped. */
 @media (max-width: 1023px) {
-  .ait-page :where(textarea, input[type="text"], select) {
+  .ait-bar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    margin: 0;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: #fff;
+    border-top: 1px solid var(--a-line);
+    box-shadow: 0 -6px 18px rgba(16, 32, 56, 0.07);
+  }
+  .ait-bar .pill {
+    width: 100%;
+  }
+  .ait-page--bar {
+    padding-bottom: 168px;
+  }
+  .ait-page .adm-tab {
+    min-height: 40px;
+  }
+  .ait-page :where(textarea, input[type="text"], input[type="number"], select) {
     font-size: 16px;
   }
 }

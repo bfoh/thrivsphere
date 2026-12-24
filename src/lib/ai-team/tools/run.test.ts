@@ -50,7 +50,7 @@ beforeEach(async () => {
 async function call(name: string, input: unknown, tools?: ToolSettings) {
   const hired = await w.hire({ tools });
   const task = await w.give(hired);
-  const out = await runTool({ db: w.db, now: w.ctx.now, task, employee: hired.employee, version: hired.version, tools: ALL, audit: async (e) => void audits.push(e) }, { id: "toolu_1", name, input });
+  const out = await runTool({ db: w.db, now: w.ctx.now, task, employee: hired.employee, version: hired.version, research: w.ctx.research, tools: ALL, audit: async (e) => void audits.push(e) }, { id: "toolu_1", name, input });
   return { out, task, hired };
 }
 
@@ -88,7 +88,7 @@ describe("every tool call, in this order", () => {
   it("then the per-task limit", async () => {
     const hired = await w.hire();
     const task = await w.give(hired);
-    const ctx = { db: w.db, now: w.ctx.now, task, employee: hired.employee, version: hired.version, tools: ALL, audit: async (e: AiAuditEntry) => void audits.push(e) };
+    const ctx = { db: w.db, now: w.ctx.now, task, employee: hired.employee, version: hired.version, research: w.ctx.research, tools: ALL, audit: async (e: AiAuditEntry) => void audits.push(e) };
     assert.equal((await runTool(ctx, { id: "a", name: "submit_result", input: { summary: "Done." } })).outcome, "ok");
     await w.db.insert(w.schema.aiTaskSteps).values({ taskId: task.id, kind: "tool", tool: "submit_result", outcome: "ok" });
     const again = await runTool(ctx, { id: "b", name: "submit_result", input: { summary: "Done again." } });

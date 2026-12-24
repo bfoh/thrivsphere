@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { LEDGER_FEATURE, TASK_LIMITS } from "./config";
-import { briefText } from "./rules";
 import { RuntimeError } from "./runtime/types";
 import { saveSettings } from "./settings";
 import { aiWorld } from "./testing/setup";
@@ -69,7 +68,24 @@ describe("starting a task", () => {
     const after = await w.task(task.id);
     const session = w.runtime.session(after.sessionId!);
     assert.equal(session.budgetCents, 500);
-    assert.deepEqual(w.runtime.messages, [{ sessionId: after.sessionId, text: briefText(task) }]);
+    // The first message is written by code: the brief, then the date, what counts as finishing, and the limits.
+    assert.equal(w.runtime.messages.length, 1);
+    assert.equal(w.runtime.messages[0].sessionId, after.sessionId);
+    assert.equal(
+      w.runtime.messages[0].text,
+      [
+        "Task: Blog draft",
+        "Who it is for: adults in work",
+        "",
+        "Today's date: 23 December 2026",
+        "",
+        "What counts as finishing this task:",
+        "- Then call submit_result once, with a short plain account of what you did and anything the reader should check.",
+        "",
+        "Limits on this task:",
+        "- At most 40 steps in all.",
+      ].join("\n")
+    );
     assert.equal(after.runtime, "scripted");
     assert.ok(after.startedAt);
     assert.equal(after.leaseId, null, "the lease is released");

@@ -107,8 +107,30 @@ to a published post. Staff see drafts' photos through
   ten minutes (per server instance, like the enquiry form).
 - The privacy and cookie policies say what's kept (version 1.3.0).
 
+## Drafts from an AI employee
+
+Built, and switched off until the developer turns the AI team on
+(`AI_TEAM_ENABLED`).
+
+- From **AI team → Give a task**, staff give the content assistant a brief:
+  topic, who it is for, the one thing to take away, length and notes. It
+  researches on the trusted sites only, writes the post and files it as a
+  draft.
+- The draft belongs to the person who gave the task and its first version is
+  marked "AI draft" in the editor's history. From then on it is an ordinary
+  draft: a person reads and edits it, sends it for review, and a reviewer
+  approves that exact version before it can be published.
+- An AI employee cannot send a post for review, approve it or publish it. It
+  has no way to do any of those.
+- Before a draft is filed the system checks it: the blog's own checks, at
+  least one source, every source on the trusted list and returned by the
+  research step in that task, links only to listed sources or this website,
+  and no personal details. A draft that fails is refused with the reason, and
+  nothing is saved.
+- One draft per task. When the task ends the system looks for the draft
+  itself; a task that says it finished without one is shown as "Not
+  confirmed".
+
 ## Still to come
 
 - AI help in the editor (topic ideas, rewrites, checks, titles, alt text).
-- AI research and writing agents that draft a post from a brief, using
-  trusted UK sources only.

@@ -7,6 +7,7 @@
  */
 export const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number; checked: string }> = {
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, checked: "2026-11-21" },
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, checked: "2026-12-24" },
 };
 
 export type TokenUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };

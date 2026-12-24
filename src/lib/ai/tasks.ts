@@ -3,8 +3,13 @@
  *
  * Each task says who may use it, what it receives (checked before anything
  * is sent), what it must send back (a fixed shape, so the page can show it
- * reliably), and how hard the model should think. AI never saves or
- * publishes anything: results only fill the editor, where a person decides.
+ * reliably), and how hard the model should think. The AI help here never
+ * saves or publishes anything: results only fill the editor, where a person
+ * decides.
+ *
+ * An AI employee (`src/lib/ai-team`) is separate. It may file one clearly
+ * marked draft per task, which then goes through the same review as any
+ * other draft. It never sends for review, approves or publishes.
  */
 import { z } from "zod";
 import type { Capability } from "../authz";

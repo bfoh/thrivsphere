@@ -45,9 +45,10 @@ export const TIMING = {
  * How one call to `advanceTask` looks at a session that is still running: after `pollMs`, then
  * twice as long each time nothing has happened, up to `pollMaxMs`. It stops after `maxPolls` looks
  * or `budgetMs`, whichever comes first, inside a 300-second route. The webhook and the scheduled
- * job pick up whatever happens after that.
+ * job pick up whatever happens after that. `routeMs` is how long the route itself may run: a step
+ * that could not finish inside it is left for the next call.
  */
-export const PACE = { pollMs: 3_000, pollMaxMs: 15_000, maxPolls: 60, budgetMs: 200_000 } as const;
+export const PACE = { pollMs: 3_000, pollMaxMs: 15_000, maxPolls: 60, budgetMs: 200_000, routeMs: 290_000 } as const;
 
 /** The scheduled job: how much it takes on in one run, and how often it does its clear-out. */
 export const SETTLE = { maxTasks: 25, maxSessions: 50, housekeepingHours: 24 } as const;
@@ -74,3 +75,41 @@ export const LEDGER_FEATURE = "ai_team";
 
 /** What the provider charges for a session's running time, on top of tokens. */
 export const RUNTIME_USD_PER_HOUR = 0.08;
+
+/**
+ * The research step. An AI employee never reads the web itself: it asks a question, and one
+ * separate request, holding no business records and no other tools, reads the trusted sites and
+ * hands back findings in a fixed form (research.ts).
+ */
+export const RESEARCH = {
+  /** The tool's key, named here because a task's spending limit depends on whether it is granted. */
+  tool: "research",
+  callsPerTask: 3,
+  /**
+   * Held back from a task's spending limit for research, which is billed outside the session and
+   * so outside the session's own budget: three calls at up to about 65 cents each.
+   */
+  reserveCents: 200,
+  /**
+   * What one call is taken to cost at most: a third of the money held back. It is put on the
+   * ledger before the call is made and replaced by the real figure when the call answers, so a
+   * call that is cut off still counts. A call that has spent this much makes no further request.
+   */
+  callCents: 67,
+  /** What one research request may do. */
+  searches: 3,
+  fetches: 2,
+  pageTokens: 6_000,
+  maxTokens: 12_000,
+  effort: "medium",
+  /** How long one call may take, all its requests together. */
+  seconds: 120,
+  /** What comes back at most, and how long a quoted passage may be. */
+  findings: 8,
+  quoteChars: 300,
+  /** What the provider charges for one web search, on top of tokens. */
+  usdPerSearch: 0.01,
+} as const;
+
+/** A task's spending limit, as a person may set it: from $1 to $10, and enough for a session after any research reserve. */
+export const TASK_BUDGET = { minCents: 100, maxCents: 1000, minSessionCents: 100 } as const;

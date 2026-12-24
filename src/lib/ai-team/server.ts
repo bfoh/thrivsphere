@@ -4,8 +4,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getDb } from "@/db";
 import { advanceTask } from "./advance";
 import { recordAiAudit } from "./audit";
-import { ENV, PACE, PROVIDER, aiTeamEnabled } from "./config";
+import { DEFAULT_MODEL, ENV, PACE, PROVIDER, aiTeamEnabled } from "./config";
 import type { AiTeamCtx } from "./context";
+import { anthropicResearcher } from "./research";
+import { verifyResult } from "./results";
 import { ManagedRuntime } from "./runtime/managed";
 import { readSettings, saveSettings } from "./settings";
 import { TOOLS } from "./tools/registry";
@@ -43,9 +45,9 @@ export function aiTeamContext(): AiTeamCtx | null {
     }),
     tools: TOOLS,
     audit: (entry) => recordAiAudit(db, entry),
-    // Nothing files anything yet, so there is nothing to check. The first tool that files something brings the check for it.
-    verify: async () => null,
-    // The team page shows the same notice from the live figures. The email to the owner comes with the inbox.
+    research: anthropicResearcher(api, DEFAULT_MODEL),
+    verify: (ref) => verifyResult(db, ref),
+    // The team page shows the same notice from the live figures. Emails to staff come with the full inbox.
     notify: async (notice) => console.warn("[ai-team] spending notice", { level: notice.level }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     pace: PACE,
@@ -72,4 +74,12 @@ export function stopDeps() {
       if (ctx) await advanceTask(ctx, taskId, { poll: false });
     },
   };
+}
+
+/**
+ * What hiring and giving a task need. Both only write to our own database, so they work without
+ * the provider; whether a task can then start is the caller's to check (`aiTeamContext`).
+ */
+export function teamDeps() {
+  return { db: getDb(), now: () => new Date(), tools: TOOLS, runtimeName: "managed" };
 }
