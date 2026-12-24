@@ -82,6 +82,39 @@ describe("a line of the activity list", () => {
     assert.equal(spaced?.text, line?.text);
   });
 
+  it("does not break on a step named after something every object has, and shows a name with a line break in it as unknown", () => {
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "line one\nline two"]) {
+      for (const action of ["permission_denied", "view"]) {
+        const line = activityLine(byAi({ action, detail: `tool ${name}: ${action === "view" ? "ok" : "not_allowed"}` }), WORDS);
+        if (action === "view") assert.equal(line, null, name);
+        else assert.deepEqual(line, { text: "Content assistant tried to do something this system cannot do. The system refused it: it is not allowed to do that.", outcome: "refused" }, name);
+      }
+    }
+    assert.deepEqual(activityLine(byAi({ action: "permission_denied", detail: "tool research: constructor" }), WORDS)?.text, "Content assistant tried to research on trusted websites. The system refused it: it was not allowed.");
+    assert.equal(activityLine(byAi({ detail: "task constructor: x" }), WORDS), null);
+  });
+
+  it("says when the system refused a step for what it held", () => {
+    assert.deepEqual(activityLine(byAi({ action: "permission_denied", detail: "tool ask_person: web_address" }), WORDS), {
+      text: "Content assistant tried to ask a person. The system refused it: it included a web address that leads away from this website and the trusted sites.",
+      outcome: "refused",
+    });
+    assert.equal(activityLine(byAi({ action: "permission_denied", detail: "tool file_blog_draft: draft_refused" }), WORDS)?.text, "Content assistant tried to file a blog draft. The system refused it: the draft did not pass the blog's checks.");
+  });
+
+  it("does not say something was filed, kept or asked in a trial or a run of a saved test", () => {
+    const inTrial = (tool: string) => activityLine(byAi({ action: "view", detail: `tool ${tool}: ok`, trial: true }), WORDS)?.text;
+    assert.equal(inTrial("file_blog_draft"), "Content assistant wrote a blog draft in a trial or test run. Nothing was filed.");
+    assert.equal(inTrial("file_findings"), "Content assistant wrote a findings report in a trial or test run. Nothing was filed.");
+    assert.equal(inTrial("file_summary"), "Content assistant wrote a summary in a trial or test run. Nothing was filed.");
+    assert.equal(inTrial("save_note"), "Content assistant went to keep a working note in a trial or test run. Nothing was kept.");
+    assert.equal(inTrial("propose_rule"), "Content assistant went to propose a rule in a trial or test run. Nothing was proposed.");
+    assert.equal(inTrial("ask_person"), "Content assistant went to ask a person a question in a trial or test run. Nobody was asked.");
+    // Reading is reading, in a trial or not.
+    assert.equal(inTrial("research"), "Content assistant researched a question on the trusted websites.");
+    assert.equal(activityLine(byAi({ action: "create", detail: "tool file_blog_draft: ok", trial: false }), WORDS)?.text, "Content assistant filed a blog draft.");
+  });
+
   it("says how a task ended", () => {
     assert.deepEqual(activityLine(byAi({ detail: "task done: verified" }), WORDS), { text: "Content assistant finished a task, and the system confirmed the result.", outcome: "ok" });
     assert.equal(activityLine(byAi({ detail: "task not_confirmed: no_result" }), WORDS)?.outcome, "refused");

@@ -142,6 +142,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       <h2 className="ait-h" id="activity">
         Activity
       </h2>
+      <p className="ait-sub">
+        What AI employees did and tried, and what people did in this area. A line for a person says what they set out to do: if the system then turned it down, the page they were on said why. The words are the system&apos;s own, never an AI
+        employee&apos;s.
+      </p>
       {rows.length > 1 && (
         <div style={{ margin: "4px 0 16px" }}>
           <Tabs

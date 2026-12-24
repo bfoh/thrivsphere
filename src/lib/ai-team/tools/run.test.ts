@@ -105,10 +105,10 @@ describe("every tool call, in this order", () => {
     assert.match(out.text, /what/);
   });
 
-  it("then the tool's own checks, whose refusal is passed on", async () => {
-    const { out } = await call("own", { what: "x" });
+  it("then the tool's own checks, whose refusal is passed on and put on record with its code and none of its words", async () => {
+    const { out, hired, task } = await call("own", { what: "x" });
     assert.deepEqual([out.outcome, out.code, out.text], ["refused", "not_this_task", "That does not belong to this task."]);
-    assert.equal(audits.length, 0);
+    assert.deepEqual(audits, [{ aiEmployeeId: hired.employee.id, action: "permission_denied", entity: "ai_tasks", entityId: task.id, detail: "tool own: not_this_task" }]);
   });
 
   it("and last an audit row, in the AI employee's own name", async () => {

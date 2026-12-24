@@ -104,6 +104,7 @@ export function activity(db: Db, o: { employeeId?: string; limit?: number } = {}
       /** The task the row is about, where it is about one that still exists. */
       taskId: aiTasks.id,
       taskTitle: aiTasks.title,
+      trial: aiTasks.dryRun,
     })
     .from(auditLog)
     .leftJoin(users, eq(users.id, auditLog.actorId))

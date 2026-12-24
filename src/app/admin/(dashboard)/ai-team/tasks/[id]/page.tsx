@@ -8,6 +8,7 @@ import { AutoRefresh } from "@/components/admin/ai-team/AutoRefresh";
 import { BriefFold, Fold, Said, Steps } from "@/components/admin/ai-team/parts";
 import { SaveAsTestForm } from "@/components/admin/ai-team/SaveAsTestForm";
 import { Badge, Notice } from "@/components/admin/ui";
+import { hideStrangeAddresses } from "@/lib/ai-team/addresses";
 import { TRAINING } from "@/lib/ai-team/config";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { stopState, taskDetail } from "@/lib/ai-team/queries";
@@ -30,8 +31,16 @@ const KEPT: Record<string, string> = {
 };
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** Stored detail as it is shown: laid out if it is structured, contact details hidden, and cut short if it is very long. */
-function shown(body: string): string {
+/** What the AI employee wrote, as against what the system answered. An address in it that leads away from this website is hidden. */
+const ITS_OWN = new Set(["tool_input", "message"]);
+
+/**
+ * Stored detail as it is shown: laid out if it is structured, contact details hidden, and cut
+ * short if it is very long. In what the AI employee itself wrote, a web address that leads away
+ * from this website and the trusted sites is hidden too: this is a record to read, and nothing
+ * in it should send the reader anywhere.
+ */
+function shown(body: string, kind: string): string {
   let text = body;
   try {
     const parsed: unknown = JSON.parse(body);
@@ -39,7 +48,7 @@ function shown(body: string): string {
   } catch {
     // Plain text: shown as it is.
   }
-  const masked = maskContacts(text);
+  const masked = maskContacts(ITS_OWN.has(kind) ? hideStrangeAddresses(text) : text);
   return masked.length > SHOWN_CHARS ? `${masked.slice(0, SHOWN_CHARS)}\n… (cut short here)` : masked;
 }
 
@@ -163,7 +172,8 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
             <details style={{ marginTop: 14 }}>
               <summary style={{ cursor: "pointer", fontSize: "var(--fs-base)", fontWeight: 700, color: "var(--a-brand)", minHeight: 44, display: "flex", alignItems: "center" }}>Show what was sent and received</summary>
               <p className="ait-facts">
-                Email addresses and phone numbers are hidden. This detail is deleted on {weekday(task.content[0].purgeAfter)}.
+                Email addresses and phone numbers are hidden, and so is any web address the AI employee wrote that leads away from this website and the trusted sites. This detail is deleted on{" "}
+                {weekday(task.content[0].purgeAfter)}.
               </p>
               {detailed.map((step) => {
                 const kept = task.content.filter((c) => c.stepId === step.id);
@@ -177,7 +187,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
                         <p className="ait-said-by" style={{ margin: "0 0 4px" }}>
                           {KEPT[c.kind] ?? "Kept detail"}
                         </p>
-                        <pre className="ait-detail">{shown(c.body)}</pre>
+                        <pre className="ait-detail">{shown(c.body, c.kind)}</pre>
                       </div>
                     ))}
                   </div>

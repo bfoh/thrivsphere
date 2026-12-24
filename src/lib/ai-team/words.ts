@@ -298,7 +298,7 @@ const REFUSED: Record<string, string> = {
 };
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** Why the system refused a step, in words. */
-export const refusedWords = (code: string | null) => REFUSED[code ?? ""] ?? "it was not allowed";
+export const refusedWords = (code: string | null) => (Object.hasOwn(REFUSED, code ?? "") ? REFUSED[code ?? ""] : "it was not allowed");
 
 export type StepRow = { kind: string; tool: string | null; outcome: string | null; detail: string | null };
 export type StepLine = { text: string; outcome: "ok" | "refused" | "none" };
@@ -309,10 +309,10 @@ export type StepLine = { text: string; outcome: "ok" | "refused" | "none" };
  */
 export function stepLine(step: StepRow, tools: Record<string, { label: string; did?: string }>): StepLine | null {
   if (step.kind === "tool") {
-    const tool = step.tool ? tools[step.tool] : undefined;
+    const tool = step.tool && Object.hasOwn(tools, step.tool) ? tools[step.tool] : undefined;
     const tried = tool ? `Tried to ${lowerFirst(tool.label)}.` : "Tried something this system cannot do.";
     if (step.outcome === "ok") return { text: tool?.did ?? `${tool?.label ?? "A step"}: done.`, outcome: "ok" };
-    if (step.outcome === "refused") return { text: `${tried} The system refused it: ${REFUSED[step.detail ?? ""] ?? "it was not allowed"}.`, outcome: "refused" };
+    if (step.outcome === "refused") return { text: `${tried} The system refused it: ${refusedWords(step.detail)}.`, outcome: "refused" };
     if (step.outcome === "failed") return { text: `${tried} ${step.detail === "timeout" ? "It took too long and was stopped." : "It did not work, and nothing was changed."}`, outcome: "refused" };
     // A question still waiting for its answer: the line after it in the log says so.
     if (step.outcome === "waiting") return null;

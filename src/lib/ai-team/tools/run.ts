@@ -28,6 +28,7 @@ export const toolSeconds = (tool: ToolDef | undefined) => tool?.seconds ?? TIMIN
  * Every call takes the same checks in the same order, and a tool's own code runs only after all
  * of them pass: the stop switch; whether this version may use the tool at all; the per-task
  * limit; the input against the tool's schema. Then the tool's own checks, then an audit row.
+ * A call that is refused at any of these is put on record too, with why as a fixed code.
  *
  * The model's request is never trusted. What it may do was decided when its version was saved.
  */
@@ -53,7 +54,7 @@ export async function runTool(ctx: ToolContext & { tools: ToolDef[]; audit: (e: 
   }
 
   const input = tool.input.safeParse(call.input);
-  if (!input.success) return refuse("bad_input", `That was not in the expected form: ${input.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).slice(0, 5).join("; ")}`);
+  if (!input.success) return denied(refuse("bad_input", `That was not in the expected form: ${input.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).slice(0, 5).join("; ")}`));
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -63,7 +64,8 @@ export async function runTool(ctx: ToolContext & { tools: ToolDef[]; audit: (e: 
         timer = setTimeout(() => reject(new Error("timeout")), toolSeconds(tool) * 1000);
       }),
     ]);
-    if (!out.ok) return out.failed ? { outcome: "failed", code: out.code, text: out.text } : refuse(out.code, out.text);
+    // Refused for what it held, such as personal details or an address that leads away: on record, with the fixed code and none of its words.
+    if (!out.ok) return out.failed ? { outcome: "failed", code: out.code, text: out.text } : denied(refuse(out.code, out.text));
     await ctx.audit({
       aiEmployeeId: employee.id,
       action: out.audit?.action ?? "view",

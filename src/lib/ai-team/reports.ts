@@ -178,7 +178,9 @@ export function summaryProblems(summary: { title: string; sections: { heading: s
   if (!used.length) problems.push("The summary refers to none of the totals. A summary is written around the figures you were handed.");
   const found = personalDataFound(summaryWritten(summary.title, summary.sections).replace(REFERENCE, " "));
   if (found) problems.push(`The summary includes ${found}. Take it out.`);
-  const address = strangeAddress(summaryWritten(summary.title, summary.sections).replace(REFERENCE, " "));
+  // As it was written, and as a person reads it, with each figure in the place of its reference.
+  const written = summaryWritten(summary.title, summary.sections);
+  const address = strangeAddress(written) ?? strangeAddress(filled(written, handed));
   if (address) problems.push(`The summary includes ${addressWords(address)}. Take it out.`);
   return [...new Set(problems)];
 }

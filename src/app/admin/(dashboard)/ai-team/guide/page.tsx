@@ -123,7 +123,7 @@ export default async function GuidePage() {
           { lead: "Send an email or a message to anyone.", more: "It has no way to. The only emails about the AI team are the ones the system sends to staff when a person hires or changes an AI employee." },
           { lead: "See a client's record, name or contact details.", more: "Nothing about a client is ever handed to it, and what clients wrote on the website, such as reviews, is left out of the pages it reads." },
           { lead: "Change its own instructions, abilities or limits.", more: "Only the founder can, and every change is kept in its history." },
-          { lead: "Send people to another website.", more: "A web address is refused in anything it writes for people, unless it is this website's or one of the trusted sites." },
+          { lead: "Put a web address in front of you that leads to another website.", more: "An address is refused in anything it files or asks, unless it is this website's or one of the trusted sites. The check cannot catch an address spelt out in words, so never go to a website because an AI employee's text told you to." },
         ]}
       />
     </div>

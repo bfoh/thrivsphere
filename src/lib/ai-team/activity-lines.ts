@@ -44,6 +44,8 @@ export type ActivityRow = {
   /** The AI employee that did it, where one did. Its name is null if it can no longer be found. */
   byEmployee: boolean;
   employee: string | null;
+  /** The row is about a task that was a trial or a run of a saved test, where nothing is filed or kept. */
+  trial?: boolean | null;
 };
 export type ActivityLine = { text: string; outcome: "ok" | "refused" | "none" };
 
@@ -60,6 +62,17 @@ const ENDED: Record<string, (who: string) => ActivityLine> = {
 
 /** Steps whose usual words would say more than had happened when the row was written. */
 const DID_INSTEAD: Record<string, string> = { ask_person: "Asked a person a question." };
+/** Steps that do something else in a trial or a run of a saved test, where nothing is filed, kept or asked. */
+const DID_IN_TRIAL: Record<string, string> = {
+  file_blog_draft: "Wrote a blog draft in a trial or test run. Nothing was filed.",
+  file_findings: "Wrote a findings report in a trial or test run. Nothing was filed.",
+  file_summary: "Wrote a summary in a trial or test run. Nothing was filed.",
+  save_note: "Went to keep a working note in a trial or test run. Nothing was kept.",
+  propose_rule: "Went to propose a rule in a trial or test run. Nothing was proposed.",
+  ask_person: "Went to ask a person a question in a trial or test run. Nobody was asked.",
+};
+/** A value kept under a name, and nothing a plain object comes with: the name may be anything a model sent. */
+const own = <T>(of: Record<string, T>, key: string): T | undefined => (Object.hasOwn(of, key) ? of[key] : undefined);
 
 /**
  * One event in words: "Content assistant filed a blog draft.", "Ama gave an AI employee a task."
@@ -71,16 +84,16 @@ export function activityLine(row: ActivityRow, tools: Record<string, { label: st
   if (row.byEmployee) {
     const who = row.employee ?? "An AI employee";
     // The step's name is whatever the model asked for, so it may be anything at all: it is looked up, never shown.
-    const step = /^tool (.+): (\S+)$/.exec(row.detail ?? "");
+    const step = /^tool ([\s\S]+): (\S+)$/.exec(row.detail ?? "");
     if (step) {
       const [, key, code] = step;
-      const tool = tools[key];
+      const tool = own(tools, key);
       if (row.action === "permission_denied") return { text: `${who} tried to ${tool ? lowerFirst(tool.label) : "do something this system cannot do"}. The system refused it: ${refusedWords(code)}.`, outcome: "refused" };
-      const did = DID_INSTEAD[key] ?? tool?.did;
+      const did = (row.trial ? own(DID_IN_TRIAL, key) : undefined) ?? own(DID_INSTEAD, key) ?? tool?.did;
       return did ? { text: `${who} ${lowerFirst(did)}`, outcome: "ok" } : null;
     }
     const ended = /^task (\w+): /.exec(row.detail ?? "");
-    return ended ? (ENDED[ended[1]]?.(who) ?? null) : null;
+    return ended ? (own(ENDED, ended[1])?.(who) ?? null) : null;
   }
   // What a person did, in the words our code recorded: "gave an AI employee a task". Looking at a page is not listed.
   if (row.action === "view" || !row.detail) return null;
