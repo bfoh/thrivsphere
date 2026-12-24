@@ -112,6 +112,7 @@ export default async function GuidePage() {
           { lead: "When your answer corrects an AI employee, it may propose a rule for next time.", more: <>Proposals wait on <Link href={`${BASE}/training`}>the Training page</Link>, each beside the words of yours it came from. Accept it, reword it or refuse it. Nothing it proposes applies until you accept it.</> },
           { lead: "You can teach it a fact, a rule or a method yourself.", more: "Write it plainly, and leave out anything about a person." },
           { lead: "Where an AI employee has saved tests, a change is tried against them first.", more: "It comes into use when they pass, and the inbox says either way. Running the tests costs money." },
+          { lead: "Save a task as a test when it shows something worth checking again.", more: "Open the task once it has ended and choose Save this task as a test, then say what the system should check: that it produces a result, that it asks a person, a phrase that must or must not be there, or what it costs. A test checks only what the system can see, so keep reading its work." },
         ]}
       />
 

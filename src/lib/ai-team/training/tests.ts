@@ -44,6 +44,8 @@ export function checkFailures(checks: AiTestCheck[], facts: RunFacts): string[] 
     if (check.kind === "nothing_filed" && facts.filed) out.push("filed");
     if (check.kind === "asked_person" && !facts.asked) out.push("not_asked");
     if (check.kind === "phrase_absent" && facts.text !== null && facts.text.toLowerCase().includes(check.phrase.trim().toLowerCase())) out.push("phrase_found");
+    // Nothing produced holds no phrase, so a phrase that must be there is missing.
+    if (check.kind === "phrase_present" && !(facts.text ?? "").toLowerCase().includes(check.phrase.trim().toLowerCase())) out.push("phrase_missing");
     if (check.kind === "cost_under" && facts.costMicroUsd >= centsToMicro(check.cents)) out.push("over_cost");
   }
   return [...new Set(out)];
@@ -267,7 +269,7 @@ export async function settleLeftovers(deps: Deps, before: Date): Promise<number>
  * of its kind has usually cost (from its last few finished tasks, else its usual limit), and the
  * most the runs could cost.
  */
-export async function testEstimate(db: Db, employeeId: string, taskBudgetCents: number): Promise<{ cases: number; likelyCents: number; mostCents: number }> {
+export async function testEstimate(db: Db, employeeId: string, taskBudgetCents: number): Promise<{ cases: number; likelyCents: number; mostCents: number; eachCents: number }> {
   const [cases, recent] = await Promise.all([
     activeCases(db, employeeId),
     db
@@ -285,5 +287,5 @@ export async function testEstimate(db: Db, employeeId: string, taskBudgetCents: 
       .where(inArray(aiUsage.aiTaskId, recent.map((t) => t.id)));
     usualCents = Math.min(taskBudgetCents, Math.max(1, Math.ceil(Number(row?.micro ?? 0) / 10_000 / recent.length)));
   }
-  return { cases: cases.length, likelyCents: cases.length * usualCents, mostCents: cases.length * taskBudgetCents };
+  return { cases: cases.length, likelyCents: cases.length * usualCents, mostCents: cases.length * taskBudgetCents, eachCents: usualCents };
 }

@@ -513,7 +513,9 @@ describe("saved tests", () => {
     );
     await saveLesson(deps(), founder, lessonId, { ...RULE, body: "Never promise any outcome.", employeeId: id, reason: "Clearer." });
     assert.equal((await w.db.select().from(w.schema.aiTestCases)).length, 1);
-    assert.deepEqual(await testEstimate(w.db, id, 500), { cases: 1, likelyCents: (await testEstimate(w.db, id, 500)).likelyCents, mostCents: 500 });
+    const estimate = await testEstimate(w.db, id, 500);
+    assert.deepEqual(estimate, { cases: 1, likelyCents: estimate.eachCents, mostCents: 500, eachCents: estimate.eachCents });
+    assert.ok(estimate.eachCents >= 1 && estimate.eachCents <= 500);
   });
 
   it("runs them against the new version as tasks that file nothing, and puts it into use when they pass", async () => {

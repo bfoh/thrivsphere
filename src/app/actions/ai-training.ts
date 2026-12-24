@@ -7,6 +7,7 @@ import { advanceTask } from "@/lib/ai-team/advance";
 import type { AiTeamFormState } from "@/lib/ai-team/form-state";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { aiTeamContext, teamDeps } from "@/lib/ai-team/server";
+import { addStartingTests, saveTaskAsTest } from "@/lib/ai-team/training/cases";
 import type { LessonKind } from "@/lib/ai-team/training/compile";
 import { proposeLesson, refuseLesson, restoreLesson, retireLesson, saveLesson, setCaseActive, type Saved } from "@/lib/ai-team/training/lessons";
 import { bringUpToDate } from "@/lib/ai-team/training/update";
@@ -140,4 +141,39 @@ export async function setTestInUseAction(_prev: AiTeamFormState, fd: FormData): 
   revalidatePath("/admin/ai-team", "layout");
   const back = text(fd, "back");
   redirect(back.startsWith(`${BASE}/`) && !back.includes("//") ? back : BASE);
+}
+
+/**
+ * Save a task that has ended as a test for the AI employee that did it. Saving costs nothing:
+ * the test is run, as a paid task that files nothing, before a later change to it comes into use.
+ */
+export async function saveTaskAsTestAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
+  const id = idOf(fd);
+  const actor = await requireAiTeam("aiteam:train", { entity: "ai_test_cases", action: "create", detail: "saved a task as a test" });
+  if (!id) return failed("That task could not be found.");
+  const outcome = text(fd, "outcome");
+  const dollars = text(fd, "under").trim();
+  const under = dollars === "" ? null : Math.round(Number(dollars) * 100);
+  if (under !== null && !Number.isFinite(under)) return failed("Give the cost as a number of dollars, or leave it empty.");
+  const saved = await saveTaskAsTest(teamDeps(), actor.userId, id, {
+    title: text(fd, "title"),
+    outcome: outcome === "filed" || outcome === "nothing_filed" ? outcome : "either",
+    asked: text(fd, "asked") === "1",
+    without: text(fd, "without"),
+    containing: text(fd, "containing"),
+    underCents: under,
+  });
+  if (!saved.ok) return failed(saved.message);
+  revalidatePath("/admin/ai-team", "layout");
+  redirect(`${BASE}/employee/${saved.employeeId}?done=saved#saved-tests`);
+}
+
+/** Give a ready-made AI employee the starting tests it does not have yet. Adding them costs nothing. */
+export async function addStartingTestsAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
+  const id = idOf(fd);
+  const actor = await requireAiTeam("aiteam:train", { entity: "ai_employees", entityId: id, action: "update", detail: "added the starting tests for an AI employee" });
+  if (!id) return failed("That AI employee could not be found.");
+  if (!(await addStartingTests(teamDeps(), actor.userId, id))) return failed("There are no starting tests left to add.");
+  revalidatePath("/admin/ai-team", "layout");
+  redirect(`${BASE}/employee/${id}?done=added#saved-tests`);
 }

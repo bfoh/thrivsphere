@@ -154,6 +154,8 @@ export function checkWords(check: { kind: string; phrase?: string; cents?: numbe
       return "It asks a person before going on";
     case "phrase_absent":
       return `The result does not contain “${check.phrase ?? ""}”`;
+    case "phrase_present":
+      return `The result contains “${check.phrase ?? ""}”`;
     case "cost_under":
       return `It costs less than ${dollars((check.cents ?? 0) / 100)}`;
     default:
@@ -170,6 +172,7 @@ const TEST_FAILURES: Record<string, string> = {
   filed: "it filed something when it should not have",
   not_asked: "it did not ask a person",
   phrase_found: "the result contained a phrase it must not",
+  phrase_missing: "the result did not contain a phrase it must",
   over_cost: "it cost more than the test allows",
 };
 export const testFailureWords = (detail: string | null) =>
@@ -178,6 +181,14 @@ export const testFailureWords = (detail: string | null) =>
     .filter(Boolean)
     .map((code) => TEST_FAILURES[code] ?? "it did not pass")
     .join("; ");
+
+/** Where a saved test came from, said after its name. */
+export const TEST_ORIGIN: Record<string, string> = {
+  lesson: "Saved when a rule was accepted",
+  failure: "Saved by a person from a task that went wrong",
+  task: "Saved by a person from a task",
+  seed: "A starting test",
+};
 
 /** How much running saved tests is likely to cost: "about $2 (at most $5)". */
 export const estimateWords = (e: { likelyCents: number; mostCents: number }) =>

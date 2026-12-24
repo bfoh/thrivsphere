@@ -8,6 +8,7 @@ import { nameOf } from "../queries";
 import { answerWords } from "../requests";
 import { TOOLS, standingInstructions } from "../tools/registry";
 import { lessonsRead } from "./compile";
+import { startingTestsLeft } from "./cases";
 import { testEstimate } from "./tests";
 import { nextSettings } from "./versions";
 
@@ -84,7 +85,7 @@ async function lastRuns(caseIds: string[]) {
   return new Map(rows.map((row) => [row.caseId, row]));
 }
 
-const caseRow = { id: aiTestCases.id, title: aiTestCases.title, checks: aiTestCases.checks, active: aiTestCases.active, lessonId: aiTestCases.lessonId, employeeId: aiTestCases.employeeId, createdAt: aiTestCases.createdAt };
+const caseRow = { id: aiTestCases.id, title: aiTestCases.title, checks: aiTestCases.checks, active: aiTestCases.active, origin: aiTestCases.origin, lessonId: aiTestCases.lessonId, employeeId: aiTestCases.employeeId, createdAt: aiTestCases.createdAt };
 async function withLastRun<T extends { id: string }>(cases: T[]) {
   const runs = await lastRuns(cases.map((c) => c.id));
   return cases.map((c) => ({ ...c, lastRun: runs.get(c.id) ?? null }));
@@ -212,7 +213,7 @@ export async function trainedOn(employeeId: string) {
   const { live } = stands;
   const author = alias(users, "author");
 
-  const [read, titles, cases, versions] = await Promise.all([
+  const [read, titles, cases, versions, starting, estimate] = await Promise.all([
     lessonsRead(db, live.lessonRefs),
     live.lessonRefs.length
       ? db
@@ -227,6 +228,8 @@ export async function trainedOn(employeeId: string) {
       .leftJoin(author, eq(author.id, aiEmployeeVersions.authorId))
       .where(eq(aiEmployeeVersions.employeeId, employeeId))
       .orderBy(desc(aiEmployeeVersions.number)),
+    startingTestsLeft(db, employeeId),
+    testEstimate(db, employeeId, live.taskBudgetCents),
   ]);
   const now = new Map(titles.map((t) => [t.id, t]));
 
@@ -240,6 +243,10 @@ export async function trainedOn(employeeId: string) {
       return { ...lesson, changedSince: !current || current.state !== "in_force" || current.currentVersion !== lesson.number };
     }),
     cases,
+    /** Starting tests for an AI employee of its kind that it has not been given. */
+    starting,
+    /** What running the saved tests in use is likely to cost, and what one task of its kind has usually cost. */
+    estimate,
     versions,
   };
 }

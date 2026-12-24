@@ -4,7 +4,7 @@ import { bringUpToDateAction, setTestInUseAction } from "@/app/actions/ai-traini
 import { ActionButton } from "@/components/admin/ai-team/ActionButton";
 import { Badge, Notice } from "@/components/admin/ui";
 import type { LessonRow, Standing } from "@/lib/ai-team/training/queries";
-import { LESSON_BADGE, LESSON_STATE_BADGE, checkWords, day, estimateWords, lessonOrigin, testFailureWords } from "@/lib/ai-team/words";
+import { LESSON_BADGE, LESSON_STATE_BADGE, TEST_ORIGIN, checkWords, day, estimateWords, lessonOrigin, testFailureWords } from "@/lib/ai-team/words";
 
 /** The parts the Training pages share. */
 
@@ -94,7 +94,7 @@ export function StandingNotice({ s, mayTrain }: { s: Standing; mayTrain: boolean
   );
 }
 
-type Case = { id: string; title: string; checks: { kind: string; phrase?: string; cents?: number }[]; active: boolean; lastRun: { outcome: string; detail: string | null; taskId: string | null; at: Date } | null };
+type Case = { id: string; title: string; checks: { kind: string; phrase?: string; cents?: number }[]; active: boolean; origin: string; lastRun: { outcome: string; detail: string | null; taskId: string | null; at: Date } | null };
 
 /** Saved tests: what each checks, how its last run went, and whether it is still used. */
 export function SavedTests({ cases, mayTrain, back }: { cases: Case[]; mayTrain: boolean; back: string }) {
@@ -110,7 +110,7 @@ export function SavedTests({ cases, mayTrain, back }: { cases: Case[]; mayTrain:
             {c.lastRun?.outcome === "running" && <Badge tone="info">Running</Badge>}
           </div>
           <small>
-            The task is done again with nothing filed.{" "}
+            {TEST_ORIGIN[c.origin] ? `${TEST_ORIGIN[c.origin]}. ` : ""}The task is done again with nothing filed.{" "}
             {c.checks.length ? `It passes when: ${c.checks.map((check) => checkWords(check).replace(/^./, (ch) => ch.toLowerCase())).join("; ")}.` : "It passes when the run ends without failing."}
           </small>
           {c.lastRun && (

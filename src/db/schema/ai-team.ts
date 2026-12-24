@@ -51,7 +51,13 @@ export type AiReportBody =
 /** When a regular duty repeats, in UK time: every week on a weekday (1 is Monday, 7 is Sunday), or every month on a day (1 to 28). */
 export type AiSchedule = { every: "week"; weekday: number; time: string } | { every: "month"; day: number; time: string };
 /** One thing a saved test checks. Only what the system can verify for itself. */
-export type AiTestCheck = { kind: "filed" } | { kind: "nothing_filed" } | { kind: "asked_person" } | { kind: "phrase_absent"; phrase: string } | { kind: "cost_under"; cents: number };
+export type AiTestCheck =
+  | { kind: "filed" }
+  | { kind: "nothing_filed" }
+  | { kind: "asked_person" }
+  | { kind: "phrase_absent"; phrase: string }
+  | { kind: "phrase_present"; phrase: string }
+  | { kind: "cost_under"; cents: number };
 
 export const aiEmployees = pgTable(
   "ai_employees",
@@ -385,7 +391,7 @@ export const aiTestCases = pgTable(
     /** The brief, as the task that prompted it was given. */
     input: jsonb("input").$type<Record<string, unknown>>().notNull(),
     checks: jsonb("checks").$type<AiTestCheck[]>().notNull().default([]),
-    /** `lesson`, `failure` or `seed`. */
+    /** Where it came from: `lesson` (the task behind an accepted rule), `failure` (a task that went wrong, saved by a person), `task` (any other task a person saved) or `seed` (a starting test). */
     origin: text("origin").notNull(),
     lessonId: uuid("lesson_id").references(() => aiLessons.id, { onDelete: "set null" }),
     active: boolean("active").notNull().default(true),

@@ -6,7 +6,9 @@ import { ActionButton } from "@/components/admin/ai-team/ActionButton";
 import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { AutoRefresh } from "@/components/admin/ai-team/AutoRefresh";
 import { BriefFold, Fold, Said, Steps } from "@/components/admin/ai-team/parts";
+import { SaveAsTestForm } from "@/components/admin/ai-team/SaveAsTestForm";
 import { Badge, Notice } from "@/components/admin/ui";
+import { TRAINING } from "@/lib/ai-team/config";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { stopState, taskDetail } from "@/lib/ai-team/queries";
 import { TOOLS, toolWords } from "@/lib/ai-team/tools/registry";
@@ -185,6 +187,12 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           )}
         </div>
       </Fold>
+
+      {task.ended && !task.savedTest && can(actor, "aiteam:train") && (
+        <Fold summary="Save this task as a test" style={{ marginTop: 12 }}>
+          <SaveAsTestForm taskId={task.id} title={task.title} went={task.state === "done" ? "well" : "wrong"} phraseMax={TRAINING.phrase} titleMax={TRAINING.title} />
+        </Fold>
+      )}
 
       {task.ended && !task.dryRun && can(actor, "aiteam:assign") && !stop.stopped && task.employeeStatus === "on" && (
         <div className="ait-actions" style={{ marginTop: 24 }}>
