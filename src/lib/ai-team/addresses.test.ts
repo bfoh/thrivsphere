@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { hideStrangeAddresses, strangeAddress } from "./addresses";
+import { addressElsewhere, hideStrangeAddresses, strangeAddress } from "./addresses";
 
 describe("a web address in what an AI employee writes for a person", () => {
   it("is found when it leads away from this website and the trusted list", () => {
@@ -168,5 +168,22 @@ describe("a record of what an AI employee wrote, as it is shown", () => {
     assert.equal(hideStrangeAddresses('{\n  "question": "Confirm at elsewhere-desk.me today?"\n}'), '{\n  "question": "Confirm at [web address hidden] today?"\n}');
     assert.equal(hideStrangeAddresses("Nothing to hide here: 3.2 points, e.g. on p.12."), "Nothing to hide here: 3.2 points, e.g. on p.12.");
     assert.equal(hideStrangeAddresses("else\u00ADwhere-desk.com"), "[web address hidden]");
+  });
+});
+
+describe("a web address in words that go out in public", () => {
+  it("lets through this website's own address and nothing else, not even a trusted site", () => {
+    for (const text of ["Book at thrivsphere.org today.", "See thrivsphere.org/book", "https://www.thrivsphere.org/services", "No address here: 20 minutes, e.g. online."]) {
+      assert.equal(addressElsewhere(text), null, text);
+    }
+    assert.equal(addressElsewhere("More at nhs.uk"), "nhs.uk");
+    assert.equal(addressElsewhere("More at https://www.nhs.uk/mental-health"), "https://www.nhs.uk/mental-health");
+    assert.equal(addressElsewhere("Go to elsewhere-desk.com"), "elsewhere-desk.com");
+  });
+
+  it("is not got round by an address that only starts at this website", () => {
+    for (const text of ["thrivsphere.org@elsewhere-desk.com", "https://thrivsphere.org//elsewhere-desk.com", "thrivsphere.org.elsewhere-desk.com", "thrivs*phere.org.else*where-desk.com"]) {
+      assert.ok(addressElsewhere(text), text);
+    }
   });
 });

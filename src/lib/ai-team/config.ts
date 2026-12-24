@@ -30,6 +30,10 @@ export const ENV = {
   apiKey: "AI_TEAM_ANTHROPIC_API_KEY",
   /** The signing secret of the webhook endpoint registered in that workspace. */
   webhookKey: "AI_TEAM_WEBHOOK_SIGNING_KEY",
+  /** The voice provider's key, for the voice-over of a video. Read by this application only: no AI employee is ever given it. */
+  voiceKey: "MEDIA_VOICE_API_KEY",
+  /** The voice to use, by the provider's own name for it. Left unset, the voice in `VOICE.name`. */
+  voiceName: "MEDIA_VOICE_ID",
 } as const;
 
 export const DEFAULT_MODEL = "claude-opus-5-6";
@@ -156,3 +160,15 @@ export const TRAINING = { title: 80, rule: 500, method: 4000, reason: 300, quote
 
 /** Working notes an AI employee keeps for itself: how long one is kept, how long it may be, how many a task may save. */
 export const NOTES = { days: 30, chars: 1000, perTask: 5, read: 20 } as const;
+
+/**
+ * The voice-over of a video. One ready-made voice from the provider's own set, chosen by ear by
+ * the developer, reads every film: it speaks for the business and never as a person. The request
+ * goes to the provider's European address.
+ */
+export const VOICE = {
+  source: "google",
+  name: "en-GB-Chirp3-HD-Aoede",
+  address: "https://eu-texttospeech.googleapis.com/v1/text:synthesize",
+  timeoutMs: 30_000,
+} as const;

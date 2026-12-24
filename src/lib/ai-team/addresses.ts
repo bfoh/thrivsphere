@@ -49,7 +49,8 @@ const GOES_ON = /^(?:[/?#]|:\d)/;
 const SENDS_ON = /\/\/|\\|@|%2f%2f|%2f\/|\/%2f|%5c|%40/i;
 const CLOSING = /[.,;:!?'"’”)\]}>*_~`]+$/;
 
-const ownOrTrusted = (host: string) => host === OWN_HOST || host.endsWith(`.${OWN_HOST}`) || isTrustedHost(host);
+const isOwn = (host: string) => host === OWN_HOST || host.endsWith(`.${OWN_HOST}`);
+const ownOrTrusted = (host: string) => isOwn(host) || isTrustedHost(host);
 
 /** The text as a browser, or a person copying from it, would take it. */
 const asRead = (text: string) => text.normalize("NFKC").replace(UNSEEN, "").replace(OTHER_DOTS, ".").replace(REFERENCE, "0");
@@ -61,6 +62,8 @@ type Address = {
   key: string;
   /** It leads to this website or a site on the trusted list, and nowhere on from there. */
   ok: boolean;
+  /** It leads to this website, and nowhere on from there. */
+  own: boolean;
 };
 
 /** Whether a run of name characters is a website's name or a numbered address, and not a word, a number or a file. */
@@ -77,7 +80,8 @@ function isName(name: string): boolean {
 function address(shown: string, name: string, after: string, web = true): Address {
   const host = name.toLowerCase();
   const rest = after.replace(CLOSING, "");
-  return { shown: shown.replace(CLOSING, ""), key: `${host.replace(/^www\./, "")}${rest}`, ok: web && ownOrTrusted(host) && !SENDS_ON.test(rest) };
+  const stays = web && !SENDS_ON.test(rest);
+  return { shown: shown.replace(CLOSING, ""), key: `${host.replace(/^www\./, "")}${rest}`, ok: stays && ownOrTrusted(host), own: stays && isOwn(host) };
 }
 
 /** Every address in one run of characters with no space in it. */
@@ -107,7 +111,7 @@ function inWord(word: string, out: Address[]): void {
       if (tricked || goesOn || !web || !name) {
         // The whole of the rest of the word belongs to it.
         const found = address(word.slice(schemeFrom), name, word.slice(to), web && !tricked && !!name);
-        out.push(tricked || !name ? { ...found, ok: false } : found);
+        out.push(tricked || !name ? { ...found, ok: false, own: false } : found);
         return;
       }
       out.push(address(word.slice(schemeFrom, to), name, ""));
@@ -190,6 +194,21 @@ export function strangeAddress(text: string, alreadyThere = ""): string | null {
   const squeezed = read.replace(MARKUP, "");
   for (const version of squeezed === read ? [read] : [read, squeezed]) {
     const found = addressesIn(version).find((a) => !a.ok && !kept.has(a.key));
+    if (found) return found.shown.slice(0, 80);
+  }
+  return null;
+}
+
+/**
+ * The first web address in a text that is not this website's own. For words that go out in public
+ * under the business's name, such as the script of a video: there even a trusted site is somewhere
+ * else to send a viewer. Null when there is none.
+ */
+export function addressElsewhere(text: string): string | null {
+  const read = asRead(text);
+  const squeezed = read.replace(MARKUP, "");
+  for (const version of squeezed === read ? [read] : [read, squeezed]) {
+    const found = addressesIn(version).find((a) => !a.own);
     if (found) return found.shown.slice(0, 80);
   }
   return null;
