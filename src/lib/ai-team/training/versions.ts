@@ -51,19 +51,26 @@ export async function nextSettings(db: Db, tools: ToolDef[], live: Version): Pro
   return { settings, added: grants.added, behind: configHash(settings) !== live.configHash };
 }
 
-/** Write a new version, out of use. A version still waiting on its tests is overtaken by it. */
-export async function makeVersion({ db, now }: Deps, employeeId: string, settings: VersionSettings, by: string, reason: string): Promise<Version> {
+/**
+ * Write a new version, out of use. A version still waiting on its tests is overtaken by it,
+ * unless `keepPending`: that is for a version that reads exactly what the one in use reads, made
+ * only to keep a record, which decides nothing about a change still being tested.
+ * `changes` says what differs from the version before, one plain line each.
+ */
+export async function makeVersion({ db, now }: Deps, employeeId: string, settings: VersionSettings, by: string, reason: string, opts: { changes?: string[]; keepPending?: boolean } = {}): Promise<Version> {
   const [{ top }] = await db
     .select({ top: sql<number>`coalesce(max(${aiEmployeeVersions.number}), 0)::int` })
     .from(aiEmployeeVersions)
     .where(eq(aiEmployeeVersions.employeeId, employeeId));
-  await db
-    .update(aiEmployeeVersions)
-    .set({ state: "replaced" })
-    .where(and(eq(aiEmployeeVersions.employeeId, employeeId), eq(aiEmployeeVersions.state, "testing")));
+  if (!opts.keepPending) {
+    await db
+      .update(aiEmployeeVersions)
+      .set({ state: "replaced" })
+      .where(and(eq(aiEmployeeVersions.employeeId, employeeId), eq(aiEmployeeVersions.state, "testing")));
+  }
   const [made] = await db
     .insert(aiEmployeeVersions)
-    .values({ employeeId, number: top + 1, ...settings, configHash: configHash(settings), state: "testing", authorId: by, reason, createdAt: now() })
+    .values({ employeeId, number: top + 1, ...settings, configHash: configHash(settings), state: "testing", authorId: by, reason, changes: opts.changes?.length ? opts.changes : null, createdAt: now() })
     .returning();
   return made;
 }

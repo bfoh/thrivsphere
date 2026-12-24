@@ -43,7 +43,9 @@ export function Reviews({ reviews }: { reviews: HomeReviews }) {
         whatever the rating.
       </p>
 
+      {/* Clients' own words. The mark keeps them out of what the AI team's page checker reads (src/lib/ai-team/page-text.ts). */}
       <ul
+        data-written-by="clients"
         className="reviews-grid"
         style={{ listStyle: "none", margin: "32px 0 0", padding: 0, ["--n" as string]: cards.length, maxWidth: cards.length === 1 ? 540 : cards.length === 2 ? 860 : undefined }}
       >

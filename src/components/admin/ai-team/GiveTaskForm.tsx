@@ -13,7 +13,7 @@ export type Assignable = { id: string; name: string; kind: "blog" | "request"; u
 const stack: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 18 };
 
 /** Give an AI employee a task. The fields are the blog's own brief for one that drafts posts, and a plain request otherwise. */
-export function GiveTaskForm({ employees, most, chosen }: { employees: Assignable[]; most: number; chosen?: string }) {
+export function GiveTaskForm({ employees, most, chosen, trial = false }: { employees: Assignable[]; most: number; chosen?: string; /** A trial: the task files nothing. */ trial?: boolean }) {
   const [state, action, pending] = useActionState(giveTaskAction, initialAiTeamState);
   const [id, setId] = React.useState(employees.find((e) => e.id === chosen)?.id ?? employees[0].id);
   const employee = employees.find((e) => e.id === id) ?? employees[0];
@@ -30,6 +30,7 @@ export function GiveTaskForm({ employees, most, chosen }: { employees: Assignabl
       }}
       style={stack}
     >
+      {trial && <input type="hidden" name="trial" value="1" />}
       <FormField label="Who" htmlFor="t-who">
         <select id="t-who" name="employeeId" value={id} onChange={(e) => setId(e.target.value)} style={field}>
           {employees.map((e) => (
@@ -79,7 +80,7 @@ export function GiveTaskForm({ employees, most, chosen }: { employees: Assignabl
       <FormField
         label="Spending limit for this task, in US dollars"
         htmlFor="t-budget"
-        hint={`${usual}Between $${employee.least} and $${most}. If the task reaches its limit, it stops and asks you.`}
+        hint={`${usual}Between $${employee.least} and $${most}. ${trial ? "A trial that reaches its limit ends there, and asks nobody." : "If the task reaches its limit, it stops and asks you."}`}
       >
         {/* Keyed by the AI employee, so choosing another shows that one's usual limit. */}
         <input
@@ -105,7 +106,7 @@ export function GiveTaskForm({ employees, most, chosen }: { employees: Assignabl
 
       <div>
         <button type="submit" className="pill pill-teal" disabled={pending} style={{ minHeight: 48, minWidth: 200 }}>
-          {pending ? "Giving the task…" : "Give the task"}
+          {pending ? "Starting…" : trial ? "Run the trial" : "Give the task"}
         </button>
       </div>
     </form>

@@ -63,7 +63,7 @@ export async function runTool(ctx: ToolContext & { tools: ToolDef[]; audit: (e: 
         timer = setTimeout(() => reject(new Error("timeout")), toolSeconds(tool) * 1000);
       }),
     ]);
-    if (!out.ok) return refuse(out.code, out.text);
+    if (!out.ok) return out.failed ? { outcome: "failed", code: out.code, text: out.text } : refuse(out.code, out.text);
     await ctx.audit({
       aiEmployeeId: employee.id,
       action: out.audit?.action ?? "view",

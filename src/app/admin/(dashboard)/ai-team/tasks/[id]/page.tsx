@@ -46,7 +46,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_tasks", entityId: id, detail: "opened an AI team task" });
-  const [stop, task] = await Promise.all([stopState(), taskDetail(id)]);
+  const [stop, task] = await Promise.all([stopState(), taskDetail(id, { userId: actor.userId, mayManage: can(actor, "aiteam:manage") })]);
   if (!task) notFound();
 
   const badge = TASK_BADGE[task.state] ?? { label: task.state, tone: "neutral" as const };
@@ -70,7 +70,16 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         <div style={{ marginTop: 14 }}>
           <Notice tone="info">
             <span>
-              This is a run of a saved test: an earlier task done again to check a change in <Link href="/admin/ai-team/training">Training</Link> before it is used. Nothing it does is filed.
+              {task.savedTest ? (
+                <>
+                  This is a run of a saved test: an earlier task done again to check a change in <Link href="/admin/ai-team/training">Training</Link> before it is used. Nothing it does is filed.
+                </>
+              ) : (
+                <>
+                  This is a trial: a task done for real to see how <Link href={`/admin/ai-team/employees/${task.employeeId}`}>{task.employee}</Link> does. Nothing it does is filed. What it would have filed is checked and kept with the task for a
+                  limited time.
+                </>
+              )}
             </span>
           </Notice>
         </div>
@@ -101,13 +110,46 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </div>
       )}
       {task.state === "done" && task.verifiedDetail && <p className="ait-facts">Checked by the system: {lowerFirst(task.verifiedDetail)}.</p>}
-      {task.state === "done" && !task.dryRun && <p className="ait-facts">It is a draft. A person still has to read it, send it for review and approve it before it can be published.</p>}
+      {task.state === "done" && task.result?.note && <p className="ait-facts">{task.result.note}</p>}
+      {task.wouldFile && (
+        <Fold summary="The draft it would have filed" style={{ marginTop: 12 }}>
+          <div style={{ padding: "0 14px 14px" }}>
+            <p style={{ margin: "0 0 6px", fontWeight: 700 }}>{task.wouldFile.title}</p>
+            {task.wouldFile.excerpt && <p className="ait-facts" style={{ marginTop: 0 }}>{task.wouldFile.excerpt}</p>}
+            <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.6 }}>{maskContacts(task.wouldFile.body)}</div>
+            {task.wouldFile.sources.length > 0 && (
+              <>
+                <p className="ait-facts" style={{ marginBottom: 4 }}>Sources</p>
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {task.wouldFile.sources.map((s, i) => (
+                    <li key={i} style={{ overflowWrap: "anywhere" }}>
+                      {s.title}
+                      {s.url ? `: ${s.url}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="ait-facts">Nothing was filed. This is kept with the trial for a limited time.</p>
+          </div>
+        </Fold>
+      )}
 
       {(task.account || (task.ended && task.steps.some((s) => s.tool === "submit_result" && s.outcome === "ok"))) && (
         <>
           <h2 className="ait-h">{task.employee}&apos;s account</h2>
           {task.account ? <Said by={task.employee} note>{maskContacts(task.account)}</Said> : <p className="ait-facts">Its account is no longer kept.</p>}
         </>
+      )}
+
+      {task.withheld && (
+        <div style={{ marginTop: 16 }}>
+          <Notice tone="info">
+            <span>
+              This task was handed figures about the business. What it sent and received, and its own account, can be seen only by {firstName(task.givenBy) ?? "the person who gave it"} and the founder.
+            </span>
+          </Notice>
+        </div>
       )}
 
       <BriefFold brief={task.brief} givenBy={`${firstName(task.givenBy) ?? "Someone who has left"}, ${dateTime(task.createdAt)}`} style={{ marginTop: 24 }} />

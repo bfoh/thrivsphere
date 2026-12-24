@@ -533,7 +533,7 @@ describe("saved tests", () => {
     assert.deepEqual(await w.advance(testTask), { did: "advanced", state: "done" });
     assert.match(w.runtime.results.at(-4)!.results[0].text, /^This is a trial run, so nobody is here to answer/);
     assert.equal(await posts(), 1, "the test filed no draft in the blog");
-    assert.equal((await w.task(testTask)).verifiedDetail, "A test run: the draft was checked and not filed · it passed the blog checks · 1 source, all on the trusted list · no personal details found");
+    assert.equal((await w.task(testTask)).verifiedDetail, "Nothing was filed: the draft was checked and kept with this task · it passed the blog checks · 1 source, all on the trusted list · no personal details found");
     assert.match(w.runtime.published.at(-1)!.instructions, /1\. No promises: Never promise an outcome\./);
 
     const [testRun] = await w.db.select().from(w.schema.aiTestRuns);
@@ -544,7 +544,7 @@ describe("saved tests", () => {
     assert.equal(after.reason, "Accepted the rule “No promises”. Its saved test passed.");
     assert.equal((await version(before.id)).state, "replaced");
     const [told] = await w.requests(testTask);
-    assert.deepEqual({ trigger: told.trigger, kind: told.kind, ask: told.ask, options: told.options }, { trigger: "tests_passed", kind: "training", ask: "The saved test passed, so what was taught is now in use.", options: [] });
+    assert.deepEqual({ trigger: told.trigger, kind: told.kind, ask: told.ask, options: told.options }, { trigger: "tests_passed", kind: "training", ask: "The saved test passed, so the change is now in use.", options: [] });
 
     // A test run is not one of the week's tasks.
     assert.equal((await giveTask(deps(), founder, { employeeId: id, brief: BRIEF, budgetCents: 500 })).ok, true);
@@ -571,7 +571,7 @@ describe("saved tests", () => {
     assert.equal((await version(versionId)).state, "testing");
     assert.deepEqual(
       { trigger: asked.trigger, ask: asked.ask, options: asked.options, recommended: asked.recommended, ifNoAnswer: asked.ifNoAnswer },
-      { trigger: "tests_failed", ask: "1 of 1 saved test failed, so what was taught is not in use yet. “No promises”: the result contained a phrase it must not.", options: [{ label: "Put it into use anyway", means: "continue" }, { label: "Leave it out of use", means: "stop" }], recommended: 1, ifNoAnswer: "keep_current" }
+      { trigger: "tests_failed", ask: "1 of 1 saved test failed, so the change is not in use yet. “No promises”: the result contained a phrase it must not.", options: [{ label: "Put it into use anyway", means: "continue" }, { label: "Leave it out of use", means: "stop" }], recommended: 1, ifNoAnswer: "keep_current" }
     );
     assert.equal(await resolveFailedTests(deps(), asked.id), null, "nothing happens until a person answers");
   });
@@ -895,7 +895,7 @@ describe("a call that is cut off part-way", () => {
     await w.advance(taskIds[0]);
     const [asked] = await w.requests(taskIds[0]);
     assert.equal(asked.trigger, "tests_failed");
-    assert.match(asked.ask, /“one”: no draft passed the checks\.$/);
+    assert.match(asked.ask, /“one”: nothing it produced passed the checks\.$/);
     await w.answer(asked.id, 0, founder);
 
     await settle(w.ctx);
@@ -919,7 +919,7 @@ describe("a call that is cut off part-way", () => {
     assert.deepEqual({ state: ended.state, reason: ended.stateReason }, { state: "failed", reason: "test_stalled" });
     const inbox = await w.requests(taskIds[0]);
     assert.deepEqual(inbox.map((r) => r.trigger), ["tests_failed"]);
-    assert.match(inbox[0].ask, /“one”: the run failed before it finished; no draft passed the checks\.$/);
+    assert.match(inbox[0].ask, /“one”: the run failed before it finished; nothing it produced passed the checks\.$/);
     assert.equal((await live(id)).number, 1);
   });
 

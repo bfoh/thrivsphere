@@ -106,8 +106,9 @@ describe("inbox items in words", () => {
 
 describe("why a task ended, in words", () => {
   it("says plainly when a task that claimed to finish filed nothing", () => {
-    assert.equal(reasonWords("nothing_to_check", "Content assistant"), "Content assistant said it finished, but the system found no draft. Treat this as not done.");
-    assert.equal(reasonWords("result_not_found", "Content assistant"), "Content assistant said it finished, but the system found no draft. Treat this as not done.");
+    assert.equal(reasonWords("nothing_to_check", "Content assistant"), "Content assistant said it finished, but it filed nothing. Treat this as not done.");
+    assert.equal(reasonWords("result_not_found", "Content assistant"), "Content assistant said it finished, but the system could not confirm what it filed. Treat this as not done.");
+    assert.equal(reasonWords("no_result", "Report writer"), "Report writer stopped without saying it had finished, and it filed nothing. Treat this as not done.");
   });
   it("has words for every reason a task can end with, and none for a checked result", () => {
     const reasons = ["stop_all", "employee_paused", "employee_off", "no_answer", "stopped_by_person", "task_budget", "employee_limit", "team_limit", "session_gone", "provider_error", "tool_limit", "too_many_refusals", "model_declined", "nothing_to_check", "no_result", "budget_reached"];
@@ -184,7 +185,7 @@ describe("the Training pages' sentences", () => {
   });
 
   it("says what a saved test checks and why a run failed, from fixed words only", () => {
-    assert.equal(checkWords({ kind: "filed" }), "A draft is produced and passes every check");
+    assert.equal(checkWords({ kind: "filed" }), "It produces a result that passes every check");
     assert.equal(checkWords({ kind: "phrase_absent", phrase: "guaranteed" }), "The result does not contain “guaranteed”");
     assert.equal(checkWords({ kind: "cost_under", cents: 250 }), "It costs less than $2.50");
     assert.equal(checkWords({ kind: "made_up" }), "Something this system no longer checks");
@@ -205,8 +206,8 @@ describe("the Training pages' sentences", () => {
     assert.equal(requestTitle({ raisedBy: "ai_employee", trigger: "ask", kind: "access" }, "Content assistant"), "Access from Content assistant");
     assert.equal(ifNoAnswerLine({ ifNoAnswer: "keep_current", answerBy: now }), "Until someone answers, the AI employee carries on as it was before.");
     assert.equal(reasonWords("asked_person", "Content assistant"), "Content assistant asked a question and is waiting for the answer.");
-    assert.equal(reasonWords("test_over_budget", "Content assistant"), "This test run reached its spending limit before it finished.");
-    assert.equal(reasonWords("test_stalled", "Content assistant"), "This test run showed no activity for half an hour, so it was ended.");
+    assert.equal(reasonWords("test_over_budget", "Content assistant"), "It reached its spending limit before it finished, so it was ended. Nothing was filed.");
+    assert.equal(reasonWords("test_stalled", "Content assistant"), "It showed no activity for half an hour, so it was ended. Nothing was filed.");
   });
 
   it("titles a task from its brief, the same whether a person gives it or a saved test gives it again", () => {

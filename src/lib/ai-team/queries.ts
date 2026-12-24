@@ -1,12 +1,15 @@
 import "server-only";
 
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql, type SQL } from "drizzle-orm";
-import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
-import { aiEmployeeVersions, aiEmployees, aiRequests, aiTaskContent, aiTaskSteps, aiTasks, aiUsage, blogPosts, users } from "@/db/schema";
+import { aiEmployees, aiEmployeeVersions, aiRequests, aiTaskContent, aiTasks, aiTaskSteps, aiTestRuns, aiUsage, blogPosts, users } from "@/db/schema";
 import { STAFF_ROLES, can, type Capability } from "@/lib/authz";
 import { LEDGER_FEATURE } from "./config";
-import { resultOf } from "./results";
+import { nameOf } from "./person-name";
+import { reportLink, type ResultLink } from "./report-page";
+import { isKeptReport } from "./reports";
+import { resultOf, trialContent } from "./results";
 import { OPEN_STATES, isFinished, mayUse, monthStart } from "./rules";
 import { readSettings } from "./settings";
 import { teamSpend } from "./spend";
@@ -15,8 +18,7 @@ import type { Stopped } from "./words";
 
 /** What the AI team's pages read. Nothing here changes anything. */
 
-/** A person's name as the pages show it: their display name, or their email if they have set none. Null only when the person is gone. */
-export const nameOf = (person: { displayName: AnyPgColumn; email: AnyPgColumn }) => sql<string | null>`coalesce(nullif(btrim(${person.displayName}), ''), ${person.email})`;
+export { nameOf };
 
 /** Whether everything is stopped, and by whom. */
 export async function stopState(): Promise<Stopped> {
@@ -222,8 +224,10 @@ const taskRow = {
   employeeId: aiTasks.employeeId,
   employee: aiEmployees.name,
   givenBy: nameOf(givenBy),
-  /** A run of a saved test: nothing it does is filed. */
+  /** A trial or a run of a saved test: nothing it does is filed. */
   dryRun: aiTasks.dryRun,
+  /** Of those, a run of a saved test. The others are trials. */
+  savedTest: sql<boolean>`exists (select 1 from ${aiTestRuns} where ${aiTestRuns.taskId} = ${aiTasks.id})`,
 };
 
 /** What each of these tasks has cost so far: the session and any research, from the ledger. */
@@ -246,22 +250,36 @@ export async function taskList(limit = 100) {
   return rows.map((row) => ({ ...row, costMicroUsd: cost.get(row.id) ?? 0 }));
 }
 
-/** Where a task's result can be opened, if it still exists. */
-async function resultLink(ref: string | null): Promise<{ href: string; label: string } | null> {
+/** Where a task's result can be opened, if it still exists, and what a person should know about it. */
+async function resultLink(ref: string | null): Promise<ResultLink | null> {
   const result = resultOf(ref);
-  if (result?.kind !== "blog_draft") return null;
+  if (!result) return null;
+  // A report, or what a trial would have filed where that was a report: read on the report page.
+  if (result.kind !== "blog_draft") return reportLink({ kind: result.kind, id: result.id });
   const [post] = await getDb().select({ id: blogPosts.id }).from(blogPosts).where(eq(blogPosts.id, result.id)).limit(1);
-  return post ? { href: `/admin/blog/${post.id}`, label: "Open the draft in the blog editor" } : null;
+  return post ? { href: `/admin/blog/${post.id}`, label: "Open the draft in the blog editor", note: "It is a draft. A person still has to read it, send it for review and approve it before it can be published." } : null;
+}
+
+/**
+ * The blog draft a trial would have filed, for as long as it is kept with the trial. (A report a
+ * trial would have filed is read on the report page instead.) Null when there is none to show.
+ */
+async function wouldHaveDrafted(ref: string | null) {
+  const result = resultOf(ref);
+  if (result?.kind !== "trial") return null;
+  const kept = await trialContent(getDb(), result.id);
+  if (!kept || isKeptReport(kept)) return null;
+  return { title: kept.title, excerpt: kept.excerpt, body: kept.body, sources: kept.sources.map((s) => ({ title: s.title, url: s.url ?? null })) };
 }
 
 /**
  * One task: its header, its result, the AI employee's own account, the log, and what was sent
  * and received at each step for as long as that is kept.
  */
-export async function taskDetail(id: string) {
+export async function taskDetail(id: string, viewer: { userId: string; mayManage: boolean }) {
   const db = getDb();
   const [task] = await db
-    .select({ ...taskRow, brief: aiTasks.brief, resultRef: aiTasks.resultRef, verifiedDetail: aiTasks.verifiedDetail, startedAt: aiTasks.startedAt, employeeStatus: aiEmployees.status })
+    .select({ ...taskRow, brief: aiTasks.brief, resultRef: aiTasks.resultRef, verifiedDetail: aiTasks.verifiedDetail, startedAt: aiTasks.startedAt, employeeStatus: aiEmployees.status, setBy: aiTasks.setBy })
     .from(aiTasks)
     .innerJoin(aiEmployees, eq(aiEmployees.id, aiTasks.employeeId))
     .leftJoin(givenBy, eq(givenBy.id, aiTasks.setBy))
@@ -269,7 +287,7 @@ export async function taskDetail(id: string) {
     .limit(1);
   if (!task) return null;
 
-  const [steps, content, cost, result, requests] = await Promise.all([
+  const [steps, content, cost, result, requests, wouldFile] = await Promise.all([
     stepsOf(id),
     db
       .select({ stepId: aiTaskContent.stepId, kind: aiTaskContent.kind, body: aiTaskContent.body, purgeAfter: aiTaskContent.purgeAfter })
@@ -279,6 +297,7 @@ export async function taskDetail(id: string) {
     costOf([id]),
     resultLink(task.resultRef),
     db.select({ id: aiRequests.id, ask: aiRequests.ask }).from(aiRequests).where(and(eq(aiRequests.taskId, id), eq(aiRequests.state, "open"))),
+    task.dryRun ? wouldHaveDrafted(task.resultRef) : null,
   ]);
 
   // The AI employee's own account is what it sent when it said it had finished.
@@ -292,7 +311,13 @@ export async function taskDetail(id: string) {
     account = null;
   }
 
-  return { ...task, ended: isFinished(task.state), costMicroUsd: cost.get(id) ?? 0, steps, content, account, accountKept: !!sent, result, requests };
+  // A task that was handed figures about the business: what it sent and received, and its own account, may hold them.
+  // Those are for the person who gave the task and whoever may manage the AI team, as the summary itself is.
+  const guarded = steps.some((step) => step.tool && TOOLS.find((t) => t.key === step.tool)?.forSetter);
+  const withheld = guarded && !viewer.mayManage && viewer.userId !== task.setBy;
+  const base = { ...task, ended: isFinished(task.state), costMicroUsd: cost.get(id) ?? 0, steps, result, requests };
+  if (withheld) return { ...base, withheld, content: [], account: null, accountKept: false, wouldFile: null };
+  return { ...base, withheld, content, account, accountKept: !!sent, wouldFile };
 }
 
 /** The AI employees a task can be given to, with what the form needs to know about each. */

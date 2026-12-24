@@ -3,6 +3,7 @@ import { aiNotes, aiTaskContent, aiTasks, aiWebhookEvents } from "@/db/schema";
 import { advanceTask } from "./advance";
 import { RETENTION, SETTLE, TIMING } from "./config";
 import type { AiTeamCtx, Notice } from "./context";
+import { startDueDuties } from "./duties";
 import { raiseSystemRequest } from "./requests";
 import { DAY_MS, OPEN_STATES, monthKey } from "./rules";
 import { readSettings, saveSettings } from "./settings";
@@ -15,7 +16,7 @@ import { settleLeftovers } from "./training/tests";
  * repeat, and a part that fails does not stop the others.
  */
 
-export type SettleResult = { skipped: "off" } | { advanced: number; stalled: number; sessionsDeleted: number; orphansDeleted: number; contentDeleted: number; warned: Notice["level"] | null };
+export type SettleResult = { skipped: "off" } | { advanced: number; stalled: number; duties: number; sessionsDeleted: number; orphansDeleted: number; contentDeleted: number; warned: Notice["level"] | null };
 
 const MINUTE = 60_000;
 
@@ -47,8 +48,15 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
     return raised;
   });
 
+  // Regular duties that are due: each is given as an ordinary task, in the name of the person who
+  // set it, and with every check a task given by hand has. One that cannot start says why, and
+  // either way it moves on to its next date, so it is safe to come back to.
+  const dutyTasks = await attempt("starting regular duties", [] as string[], () => startDueDuties({ db, now: ctx.now, runtimeName: ctx.runtime.name }, now));
+
   // Every unfinished task nobody has touched for two minutes and nobody is working on now. This
   // is also where a request's deadline is applied, and where tasks end once the stop switch is on.
+  // Then the tasks regular duties have just been given: nobody is at a page to start those. If
+  // this run is out of time first, they wait for the next one, as any other task does.
   const advanced = await attempt("advancing tasks", 0, async () => {
     const waiting = await db
       .select({ id: aiTasks.id })
@@ -57,9 +65,9 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
       .orderBy(asc(aiTasks.updatedAt))
       .limit(SETTLE.maxTasks);
     let moved = 0;
-    for (const task of waiting) {
+    for (const id of [...waiting.map((task) => task.id), ...dutyTasks]) {
       if (Date.now() - began > ctx.pace.budgetMs) break;
-      const result = await attempt("advancing a task", null, () => advanceTask(ctx, task.id, { poll: false, began }));
+      const result = await attempt("advancing a task", null, () => advanceTask(ctx, id, { poll: false, began }));
       if (result?.did === "advanced") moved++;
     }
     return moved;
@@ -125,5 +133,5 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
     return spend.level;
   });
 
-  return { advanced, stalled, sessionsDeleted, orphansDeleted, contentDeleted, warned };
+  return { advanced, stalled, duties: dutyTasks.length, sessionsDeleted, orphansDeleted, contentDeleted, warned };
 }

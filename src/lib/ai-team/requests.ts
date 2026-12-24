@@ -6,6 +6,7 @@ import { personalDataFound } from "@/lib/ai/personal-data";
 import { TASK_LIMITS, TIMING } from "./config";
 import type { Db, Task } from "./context";
 import { DAY_MS } from "./rules";
+import { day, weekdayTime } from "./words";
 
 /**
  * What goes in the inbox, and what a person's answer means.
@@ -30,7 +31,11 @@ export type SystemRequest =
   | { trigger: "declined" }
   /** `which`: the tests that failed, by the title a person gave each, and why in fixed words. */
   | { trigger: "tests_failed"; failed: number; of: number; which: { title: string; why: string }[] }
-  | { trigger: "tests_passed"; of: number };
+  | { trigger: "tests_passed"; of: number }
+  /** A regular duty was due and did not start. `title` is the duty's own, as a person wrote it; `why` is fixed words; `next` is when it is due again. */
+  | { trigger: "duty_not_started"; title: string; on: Date; why: string; next: Date }
+  /** A person asked the developer for an ability the system does not have. `by` is their first name; `words` are theirs, checked for personal details. */
+  | { trigger: "ability_wanted"; by: string; words: string };
 export type SystemTrigger = SystemRequest["trigger"];
 
 /** The one cause every question from an AI employee is filed under, so a task has one open question at a time. */
@@ -93,7 +98,7 @@ function describe(request: SystemRequest) {
     case "tests_failed":
       return {
         kind: "training" as const,
-        ask: `${request.failed} of ${request.of} saved ${request.of === 1 ? "test" : "tests"} failed, so what was taught is not in use yet. ${request.which.map((f) => `“${f.title}”: ${f.why}.`).join(" ")}`.trim(),
+        ask: `${request.failed} of ${request.of} saved ${request.of === 1 ? "test" : "tests"} failed, so the change is not in use yet. ${request.which.map((f) => `“${f.title}”: ${f.why}.`).join(" ")}`.trim(),
         options: [
           { label: "Put it into use anyway", means: "continue" },
           { label: "Leave it out of use", means: "stop" },
@@ -102,7 +107,11 @@ function describe(request: SystemRequest) {
         ifNoAnswer: "keep_current",
       };
     case "tests_passed":
-      return { kind: "training" as const, ask: request.of === 1 ? "The saved test passed, so what was taught is now in use." : `All ${request.of} saved tests passed, so what was taught is now in use.`, ...notice };
+      return { kind: "training" as const, ask: request.of === 1 ? "The saved test passed, so the change is now in use." : `All ${request.of} saved tests passed, so the change is now in use.`, ...notice };
+    case "ability_wanted":
+      return { kind: "access" as const, ask: `${request.by} asked for a new ability for this AI employee: “${request.words}”`, ...notice, forDeveloper: true };
+    case "duty_not_started":
+      return { kind: "blocked" as const, ask: `The regular duty “${request.title}” did not start on ${day(request.on)}: ${request.why}. It is due again on ${weekdayTime(request.next)}.`, ...notice };
   }
 }
 
@@ -123,6 +132,41 @@ export async function raiseSystemRequest(db: Db, now: Date, task: Pick<Task, "id
     .onConflictDoNothing()
     .returning({ id: aiRequests.id });
   return rows.length > 0;
+}
+
+/** The cause a regular duty's item is filed under. It carries the duty, because there is no task to carry it. */
+export const dutyTrigger = (dutyId: string) => `duty_not_started:${dutyId}`;
+
+/**
+ * Tell a person that a regular duty did not start. Nothing was given, so there is no task to hang
+ * the item on, and the rule of one open item for each cause and task does not reach it. A duty
+ * has one open item at most all the same: while one is unread, a later miss adds nothing.
+ * Only the caller that claimed the duty's run gets here, so two never look at once.
+ */
+export async function raiseDutyRequest(db: Db, now: Date, duty: { id: string; employeeId: string }, request: Extract<SystemRequest, { trigger: "duty_not_started" }>): Promise<boolean> {
+  const trigger = dutyTrigger(duty.id);
+  const [open] = await db.select({ id: aiRequests.id }).from(aiRequests).where(and(eq(aiRequests.trigger, trigger), eq(aiRequests.state, "open"))).limit(1);
+  if (open) return false;
+  await db.insert(aiRequests).values({
+    employeeId: duty.employeeId,
+    raisedBy: "system",
+    ...describe(request),
+    trigger,
+    answerBy: new Date(now.getTime() + TIMING.answerDays * DAY_MS),
+    createdAt: now,
+  });
+  return true;
+}
+
+/** How long a person's request for a new ability may be. */
+export const ABILITY_ASK = { min: 10, max: 600 } as const;
+
+/**
+ * File a person's request for a new ability on the developer's list. It is about an AI employee,
+ * not a task, and each one is kept: asking twice is two requests.
+ */
+export async function raiseAbilityRequest(db: Db, now: Date, employeeId: string, request: Extract<SystemRequest, { trigger: "ability_wanted" }>): Promise<void> {
+  await db.insert(aiRequests).values({ employeeId, raisedBy: "system", trigger: request.trigger, ...describe(request), answerBy: new Date(now.getTime() + TIMING.answerDays * DAY_MS), createdAt: now });
 }
 
 /** The kinds of thing an AI employee may ask a person for. */

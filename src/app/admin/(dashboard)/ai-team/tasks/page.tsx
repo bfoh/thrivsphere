@@ -57,7 +57,7 @@ export default async function TasksPage() {
                       {t.dryRun && (
                         <>
                           {" "}
-                          <Badge>Test run</Badge>
+                          <Badge>{t.savedTest ? "Test run" : "Trial"}</Badge>
                         </>
                       )}
                     </td>

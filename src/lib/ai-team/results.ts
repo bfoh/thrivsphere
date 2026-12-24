@@ -1,10 +1,13 @@
 import { and, desc, eq } from "drizzle-orm";
-import { aiTaskContent, blogPostVersions, blogPosts } from "@/db/schema";
+import { aiReports, aiTaskContent, aiTasks, blogPostVersions, blogPosts } from "@/db/schema";
 import { personalDataFound } from "@/lib/ai/personal-data";
 import { hostOf, isTrustedHost, reviewProblems, type BlogContent } from "@/lib/blog-rules";
 import { TRIAL } from "./config";
 import type { Db } from "./context";
+import { isKeptReport, reportCheckedLine, type KeptReport } from "./reports";
+import { totalsHanded } from "./tools/business-totals";
 import { draftText } from "./tools/file-blog-draft";
+import { isPublicPage, pagesRead } from "./tools/public-pages";
 
 /**
  * Checking a result. An AI employee saying it has finished proves nothing, so when a task ends
@@ -14,17 +17,18 @@ import { draftText } from "./tools/file-blog-draft";
 
 /**
  * What a filed result is, read from the reference a tool recorded: `table:id`. A test run files
- * nothing: its reference names the run's own task, where the draft it would have filed is kept.
+ * nothing: its reference names the run's own task, where what it would have filed is kept.
  */
-export function resultOf(ref: string | null): { kind: "blog_draft" | "trial"; id: string } | null {
+export function resultOf(ref: string | null): { kind: "blog_draft" | "report" | "trial"; id: string } | null {
   const [table, id] = (ref ?? "").split(":");
   if (!/^[0-9a-f-]{36}$/i.test(id ?? "")) return null;
   if (table === "blog_posts") return { kind: "blog_draft", id: id! };
+  if (table === "ai_reports") return { kind: "report", id: id! };
   return table === TRIAL.ref ? { kind: "trial", id: id! } : null;
 }
 
-/** What a test run would have filed, as it was kept with the run. Null when it kept nothing readable. */
-export async function trialContent(db: Db, taskId: string): Promise<BlogContent | null> {
+/** What a test run would have filed, as it was kept with the run: a blog draft or a report. Null when it kept nothing readable. */
+export async function trialContent(db: Db, taskId: string): Promise<BlogContent | KeptReport | null> {
   const [kept] = await db
     .select({ body: aiTaskContent.body })
     .from(aiTaskContent)
@@ -32,8 +36,9 @@ export async function trialContent(db: Db, taskId: string): Promise<BlogContent 
     .orderBy(desc(aiTaskContent.createdAt))
     .limit(1);
   try {
-    const content = kept ? (JSON.parse(kept.body) as BlogContent | null) : null;
-    return content && typeof content.body === "string" && Array.isArray(content.sources) ? content : null;
+    const content = kept ? (JSON.parse(kept.body) as BlogContent | KeptReport | null) : null;
+    if (isKeptReport(content)) return content;
+    return content && typeof (content as BlogContent).body === "string" && Array.isArray((content as BlogContent).sources) ? (content as BlogContent) : null;
   } catch {
     return null;
   }
@@ -64,13 +69,42 @@ const contentOf = (v: typeof blogPostVersions.$inferSelect): BlogContent => ({
   coverAlt: v.coverAlt,
 });
 
+/** What a task read and was handed, which a report is checked against. */
+const keptWith = async (db: Db, taskId: string) => {
+  const [pages, figures] = await Promise.all([pagesRead(db, taskId), totalsHanded(db, taskId)]);
+  return { pages, figures };
+};
+
+/** How the line under a checked report begins. */
+const REPORT_LEAD = {
+  findings: { filed: "A findings report was filed", trial: "Nothing was filed: the findings were checked and kept with this task" },
+  summary: { filed: "A summary was filed", trial: "Nothing was filed: the summary was checked and kept with this task" },
+} as const;
+
 /** The line shown under a checked result, or null when it cannot be confirmed. */
 export async function verifyResult(db: Db, ref: string): Promise<string | null> {
   const result = resultOf(ref);
   if (!result) return null;
   if (result.kind === "trial") {
     const kept = await trialContent(db, result.id);
-    return kept ? checkedLine(kept, "A test run: the draft was checked and not filed") : null;
+    if (!kept) return null;
+    if (isKeptReport(kept)) return reportCheckedLine(kept.report, await keptWith(db, result.id), isPublicPage, REPORT_LEAD[kept.report.kind].trial);
+    return checkedLine(kept, "Nothing was filed: the draft was checked and kept with this task");
+  }
+
+  if (result.kind === "report") {
+    const [row] = await db
+      .select({ report: aiReports, filedAs: aiTasks.resultRef, dryRun: aiTasks.dryRun, employeeId: aiTasks.employeeId })
+      .from(aiReports)
+      .innerJoin(aiTasks, eq(aiTasks.id, aiReports.taskId))
+      .where(eq(aiReports.id, result.id))
+      .limit(1);
+    // It must be there, and be what its own task filed: a report made by another task proves nothing about this one.
+    if (!row || row.filedAs !== ref || row.dryRun || row.report.employeeId !== row.employeeId) return null;
+    const { report } = row;
+    if ((report.kind !== "findings" && report.kind !== "summary") || report.body?.kind !== report.kind) return null;
+    // Checked again from the stored record, against what the task itself read or was handed.
+    return reportCheckedLine({ title: report.title, body: report.body }, await keptWith(db, report.taskId), isPublicPage, REPORT_LEAD[report.kind].filed);
   }
 
   const [row] = await db

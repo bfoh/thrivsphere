@@ -71,6 +71,12 @@ export const PACE = { pollMs: 3_000, pollMaxMs: 15_000, maxPolls: 60, budgetMs: 
 /** The scheduled job: how much it takes on in one run, and how often it does its clear-out. */
 export const SETTLE = { maxTasks: 25, maxSessions: 50, housekeepingHours: 24 } as const;
 
+/**
+ * Regular duties: how many one AI employee may have, and how many the scheduled job starts in one
+ * run. Any more that are due stay due, and start in the next run, five minutes later.
+ */
+export const DUTIES = { perEmployee: 5, perRun: 5 } as const;
+
 /** One request to the provider. Short, so a call that hangs cannot outlast a task's lease. */
 export const PROVIDER = { timeoutMs: 30_000, maxRetries: 1 } as const;
 
@@ -128,6 +134,16 @@ export const RESEARCH = {
 
 /** A task's spending limit, as a person may set it: from $1 to $10, and enough for a session after any research reserve. */
 export const TASK_BUDGET = { minCents: 100, maxCents: 1000, minSessionCents: 100 } as const;
+
+/** The hiring form: how long each part may be, and the range of each limit a person sets. Amounts are whole US cents. */
+export const HIRING = {
+  name: { min: 2, max: 60 },
+  role: { min: 20, max: 600 },
+  duties: { most: 8, chars: 160 },
+  reason: { min: 5, max: 300 },
+  monthlyCents: { min: 100, max: 20_000 },
+  weekly: { min: 1, max: 50 },
+} as const;
 
 /**
  * A test run is a task that files nothing: what it would have filed is kept with the run itself,

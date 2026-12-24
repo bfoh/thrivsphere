@@ -21,7 +21,7 @@ export const maxDuration = 300;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** What was done about a failed saved test, as recorded with the decision once it was carried out. */
 const DECIDED: Record<string, string> = {
-  in_use: " What was taught was put into use.",
+  in_use: " The change was put into use.",
   left_out: " It was left out of use.",
   overtaken: " A newer change had already taken its place, so nothing was put into use.",
 };
@@ -54,9 +54,14 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
       <AiTeamHead
         title={requestTitle(item, item.employee)}
         description={
-          item.taskId && (
+          item.taskId ? (
             <>
               About the task <Link href={`/admin/ai-team/tasks/${item.taskId}`}>{item.taskTitle}</Link>
+            </>
+          ) : (
+            // Raised with no task: it is about the AI employee itself, such as a regular duty that did not start.
+            <>
+              About <Link href={`/admin/ai-team/employees/${item.employeeId}${item.trigger.startsWith("duty_not_started") ? "#duties" : ""}`}>{item.employee}</Link>
             </>
           )
         }

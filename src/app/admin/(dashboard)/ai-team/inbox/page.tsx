@@ -14,7 +14,7 @@ const DONE: Record<string, string> = {
   read: "Marked as read.",
   answered_rule: "Answer sent. Your rule is in Training as a proposal: nothing changes until it is accepted there.",
   answered_norule: "Answer sent, but the rule could not be saved. You can add it in Training.",
-  tests_in_use: "What was taught is now in use, although a saved test failed. That is recorded.",
+  tests_in_use: "The change is now in use, although a saved test failed. That is recorded.",
   tests_left_out: "Left out of use. The AI employee carries on as it was before.",
   tests_overtaken: "Answer saved. A newer change had already taken its place, so nothing else changed.",
 };

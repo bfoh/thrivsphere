@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { hireFromTemplateAction, switchOnAction } from "@/app/actions/ai-team";
+import { setStatusAction } from "@/app/actions/ai-employees";
 import { ActionButton } from "@/components/admin/ai-team/ActionButton";
 import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { InboxRows } from "@/components/admin/ai-team/parts";
 import { Empty } from "@/components/admin/RecordUI";
 import { Badge, Card, Notice, Stat, Stats } from "@/components/admin/ui";
 import { requireAiTeam } from "@/lib/ai-team/guard";
+import { unreadReports } from "@/lib/ai-team/report-page";
 import { employeeCards, inbox, monthFigures, starters, stopState, teamOverview } from "@/lib/ai-team/queries";
 import { spendLevel } from "@/lib/ai-team/rules";
-import { CONTENT_ASSISTANT } from "@/lib/ai-team/templates";
 import { TASK_BADGE, agoWords, employeeBadge, onlyCan, spentOf } from "@/lib/ai-team/words";
 import { can } from "@/lib/authz";
 import { firstName } from "@/lib/dashboard";
@@ -25,7 +25,7 @@ type EmployeeCard = Awaited<ReturnType<typeof employeeCards>>[number];
  */
 export default async function AiTeamPage() {
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_employees", detail: "opened the AI team" });
-  const [stop, overview, cards, figures, waiting, founders] = await Promise.all([stopState(), teamOverview(), employeeCards(), monthFigures(), inbox("waiting", SHOWN), starters()]);
+  const [stop, overview, cards, figures, waiting, founders, unread] = await Promise.all([stopState(), teamOverview(), employeeCards(), monthFigures(), inbox("waiting", SHOWN), starters(), unreadReports(actor.userId)]);
   const { spend } = overview;
   const spent = spentOf(spend.spentMicroUsd, spend.capCents);
   const mayManage = can(actor, "aiteam:manage");
@@ -60,9 +60,9 @@ export default async function AiTeamPage() {
           <Empty>You have no AI employees yet. A content assistant is a good first hire: it drafts blog posts from your brief and files them for review.</Empty>
           <div className="ait-actions">
             {mayManage ? (
-              <ActionButton action={hireFromTemplateAction} fields={{ template: CONTENT_ASSISTANT.key }} busy="Hiring…">
+              <Link className="pill pill-teal" href="/admin/ai-team/employees/new">
                 Hire your first AI employee
-              </ActionButton>
+              </Link>
             ) : (
               <p className="ait-facts">{onlyFounder("hire one")}</p>
             )}
@@ -86,11 +86,38 @@ export default async function AiTeamPage() {
             </>
           )}
 
+          {unread.length > 0 && (
+            <>
+              <h2 className="ait-h">Reports for you</h2>
+              <Card>
+                <ul className="ait-list">
+                  {unread.map((r) => (
+                    <li key={r.id}>
+                      <Link href={`/admin/ai-team/reports/${r.id}`}>{r.title}</Link> <Badge tone="info">{r.kind === "summary" ? "Summary" : "Findings"}</Badge>
+                      <small>
+                        {r.employee} · {agoWords(r.createdAt, now)} · Not opened yet
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            </>
+          )}
+
           <h2 className="ait-h">Your AI employees</h2>
           <div className="ait-cards">
             {cards.map((e) => (
               <Employee key={e.id} e={e} now={now} mayManage={mayManage} mayAssign={mayAssign} onlyFounder={onlyFounder("switch it on")} />
             ))}
+          </div>
+          <div className="ait-actions">
+            {mayManage ? (
+              <Link className="pill pill-ghost" href="/admin/ai-team/employees/new">
+                Hire an AI employee
+              </Link>
+            ) : (
+              <p className="ait-facts">{onlyFounder("hire an AI employee")}</p>
+            )}
           </div>
 
           <h2 className="ait-h">This month</h2>
@@ -111,7 +138,7 @@ function Employee({ e, now, mayManage, mayAssign, onlyFounder }: { e: EmployeeCa
   const used = Math.min(100, Math.round((e.spentMicroUsd / (e.monthlyBudgetCents * 10_000 || 1)) * 100));
   const owner = firstName(e.owner);
   return (
-    <Card title={e.name} actions={<Badge tone={badge.tone}>{badge.label}</Badge>}>
+    <Card title={<Link href={`/admin/ai-team/employees/${e.id}`}>{e.name}</Link>} actions={<Badge tone={badge.tone}>{badge.label}</Badge>}>
       {e.role && <p className="ait-card-line">{e.role}</p>}
       {owner && (
         <p className="ait-card-line">
@@ -142,7 +169,7 @@ function Employee({ e, now, mayManage, mayAssign, onlyFounder }: { e: EmployeeCa
         <div className="ait-actions">
           {mayManage ? (
             <div>
-              <ActionButton action={switchOnAction} fields={{ id: e.id }} busy="Switching on…">
+              <ActionButton action={setStatusAction} fields={{ id: e.id, to: "on" }} busy="Switching on…">
                 Switch on
               </ActionButton>
               <p className="ait-facts">Once it is on, it can be given tasks. Each task spends money, up to the limit set for that task.</p>
@@ -152,13 +179,16 @@ function Employee({ e, now, mayManage, mayAssign, onlyFounder }: { e: EmployeeCa
           )}
         </div>
       )}
-      {e.status === "on" && mayAssign && (
-        <div className="ait-actions">
+      <div className="ait-actions">
+        {e.status === "on" && mayAssign && (
           <Link className="pill pill-teal" href={`/admin/ai-team/tasks/new?who=${e.id}`}>
             Give a task
           </Link>
-        </div>
-      )}
+        )}
+        <Link className="pill pill-ghost" href={`/admin/ai-team/employees/${e.id}`}>
+          Open
+        </Link>
+      </div>
     </Card>
   );
 }

@@ -10,7 +10,7 @@ import { answerRequest, type Answer } from "../requests";
 import type { ResearchOutcome } from "../research";
 import { configHash, type ToolSettings } from "../rules";
 import { TOOLS } from "../tools/registry";
-import type { ToolDef } from "../tools/types";
+import type { FetchedPage, ToolDef } from "../tools/types";
 import { ScriptedRuntime } from "./scripted-runtime";
 
 /**
@@ -19,7 +19,7 @@ import { ScriptedRuntime } from "./scripted-runtime";
  */
 export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: string) => Promise<string | null> } = {}) {
   const db = (await testDb()) as Db;
-  await db.execute(sql`truncate table ai_notes, ai_test_runs, ai_test_cases, ai_lesson_versions, ai_lessons, ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
+  await db.execute(sql`truncate table ai_reports, ai_duties, ai_notes, ai_test_runs, ai_test_cases, ai_lesson_versions, ai_lessons, ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
 
   const clock = { now: new Date("2026-12-23T10:00:00Z") };
   const switches = { enabled: true };
@@ -32,6 +32,9 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
   /** What the research step answers, in order. With nothing lined up it finds nothing. */
   const researchAnswers: Partial<ResearchOutcome>[] = [];
   const questions: string[] = [];
+  /** What the website answers for each page, by its path. A page that is not here is not found. Nothing is fetched. */
+  const pages = new Map<string, string | FetchedPage>();
+  const fetched: string[] = [];
 
   const ctx: AiTeamCtx = {
     db,
@@ -43,6 +46,11 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
     research: async (question) => {
       questions.push(question);
       return { outcome: "ok", findings: [], notFound: [], usage: { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 }, searches: 1, unanswered: 0, model: DEFAULT_MODEL, requestId: null, ...researchAnswers.shift() };
+    },
+    fetchPage: async (path) => {
+      fetched.push(path);
+      const page = pages.get(path);
+      return page === undefined ? { ok: false, why: "not_found" } : typeof page === "string" ? { ok: true, html: page } : page;
     },
     verify: options.verify ?? (async () => null),
     notify: async (notice) => void notices.push(notice),
@@ -56,12 +64,14 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
     return { userId: row.id, role, status: "active" };
   };
 
+  let hired = 0;
   /** An AI employee with one live version. By default it may use every tool this world has. */
   const hire = async (o: { name?: string; tools?: ToolSettings; status?: "draft" | "on" | "paused" | "off"; monthlyBudgetCents?: number; taskBudgetCents?: number } = {}) => {
     const grants = o.tools ?? Object.fromEntries(tools.map((t) => [t.key, "auto" as const]));
     const [employee] = await db
       .insert(schema.aiEmployees)
-      .values({ name: o.name ?? "Content assistant", status: o.status ?? "on", monthlyBudgetCents: o.monthlyBudgetCents ?? 2500 })
+      // No two AI employees share a name, so a second one hired without a name is given a number.
+      .values({ name: o.name ?? (hired++ ? `Content assistant ${hired}` : "Content assistant"), status: o.status ?? "on", monthlyBudgetCents: o.monthlyBudgetCents ?? 2500 })
       .returning();
     const settings = { role: "Drafts blog posts.", duties: ["Draft posts"], instructions: "You draft blog posts.", tools: grants, knowledge: [], model: DEFAULT_MODEL, effort: DEFAULT_EFFORT, taskBudgetCents: o.taskBudgetCents ?? 500 };
     const [version] = await db
@@ -102,5 +112,5 @@ export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: strin
   /** A person answers a request, as the inbox will. */
   const answer = (requestId: string, given: Answer, by?: string) => answerRequest(db, clock.now, requestId, given, by ?? null);
 
-  return { db, ctx, clock, switches, runtime, audits, notices, sleeps, researchAnswers, questions, staff, hire, give, task, steps, requests, content, usage, settings, advance, pass, answer, schema };
+  return { db, ctx, clock, switches, runtime, audits, notices, sleeps, researchAnswers, questions, pages, fetched, staff, hire, give, task, steps, requests, content, usage, settings, advance, pass, answer, schema };
 }

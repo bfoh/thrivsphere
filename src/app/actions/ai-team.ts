@@ -8,13 +8,11 @@ import { getDb } from "@/db";
 import { aiRequests } from "@/db/schema";
 import { advanceTask } from "@/lib/ai-team/advance";
 import { giveTask, runAgain, type Given } from "@/lib/ai-team/assign";
-import { hireFromTemplate, switchOn } from "@/lib/ai-team/employees";
 import type { AiTeamFormState } from "@/lib/ai-team/form-state";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { OWN_ANSWER_MAX, answerRequest, markRead, type Answer } from "@/lib/ai-team/requests";
 import { aiTeamContext, stopDeps, teamDeps } from "@/lib/ai-team/server";
 import { saveStopReason, startAgain, stopAll } from "@/lib/ai-team/stop";
-import { templateByKey } from "@/lib/ai-team/templates";
 import { proposeLesson, wordingProblem } from "@/lib/ai-team/training/lessons";
 import { resolveFailedTests } from "@/lib/ai-team/training/tests";
 import { personalDataFound } from "@/lib/ai/personal-data";
@@ -23,8 +21,8 @@ import { can } from "@/lib/authz";
 /**
  * What people do to the AI team from the back office: stop it, hire, give a task, answer.
  *
- * Stopping is open to anyone who may use the AI team. Hiring, switching on and starting again
- * are the founder's alone. Each is audited under the person's own name by the access check.
+ * Stopping is open to anyone who may use the AI team. Starting again is the founder's alone, as
+ * is hiring (ai-employees.ts). Each is audited under the person's own name by the access check.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,27 +75,6 @@ function opened(given: Given): AiTeamFormState {
   redirect(`/admin/ai-team/tasks/${given.taskId}`);
 }
 
-/** Hire an AI employee from a ready-made template. It starts switched off. */
-export async function hireFromTemplateAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
-  const actor = await requireAiTeam("aiteam:manage", { entity: "ai_employees", action: "create", detail: "hired an AI employee from a template" });
-  const template = templateByKey(text(fd, "template"));
-  if (!template) return failed("Choose which AI employee to hire.");
-  const hired = await hireFromTemplate(teamDeps(), template, actor.userId);
-  if (!hired.ok) return failed(hired.message);
-  revalidatePath("/admin/ai-team", "layout");
-  redirect("/admin/ai-team");
-}
-
-/** Switch on an AI employee for the first time, so it can be given tasks. */
-export async function switchOnAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
-  const id = idOf(fd);
-  await requireAiTeam("aiteam:manage", { entity: "ai_employees", entityId: id, action: "update", detail: "switched on an AI employee" });
-  if (!id) return failed("That AI employee could not be found.");
-  if (!(await switchOn(teamDeps(), id))) return failed("It is already switched on, or it no longer exists.");
-  revalidatePath("/admin/ai-team", "layout");
-  redirect("/admin/ai-team");
-}
-
 /** Give an AI employee a task. Nothing is stored or sent unless every check passes. */
 export async function giveTaskAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
   const actor = await requireAiTeam("aiteam:assign", { entity: "ai_tasks", action: "create", detail: "gave an AI employee a task" });
@@ -106,7 +83,10 @@ export async function giveTaskAction(_prev: AiTeamFormState, fd: FormData): Prom
   if (!UUID.test(employeeId)) return failed("Choose an AI employee.");
   const dollars = Number(text(fd, "budget"));
   const brief = Object.fromEntries(["topic", "audience", "takeaway", "length", "notes", "request"].map((name) => [name, text(fd, name)]));
-  return opened(await giveTask(teamDeps(), actor.userId, { employeeId, brief, budgetCents: Math.round(dollars * 100) }));
+  // A trial is part of hiring: it can run before the AI employee is switched on, so it is the founder's.
+  const trial = text(fd, "trial") === "1";
+  if (trial && !can(actor, "aiteam:manage")) return failed("Only the founder can run a trial.");
+  return opened(await giveTask(teamDeps(), actor.userId, { employeeId, brief, budgetCents: Math.round(dollars * 100), trial }));
 }
 
 /** Give a task that has ended again, as a new task. */

@@ -31,6 +31,7 @@ export const getBrandKit = defineTool({
   description: "Returns the approved brand kit and the writing rules you must follow. Read it before you write anything.",
   input: z.object({}),
   reads: ["brand"],
+  knows: "Brand kit and writing rules",
   changes: "nothing",
   loosest: "auto",
   limitPerTask: 2,

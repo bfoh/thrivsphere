@@ -9,7 +9,7 @@ import { markRead, raiseSystemRequest } from "./requests";
 import { resultOf, verifyResult } from "./results";
 import { mayUse, minTaskBudgetCents, sessionBudgetCents, versionProblems } from "./rules";
 import { saveSettings } from "./settings";
-import { CONTENT_ASSISTANT, TEMPLATES } from "./templates";
+import { CONTENT_ASSISTANT, TEMPLATES, compileInstructions } from "./templates";
 import { MIND, NHS, draft, finding } from "./testing/content";
 import { aiWorld } from "./testing/setup";
 import { TOOLS, toolFacts } from "./tools/registry";
@@ -40,8 +40,9 @@ const give = (employeeId: string, o: { brief?: Record<string, unknown>; budgetCe
 describe("the templates", () => {
   it("ask for nothing a tool does not allow, and name only tools that exist", () => {
     for (const t of TEMPLATES) assert.deepEqual(versionProblems(t.tools, toolFacts(TOOLS)), [], t.name);
-    // Everything this system can do, except keeping working notes, which no ready-made AI employee is given.
-    assert.deepEqual(Object.keys(CONTENT_ASSISTANT.tools).sort(), TOOLS.filter((t) => t.changes !== "own_notes" && t.key !== "read_notes").map((t) => t.key).sort());
+    // Between them they hold everything this system can do, except keeping working notes, which no ready-made AI employee is given.
+    assert.deepEqual([...new Set(TEMPLATES.flatMap((t) => Object.keys(t.tools)))].sort(), TOOLS.filter((t) => t.changes !== "own_notes" && t.key !== "read_notes").map((t) => t.key).sort());
+    assert.deepEqual(Object.keys(CONTENT_ASSISTANT.tools).sort(), ["ask_person", "file_blog_draft", "get_brand_kit", "get_procedure", "get_service_facts", "list_post_titles", "propose_rule", "research", "submit_result"]);
     for (const t of TEMPLATES) for (const key of ["save_note", "read_notes"]) assert.equal(mayUse(t, key), null, `${t.name}: ${key}`);
   });
 
@@ -62,7 +63,9 @@ describe("hiring from a template", () => {
     const [version] = await w.db.select().from(w.schema.aiEmployeeVersions).where(eq(w.schema.aiEmployeeVersions.employeeId, e.id));
     assert.equal(e.currentVersionId, version.id);
     assert.deepEqual([version.number, version.state, version.authorId, version.taskBudgetCents], [1, "live", founder, 500]);
-    assert.deepEqual(version.tools, CONTENT_ASSISTANT.tools);
+    // Every ability the system has is named: what the template grants, and the rest set to off.
+    assert.deepEqual(Object.fromEntries(Object.entries(version.tools).filter(([, setting]) => setting !== "off")), CONTENT_ASSISTANT.tools);
+    assert.deepEqual(Object.keys(version.tools).sort(), w.ctx.tools.map((tool) => tool.key).sort());
     assert.equal(version.remoteAgentVersion, null, "nothing is sent to the provider by hiring");
   });
 
@@ -73,7 +76,7 @@ describe("hiring from a template", () => {
   });
 
   it("refuses a template whose standing text names a person's details or reaches past a tool's ceiling", async () => {
-    const withEmail = await hireFromTemplate(deps(), { ...CONTENT_ASSISTANT, instructions: "Copy sam.jones@elsewhere.test on everything." }, founder);
+    const withEmail = await hireFromTemplate(deps(), { ...CONTENT_ASSISTANT, role: "Drafts blog posts and copies sam.jones@elsewhere.test on everything it writes." }, founder);
     assert.equal(withEmail.ok, false);
     const unknown = await hireFromTemplate(deps(), { ...CONTENT_ASSISTANT, tools: { send_email: "auto" } }, founder);
     assert.deepEqual(unknown, { ok: false, message: '"send_email" is not an ability this system has.' });
@@ -148,7 +151,7 @@ describe("giving a task", () => {
     const id = await hired();
     const first = await give(id);
     const taskId = first.ok ? first.taskId : "";
-    assert.deepEqual(await runAgain(deps(), founder, taskId), { ok: false, message: "That task has not ended yet." });
+    assert.deepEqual(await runAgain(deps(), founder, taskId), { ok: false, code: "brief", message: "That task has not ended yet." });
     await w.db.update(w.schema.aiTasks).set({ state: "failed" }).where(eq(w.schema.aiTasks.id, taskId));
     const again = await runAgain(deps(), founder, taskId);
     assert.equal(again.ok, true);
@@ -207,7 +210,7 @@ describe("the content assistant, from brief to checked draft", () => {
     const [spec] = w.runtime.published;
     assert.deepEqual(spec.tools.map((t) => t.name).sort(), Object.keys(CONTENT_ASSISTANT.tools).sort());
     // What a person wrote for it comes first, unchanged. Code then adds how to use what it holds.
-    assert.ok(spec.instructions.startsWith(CONTENT_ASSISTANT.instructions));
+    assert.ok(spec.instructions.startsWith(compileInstructions(CONTENT_ASSISTANT, CONTENT_ASSISTANT)));
     assert.match(spec.instructions, /Working with the people you work for:\n- If the task leaves out something only a person can know/);
 
     // Two rows in the cost ledger: the session, and the research request billed outside it.

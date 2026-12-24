@@ -4,7 +4,7 @@ import type { AiAuditEntry } from "./audit";
 import type { Researcher } from "./research";
 import type { SpendLevel } from "./rules";
 import type { AgentRuntime } from "./runtime/types";
-import type { ToolDef } from "./tools/types";
+import type { PageFetch, ToolDef } from "./tools/types";
 
 export type Db = ReturnType<typeof getDb>;
 export type Task = typeof aiTasks.$inferSelect;
@@ -30,6 +30,8 @@ export type AiTeamCtx = {
   audit: (entry: AiAuditEntry) => Promise<void>;
   /** The research step: one separate request that reads the trusted sites (research.ts). */
   research: Researcher;
+  /** Reads one of our own public pages, by its path. The page and policy checker's only way to the website. */
+  fetchPage: PageFetch;
   /**
    * Checks that what a task says it produced is really there. Given the `table:id` a tool filed,
    * returns one line saying what was found, or null when it cannot be confirmed.

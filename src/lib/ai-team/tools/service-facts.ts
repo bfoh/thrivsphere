@@ -18,6 +18,7 @@ export const getServiceFacts = defineTool({
   description: "Returns ThriveSphere's services and current prices, exactly as the public website shows them. Use these and no others. Never state a price or a service that is not listed here.",
   input: z.object({}),
   reads: ["service_facts"],
+  knows: "Service names and prices",
   changes: "nothing",
   loosest: "auto",
   limitPerTask: 2,

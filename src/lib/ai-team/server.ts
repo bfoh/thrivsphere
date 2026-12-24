@@ -10,6 +10,7 @@ import { anthropicResearcher } from "./research";
 import { verifyResult } from "./results";
 import { ManagedRuntime } from "./runtime/managed";
 import { readSettings, saveSettings } from "./settings";
+import { sitePageFetcher } from "./tools/public-pages";
 import { TOOLS } from "./tools/registry";
 import { anthropicVerifier, type Verify } from "./webhook";
 
@@ -46,6 +47,7 @@ export function aiTeamContext(): AiTeamCtx | null {
     tools: TOOLS,
     audit: (entry) => recordAiAudit(db, entry),
     research: anthropicResearcher(api, DEFAULT_MODEL),
+    fetchPage: sitePageFetcher(),
     verify: (ref) => verifyResult(db, ref),
     // The team page shows the same notice from the live figures. Emails to staff come with the full inbox.
     notify: async (notice) => console.warn("[ai-team] spending notice", { level: notice.level }),

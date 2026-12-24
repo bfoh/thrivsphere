@@ -17,7 +17,14 @@ export type ToolContext = {
   version: Version;
   /** The research step (research.ts). The only way anything from the web reaches an AI employee. */
   research: Researcher;
+  /** Reads one of our own public pages (tools/public-pages.ts). Left out only where a test builds a tool's surroundings by hand. */
+  fetchPage?: PageFetch;
 };
+
+/** One of our own public pages as the website sent it, or why it could not be read. */
+export type FetchedPage = { ok: true; html: string } | { ok: false; why: "not_found" | "failed" };
+/** Fetches a page of our own website by its path, such as /pricing. It goes nowhere else. */
+export type PageFetch = (path: string) => Promise<FetchedPage>;
 
 /** What a tool did. `text` is what the model is told. */
 export type ToolOutcome =
@@ -30,7 +37,7 @@ export type ToolOutcome =
       waitsFor?: string;
       audit?: Pick<AiAuditEntry, "action" | "entity" | "entityId">;
     }
-  | { ok: false; /** A fixed code, kept in the log. */ code: string; text: string };
+  | { ok: false; /** A fixed code, kept in the log. */ code: string; text: string; /** It did not work, through no fault of the AI employee: not counted as something it was refused. */ failed?: true };
 
 export type ToolDef<I = unknown> = {
   /** The name the model calls it by, and the key in a version's settings. */
@@ -59,6 +66,15 @@ export type ToolDef<I = unknown> = {
   guidance?: string;
   /** Every AI employee has this unless it has been set to off: it is added when a new version is made. */
   everyone?: boolean;
+  /** Something it knows, not something it does: the hiring form lists it under "What it knows", as a tick box with these words. */
+  knows?: string;
+  /** Why the hiring form will not let it be switched off. Only for a tool no AI employee can work without. */
+  always?: string;
+  /**
+   * What it hands over or takes is for the person who gave the task: figures about the business.
+   * What a task that used it sent and received is shown only to that person and to whoever may manage the AI team.
+   */
+  forSetter?: true;
   run(ctx: ToolContext, input: I): Promise<ToolOutcome>;
 };
 

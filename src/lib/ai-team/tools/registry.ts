@@ -3,18 +3,43 @@ import { mayUse, type ToolFacts, type ToolSettings } from "../rules";
 import type { RemoteTool } from "../runtime/types";
 import { askPerson } from "./ask-person";
 import { getBrandKit } from "./brand-kit";
+import { getBusinessTotals } from "./business-totals";
 import { fileBlogDraft } from "./file-blog-draft";
+import { fileFindings } from "./file-findings";
+import { fileSummary } from "./file-summary";
 import { getProcedure } from "./get-procedure";
+import { getRules } from "./get-rules";
 import { readNotes, saveNote } from "./notes";
 import { listPostTitles } from "./post-titles";
 import { proposeRule } from "./propose-rule";
+import { getPublicPage, listPublicPages } from "./public-pages";
 import { research } from "./research";
 import { getServiceFacts } from "./service-facts";
 import { submitResult } from "./submit-result";
 import type { ToolDef } from "./types";
 
 /** Every tool this system has. Each later phase adds its own here and nowhere else. */
-export const TOOLS: ToolDef[] = [getBrandKit, getServiceFacts, listPostTitles, research, fileBlogDraft, askPerson, proposeRule, getProcedure, saveNote, readNotes, submitResult];
+export const TOOLS: ToolDef[] = [
+  getBrandKit,
+  getServiceFacts,
+  listPostTitles,
+  research,
+  fileBlogDraft,
+  // The page and policy checker.
+  getRules,
+  listPublicPages,
+  getPublicPage,
+  fileFindings,
+  // The report writer.
+  getBusinessTotals,
+  fileSummary,
+  askPerson,
+  proposeRule,
+  getProcedure,
+  saveNote,
+  readNotes,
+  submitResult,
+];
 
 /**
  * A version's settings with what every AI employee has added: asking a person, proposing a rule,

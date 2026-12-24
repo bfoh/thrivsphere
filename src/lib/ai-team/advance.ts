@@ -457,7 +457,7 @@ async function runTools(run: Run, loaded: Loaded, calls: ToolCall[]): Promise<Ne
     if (!started) return "rest";
     await keep(run, [{ stepId: started.id, kind: "tool_input", body: JSON.stringify(call.input ?? null) }]);
 
-    let out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, research: ctx.research, tools: ctx.tools, audit: ctx.audit }, call);
+    let out = await runTool({ db: ctx.db, now: ctx.now, task, employee, version, research: ctx.research, fetchPage: ctx.fetchPage, tools: ctx.tools, audit: ctx.audit }, call);
     // The question is in the inbox although the call then went wrong (its record could not be
     // written, or it ran out of time). A person will answer it, so the call waits like any other.
     if (out.outcome === "failed" && tool?.key === askPerson.key && (await asking())) out = { outcome: "waiting", code: "asked", text: "" };

@@ -8,6 +8,7 @@ import { BLOG_CATEGORIES, LIMITS, formatSources, hostOf, isTrustedHost, parseBri
 import { formatZonedDate } from "@/lib/time";
 import type { Db } from "../context";
 import { TRIAL } from "../config";
+import { reportText, type KeptReport } from "../reports";
 import { retention } from "../rules";
 import { RESEARCH_KEPT } from "./research";
 import { defineTool } from "./types";
@@ -31,8 +32,12 @@ async function researched(db: Db, taskId: string): Promise<Set<string>> {
   return out;
 }
 
-/** Everything in a draft that a reader would see, as one text, for the personal-details check. */
-export const draftText = (c: BlogContent) => [c.title, c.excerpt, c.metaDescription ?? "", c.body, ...c.sources.map((s) => `${s.title} ${s.publisher ?? ""}`)].join("\n");
+/**
+ * Everything in a draft that a reader would see, as one text, for the personal-details check. What a
+ * test run kept may be a report instead of a draft: saved tests judge either by the text a reader would see.
+ */
+export const draftText = (c: BlogContent | KeptReport) =>
+  "report" in c ? reportText(c.report) : [c.title, c.excerpt, c.metaDescription ?? "", c.body, ...c.sources.map((s) => `${s.title} ${s.publisher ?? ""}`)].join("\n");
 
 /** The website's own address. A draft may link to its pages without listing them as sources. */
 const OWN_HOST = "thrivsphere.org";

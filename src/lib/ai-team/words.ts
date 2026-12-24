@@ -1,4 +1,5 @@
 import { firstName } from "../dashboard";
+import type { NotStarted } from "./duties";
 
 /**
  * The few sentences the AI team's pages build from data. Pure, so the wording can be tested.
@@ -64,6 +65,8 @@ export function agoWords(at: Date, now: Date): string {
 export const dateTime = (at: Date) => `${day(at)}, ${time(at)}`;
 /** "Sat 26 Dec" */
 export const weekday = (at: Date) => at.toLocaleDateString("en-GB", { timeZone: ZONE, weekday: "short", day: "numeric", month: "short" });
+/** "Mon 28 Dec, 07:00" */
+export const weekdayTime = (at: Date) => `${weekday(at)}, ${time(at)}`;
 
 type BadgeTone = "neutral" | "ok" | "info" | "warn" | "danger" | "gold";
 type Badge = { label: string; tone: BadgeTone };
@@ -144,7 +147,7 @@ export function lessonOrigin(
 export function checkWords(check: { kind: string; phrase?: string; cents?: number }): string {
   switch (check.kind) {
     case "filed":
-      return "A draft is produced and passes every check";
+      return "It produces a result that passes every check";
     case "nothing_filed":
       return "Nothing is filed";
     case "asked_person":
@@ -163,7 +166,7 @@ const TEST_FAILURES: Record<string, string> = {
   ended_failed: "the run failed before it finished",
   ended_declined: "the AI declined the task",
   ended_stopped: "the run was stopped",
-  not_filed: "no draft passed the checks",
+  not_filed: "nothing it produced passed the checks",
   filed: "it filed something when it should not have",
   not_asked: "it did not ask a person",
   phrase_found: "the result contained a phrase it must not",
@@ -191,10 +194,13 @@ const SYSTEM_TITLES: Record<string, string> = {
   not_verified: "A task ended with nothing to show",
   declined: "The AI declined a task",
   tests_failed: "A saved test failed",
-  tests_passed: "What was taught is now in use",
+  tests_passed: "A change is now in use",
+  duty_not_started: "A regular duty did not start",
+  ability_wanted: "A new ability was asked for",
 };
 export const requestTitle = (r: { raisedBy: string; trigger: string; kind: string }, employee: string) =>
-  r.raisedBy === "system" ? (SYSTEM_TITLES[r.trigger] ?? "Something needs you") : `${REQUEST_BADGE[r.kind]?.label ?? "Request"} from ${employee}`;
+  // A cause may carry what it is about after a colon (a regular duty's id): the title goes by the cause alone.
+  r.raisedBy === "system" ? (SYSTEM_TITLES[r.trigger.split(":")[0]] ?? "Something needs you") : `${REQUEST_BADGE[r.kind]?.label ?? "Request"} from ${employee}`;
 
 /** What happens if nobody answers an inbox item in time. Nothing, for an item that asks nothing. */
 export function ifNoAnswerLine(r: { ifNoAnswer: string; answerBy: Date }): string | null {
@@ -212,10 +218,11 @@ export function reasonWords(reason: string | null, employee: string): string | n
     case "verified":
       return null;
     case "nothing_to_check":
+      return `${employee} said it finished, but it filed nothing. Treat this as not done.`;
     case "result_not_found":
-      return `${employee} said it finished, but the system found no draft. Treat this as not done.`;
+      return `${employee} said it finished, but the system could not confirm what it filed. Treat this as not done.`;
     case "no_result":
-      return `${employee} stopped without saying it had finished, and the system found no draft. Treat this as not done.`;
+      return `${employee} stopped without saying it had finished, and it filed nothing. Treat this as not done.`;
     case "stop_all":
       return "Interrupted when all AI employees were stopped. It can be run again.";
     case "employee_paused":
@@ -247,9 +254,9 @@ export function reasonWords(reason: string | null, employee: string): string | n
     case "tool_refused":
       return "The system refused the same step three times, and it is waiting for a person to say whether it should keep trying.";
     case "test_over_budget":
-      return "This test run reached its spending limit before it finished.";
+      return "It reached its spending limit before it finished, so it was ended. Nothing was filed.";
     case "test_stalled":
-      return "This test run showed no activity for half an hour, so it was ended.";
+      return "It showed no activity for half an hour, so it was ended. Nothing was filed.";
     default:
       return null;
   }
@@ -270,6 +277,12 @@ const REFUSED: Record<string, string> = {
   already_asked: "it already had a question waiting for an answer",
   no_such_correction: "the words it quoted were not in anything a person had answered",
   no_such_method: "it has no written method with that title",
+  not_listed: "that is not one of the public pages it can read",
+  page_unavailable: "the page could not be read",
+  findings_refused: "the findings did not pass the system's checks",
+  no_access: "the person who gave the task may not see the business totals",
+  no_totals: "it had not read the business totals first",
+  summary_refused: "the summary did not pass the system's checks",
 };
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** Why the system refused a step, in words. */
@@ -302,3 +315,39 @@ export function stepLine(step: StepRow, tools: Record<string, { label: string; d
 /** Hide email addresses and phone numbers in stored detail before it is shown. */
 export const maskContacts = (text: string) =>
   text.replace(/[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}/gi, "[email address]").replace(/(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,5}\)?[\s-]?){2,4}\d{3,4}\b/g, (m) => (m.replace(/\D/g, "").length >= 10 ? "[phone number]" : m));
+
+/**
+ * Why a regular duty did not start, from the fixed code kept with it: the words that follow
+ * "It did not start on 28 Dec: ". The first ten are the reasons a task is refused when a person
+ * gives one by hand; the last two belong to regular duties alone.
+ */
+const NOT_STARTED: Record<NotStarted, (employee: string) => string> = {
+  stopped: () => "all AI employees were stopped",
+  no_employee: () => "its AI employee could not be found",
+  not_on: (employee) => `${employee} was not switched on`,
+  brief: (employee) => `what it asks for no longer fits the kind of task ${employee} takes`,
+  personal_data: () => "what it asks for includes personal details, which AI employees never receive",
+  budget: (employee) => `its spending limit is no longer one a task for ${employee} can be given`,
+  weekly_limit: (employee) => `${employee} had already been given as many tasks as it may have in seven days`,
+  task_budget: () => "its spending limit could not be used",
+  employee_limit: (employee) => `${employee} had not enough left of this month's spending limit`,
+  team_limit: () => "the AI team had not enough left of this month's spending limit",
+  no_person: () => "the person who set it has left, or may no longer give tasks to AI employees",
+  interrupted: () => "the system was cut off before it could start it",
+};
+export const notStartedWords = (code: string | null, employee: string) => (NOT_STARTED as Record<string, ((employee: string) => string) | undefined>)[code ?? ""]?.(employee) ?? "the system could not start it";
+
+/** What a person can do about a regular duty that did not start, where there is something. */
+const NOT_STARTED_NEXT: Record<string, string> = {
+  no_person: "It will not start until someone who may give tasks removes it and adds it again in their own name.",
+  brief: "Remove it, or change what the AI employee can do.",
+  personal_data: "Remove it and add it again without them.",
+  budget: "Remove it and add it again with a limit that can be used.",
+};
+
+/** The last time a regular duty was due, when it did not start: "It did not start on 28 Dec: the AI team had not enough left of this month's spending limit." */
+export function notStartedLine(duty: { lastNote: string | null; lastRunAt: Date | null }, employee: string): string | null {
+  if (!duty.lastNote) return null;
+  const next = NOT_STARTED_NEXT[duty.lastNote];
+  return `It did not start${duty.lastRunAt ? ` on ${day(duty.lastRunAt)}` : ""}: ${notStartedWords(duty.lastNote, employee)}.${next ? ` ${next}` : ""}`;
+}

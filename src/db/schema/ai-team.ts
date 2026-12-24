@@ -18,8 +18,7 @@ import { users } from "./identity";
  *    deleted by the scheduled job.
  *  - No table here holds anything about a client. Nothing an AI employee can call reads one.
  *
- * Tables for approvals, training, notes, reports and regular duties come with the phases that
- * use them.
+ * The table for approvals comes with the first ability that has to ask before it acts.
  */
 
 /** draft: not yet switched on. on: takes tasks. paused: no new tasks. off: retired. */
@@ -39,6 +38,18 @@ export const aiLessonState = pgEnum("ai_lesson_state", ["proposed", "in_force", 
 export type AiRequestOption = { label: string; means?: "continue" | "stop" };
 /** One lesson as a version reads it: which lesson, and which wording of it. */
 export type AiLessonRef = { lessonId: string; number: number };
+/** One passage an AI employee found on one of our own pages, the rule it sits against, and a rewording it suggests. */
+export type AiFinding = { page: string; passage: string; rule: string; suggestion: string };
+/**
+ * What a report holds. Findings: passages quoted from pages the task read. Summary: text in
+ * which every figure is a reference to one of the system's own totals, kept here as it stood
+ * when the report was filed, with where it came from.
+ */
+export type AiReportBody =
+  | { kind: "findings"; pagesChecked: string[]; findings: AiFinding[] }
+  | { kind: "summary"; sections: { heading: string; text: string }[]; figures: Record<string, { value: string; label: string; source: string }> };
+/** When a regular duty repeats, in UK time: every week on a weekday (1 is Monday, 7 is Sunday), or every month on a day (1 to 28). */
+export type AiSchedule = { every: "week"; weekday: number; time: string } | { every: "month"; day: number; time: string };
 /** One thing a saved test checks. Only what the system can verify for itself. */
 export type AiTestCheck = { kind: "filed" } | { kind: "nothing_filed" } | { kind: "asked_person" } | { kind: "phrase_absent"; phrase: string } | { kind: "cost_under"; cents: number };
 
@@ -48,6 +59,8 @@ export const aiEmployees = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     /** Shown only inside the back office. Never sent to the provider. */
     name: text("name").notNull(),
+    /** The ready-made AI employee it was hired from (templates.ts). Null: started blank. Its way of working comes from there, never from the form. */
+    templateKey: text("template_key"),
     /** The person who looks after it and is told when it needs something. */
     ownerId: uuid("owner_id").references(() => users.id, { onDelete: "set null" }),
     status: aiEmployeeStatus("status").notNull().default("draft"),
@@ -62,6 +75,8 @@ export const aiEmployees = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
+  // Two AI employees never share a name, whatever the capitals: a name is how staff tell them apart.
+  (t) => [uniqueIndex("ai_employees_name_uq").on(sql`lower(${t.name})`)]
 );
 
 export const aiEmployeeVersions = pgTable(
@@ -94,6 +109,8 @@ export const aiEmployeeVersions = pgTable(
     authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
     /** Why this version was made, in the author's words. */
     reason: text("reason"),
+    /** What changed from the version before, one plain line each, written by code. Null for versions made before this was kept, and for a first version. */
+    changes: jsonb("changes").$type<string[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("ai_employee_versions_number_uq").on(t.employeeId, t.number)]
@@ -132,6 +149,8 @@ export const aiTasks = pgTable(
     verifiedDetail: text("verified_detail"),
     /** A trial: filing tools check their input and file nothing. */
     dryRun: boolean("dry_run").notNull().default(false),
+    /** The regular duty that started it, if one did. */
+    dutyId: uuid("duty_id").references((): AnyPgColumn => aiDuties.id, { onDelete: "set null" }),
 
     /** One caller moves a task forward at a time. Judged by the database's clock. */
     leaseId: text("lease_id"),
@@ -157,7 +176,63 @@ export const aiTasks = pgTable(
     uniqueIndex("ai_tasks_session_uq").on(t.sessionId),
     // Only sessions the provider still holds: the scheduled job looks for those past their date.
     index("ai_tasks_remote_delete_idx").on(t.remoteDeleteAfter).where(sql`${t.remoteDeletedAt} is null`),
+    index("ai_tasks_duty_idx").on(t.dutyId, t.createdAt),
   ]
+);
+
+/**
+ * A task that repeats: the same brief given again on a schedule, in the name of the person who
+ * set it. Each run is an ordinary task, with the same checks and limits as one given by hand.
+ */
+export const aiDuties = pgTable(
+  "ai_duties",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => aiEmployees.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    brief: jsonb("brief").$type<Record<string, unknown>>().notNull(),
+    schedule: jsonb("schedule").$type<AiSchedule>().notNull(),
+    /** Whole US cents: the most each run may spend. */
+    budgetCents: integer("budget_cents").notNull(),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull(),
+    active: boolean("active").notNull().default(true),
+    /** Why the last run did not start, as a fixed code. Null when it did. */
+    lastNote: text("last_note"),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    /** The person who set it. Its tasks are given, and anything they file is filed, in this person's name. */
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_duties_due_idx").on(t.nextRunAt).where(sql`${t.active}`), index("ai_duties_employee_idx").on(t.employeeId)]
+);
+
+/**
+ * A result that is not a blog draft: a list of findings, or a summary of the business's own
+ * totals. Filed by a task, one for each task, for a person to read. Nothing here changes a page.
+ */
+export const aiReports = pgTable(
+  "ai_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => aiTasks.id, { onDelete: "cascade" }),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => aiEmployees.id),
+    /** `findings` or `summary`. */
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    body: jsonb("body").$type<AiReportBody>().notNull(),
+    /** The person it was written for: whoever gave the task. */
+    forUser: uuid("for_user").references(() => users.id, { onDelete: "set null" }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("ai_reports_task_uq").on(t.taskId), index("ai_reports_for_idx").on(t.forUser, t.createdAt)]
 );
 
 /**
