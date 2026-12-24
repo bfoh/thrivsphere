@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne } from "drizzle-orm";
 import { aiEmployeeVersions, aiEmployees, aiMediaFiles, aiMediaPosts, aiTasks, aiUsage, pricePlans, type AiNarration } from "@/db/schema";
 import { brand, team } from "@/data/site";
-import { giveTask } from "../assign";
+import { giveTask, limitProblem } from "../assign";
 import { LEDGER_FEATURE, VIDEO } from "../config";
 import type { Db } from "../context";
-import { isFinished, mayUse } from "../rules";
+import { isFinished, mayUse, type TaskState } from "../rules";
 import { readSettings } from "../settings";
+import { FORMAT } from "./mp4";
 import { NarrationError, narrate, type Voice } from "./narration";
 import { parseScript, scriptHash, scriptProblems, type MediaScript, type ScriptFacts } from "./script";
 import type { FileStore } from "./store";
@@ -17,7 +18,8 @@ import { TOOLS } from "../tools/registry";
  *
  *   script ──approve──▶ voice ──▶ making ──▶ ready
  *      │                  │          └─────▶ not_made ──make again──▶ making
- *      └─ refused         └─ (the voice or the task could not start: tried again from here)
+ *      └─ refused         ├─ (the voice or the task could not start: tried again from here)
+ *                         └─ not_made, for good, when the voice came out longer than a video may be
  *
  * Nothing is made, and nothing is spent, before a person approves the exact script. Approving
  * makes the voice (our own server asks the voice provider; no AI employee does) and then gives
@@ -37,8 +39,25 @@ const no = (message: string, problems?: string[]): PostResult => ({ ok: false, m
 export const NOT_MADE = {
   voice_failed: "The voice could not be made. Nothing else was started. Try again.",
   no_file: "The task ended without a video that passed the checks.",
+  voice_too_long: `The voice for this script runs longer than ${FORMAT.mostSeconds} seconds, which is the longest a video may be. This script cannot be made into a video. Write a shorter one.`,
   file_deleted: "The video file was deleted when its time was up. It can be made again from the same script and voice.",
 } as const;
+
+/**
+ * Kept in `note` of a video that is ready although its task did not end well: it reached its
+ * spending limit, or was stopped, after it had handed in a video that passed the checks.
+ */
+export const ENDED_EARLY = "ended_early";
+
+/**
+ * The ways a task can end that leave a video it handed in standing: it finished and the system
+ * confirmed the file, or it was cut short (a spending limit, a stop, a fault) after handing one
+ * in. Not a task whose result the system looked at and could not confirm, nor one that declined.
+ */
+export const KEEPS_ITS_VIDEO: TaskState[] = ["done", "failed", "stopped"];
+
+/** Why this take cannot be made into a video, if it cannot: a video has to be exactly as long as its voice, and has a longest length. */
+export const voiceProblem = (narration: Pick<AiNarration, "timings">): keyof typeof NOT_MADE | null => (narration.timings.seconds > FORMAT.mostSeconds ? "voice_too_long" : null);
 
 /** What the script checks need that only the system holds: the live prices, the published number, the team's names. */
 export async function scriptFacts(db: Db): Promise<ScriptFacts> {
@@ -49,15 +68,25 @@ export async function scriptFacts(db: Db): Promise<ScriptFacts> {
 }
 
 /** The AI employee a video's task is given to: one that is switched on and holds the ability to hand a video in. The longest-serving, if there are several. */
-export async function videoMaker(db: Db): Promise<{ id: string; name: string; taskBudgetCents: number; guides: string[] } | null> {
+export async function videoMaker(db: Db): Promise<{ id: string; name: string; taskBudgetCents: number; weeklyItemLimit: number; monthlyBudgetCents: number; guides: string[] } | null> {
   const rows = await db
-    .select({ id: aiEmployees.id, name: aiEmployees.name, tools: aiEmployeeVersions.tools, state: aiEmployeeVersions.state, taskBudgetCents: aiEmployeeVersions.taskBudgetCents })
+    .select({
+      id: aiEmployees.id,
+      name: aiEmployees.name,
+      weeklyItemLimit: aiEmployees.weeklyItemLimit,
+      monthlyBudgetCents: aiEmployees.monthlyBudgetCents,
+      tools: aiEmployeeVersions.tools,
+      state: aiEmployeeVersions.state,
+      taskBudgetCents: aiEmployeeVersions.taskBudgetCents,
+    })
     .from(aiEmployees)
     .innerJoin(aiEmployeeVersions, eq(aiEmployeeVersions.id, aiEmployees.currentVersionId))
     .where(eq(aiEmployees.status, "on"))
     .orderBy(asc(aiEmployees.createdAt));
   const found = rows.find((r) => r.state === "live" && mayUse(r, VIDEO.tool));
-  return found ? { id: found.id, name: found.name, taskBudgetCents: found.taskBudgetCents, guides: guideNames(found.tools, TOOLS) } : null;
+  if (!found) return null;
+  const { id, name, taskBudgetCents, weeklyItemLimit, monthlyBudgetCents } = found;
+  return { id, name, taskBudgetCents, weeklyItemLimit, monthlyBudgetCents, guides: guideNames(found.tools, TOOLS) };
 }
 
 const cleanBrief = (brief: string | undefined) => (brief ?? "").replace(/\r\n?/g, "\n").trim().slice(0, 2000) || null;
@@ -132,18 +161,24 @@ export async function approveScript(deps: PostDeps, by: string, postId: string, 
 
 export type VideoMaker = NonNullable<Awaited<ReturnType<typeof videoMaker>>>;
 
+/** The spending limit a video's task is given: the AI employee's own for a task, and never more than a video's. */
+export const videoTaskCents = (maker: Pick<VideoMaker, "taskBudgetCents">) => Math.min(maker.taskBudgetCents, VIDEO.taskCents);
+
 /**
  * What has to be in place before a video can start: nothing stopped, a voice, an AI employee who
- * makes videos, and that AI employee's kit and guides at the provider. Asked before a script is
- * approved, so that an approval never pays for a voice that nothing can use; and shown on the
- * script's page, so that a person is told before they press the button.
+ * makes videos, that AI employee's kit and guides at the provider, and room for one more task
+ * inside its limit for the week and the spending limits. Asked before a script is approved, so
+ * that an approval never pays for a voice that nothing can use; and shown on the script's page,
+ * so that a person is told before they press the button.
  */
-export async function mayStartVideo(deps: Pick<PostDeps, "db" | "voice">): Promise<{ ok: true; maker: VideoMaker } | { ok: false; message: string }> {
+export async function mayStartVideo(deps: Pick<PostDeps, "db" | "voice" | "now">): Promise<{ ok: true; maker: VideoMaker } | { ok: false; message: string }> {
   if ((await readSettings(deps.db)).stoppedAt) return { ok: false, message: "All AI employees are stopped, so nothing new can start." };
   if (!deps.voice) return { ok: false, message: "The voice is not set up yet, so a video cannot be made. Tell the developer." };
   const maker = await videoMaker(deps.db);
   if (!maker) return { ok: false, message: "No AI employee who makes videos is switched on. Hire a motion designer, or switch it on, then try again." };
   if (!(await studioAssets(deps.db, maker.guides)).ok) return { ok: false, message: "The computer a video is made on is not set up yet, so a video cannot be made. Tell the developer." };
+  const limit = await limitProblem(deps.db, deps.now(), maker, videoTaskCents(maker));
+  if (limit) return { ok: false, message: limit.message };
   return { ok: true, maker };
 }
 
@@ -172,6 +207,12 @@ export async function continueVideo(deps: PostDeps, by: string, postId: string):
       return no(`The script is approved. ${NOT_MADE.voice_failed}`);
     }
   }
+  // The script is held to an estimate of its length. Only the take itself says how long the video has to be.
+  const tooLong = voiceProblem(narration);
+  if (tooLong) {
+    await deps.db.update(aiMediaPosts).set({ state: "not_made", note: tooLong, updatedAt: deps.now() }).where(and(eq(aiMediaPosts.id, post.id), eq(aiMediaPosts.state, "voice")));
+    return no(NOT_MADE[tooLong]);
+  }
   return giveVideoTask(deps, by, { ...post, narration }, ready.maker);
 }
 
@@ -182,27 +223,14 @@ export async function continueVideo(deps: PostDeps, by: string, postId: string):
  */
 async function makeVoice(deps: PostDeps, by: string, post: Post, voice: Voice): Promise<AiNarration> {
   const take = await narrate(post.script, voice);
-  const blobPath = `ai-media/${post.id}/narration-${take.sha256.slice(0, 16)}.wav`;
-  await deps.store.put(blobPath, take.wav, "audio/wav");
-  const narration: AiNarration = { source: take.timings.source, voice: take.timings.voice, blobPath, sha256: take.sha256, bytes: take.wav.length, characters: take.characters, timings: take.timings };
   const now = deps.now();
-  const [kept] = await deps.db
-    .update(aiMediaPosts)
-    .set({ narration, note: null, updatedAt: now })
-    .where(and(eq(aiMediaPosts.id, post.id), isNull(aiMediaPosts.narration)))
-    .returning({ id: aiMediaPosts.id });
-  if (!kept) {
-    // Another call made a take first, and that one stands. This one is not used.
-    await deps.store.remove(blobPath).catch(() => {});
-    const [now2] = await deps.db.select({ narration: aiMediaPosts.narration }).from(aiMediaPosts).where(eq(aiMediaPosts.id, post.id)).limit(1);
-    if (!now2?.narration) throw new NarrationError("The take could not be kept.");
-    return now2.narration;
-  }
-  // The voice is paid for by the character. It goes on the AI team's ledger, in the name of the person who approved the script.
+  // The voice is paid for by the character, whatever becomes of the take. So it goes on the AI team's
+  // ledger first, in the name of the person who approved the script: a call cut off after this has
+  // still recorded what was spent.
   await deps.db.insert(aiUsage).values({
     feature: LEDGER_FEATURE,
-    provider: narration.source,
-    model: narration.voice,
+    provider: take.timings.source,
+    model: take.timings.voice,
     actorId: by,
     entity: "ai_media_posts",
     entityId: post.id,
@@ -210,23 +238,58 @@ async function makeVoice(deps: PostDeps, by: string, post: Post, voice: Voice): 
     outcome: "ok",
     createdAt: now,
   });
-  return narration;
+  const blobPath = `ai-media/${post.id}/narration-${take.sha256.slice(0, 16)}.wav`;
+  await deps.store.put(blobPath, take.wav, "audio/wav");
+  const narration: AiNarration = { source: take.timings.source, voice: take.timings.voice, blobPath, sha256: take.sha256, bytes: take.wav.length, characters: take.characters, timings: take.timings };
+  const onRecord = async () => (await deps.db.select({ narration: aiMediaPosts.narration }).from(aiMediaPosts).where(eq(aiMediaPosts.id, post.id)).limit(1))[0]?.narration ?? null;
+  let kept: { id: string } | undefined;
+  try {
+    [kept] = await deps.db
+      .update(aiMediaPosts)
+      .set({ narration, note: null, updatedAt: now })
+      .where(and(eq(aiMediaPosts.id, post.id), isNull(aiMediaPosts.narration)))
+      .returning({ id: aiMediaPosts.id });
+  } catch (err) {
+    // The take could not be recorded, so nothing points to the stored sound. It is removed unless a record names it after all.
+    const stands = await onRecord().catch(() => null);
+    if (stands?.blobPath !== blobPath) await deps.store.remove(blobPath).catch(() => {});
+    throw err;
+  }
+  if (kept) return narration;
+  // Another call made a take first, and that one stands. Ours is removed, unless it is the very
+  // same sound and so the very same stored file: removing that would take the one on record.
+  const stands = await onRecord();
+  if (stands?.blobPath !== blobPath) await deps.store.remove(blobPath).catch(() => {});
+  if (!stands) throw new NarrationError("The take could not be kept.");
+  return stands;
 }
 
 /** The task's own words. The script itself reaches the AI employee through its script ability, not through the task. */
 const videoRequest = (script: MediaScript) => `Make the video "${script.title}" from its approved script.\nCall get_script first: it gives the script, the voice's timings and where your files are.`;
 
+/**
+ * Take back a video's task that has not started and that no video points to. It was given a
+ * moment ago and has nothing to make. If a call is cut off before this, the task's own start
+ * finds that no video points to it and withdraws it then (advance.ts).
+ */
+export const withdraw = (db: Db, taskId: string) => db.delete(aiTasks).where(and(eq(aiTasks.id, taskId), eq(aiTasks.state, "queued"), isNull(aiTasks.sessionId)));
+
 async function giveVideoTask(deps: PostDeps, by: string, post: Post, maker: { id: string; name: string; taskBudgetCents: number }): Promise<PostResult> {
-  const given = await giveTask({ db: deps.db, now: deps.now, runtimeName: deps.runtimeName }, by, { employeeId: maker.id, brief: { request: videoRequest(post.script) }, budgetCents: Math.min(maker.taskBudgetCents, VIDEO.taskCents), video: true });
+  const given = await giveTask({ db: deps.db, now: deps.now, runtimeName: deps.runtimeName }, by, { employeeId: maker.id, brief: { request: videoRequest(post.script) }, budgetCents: videoTaskCents(maker), video: true });
   if (!given.ok) return no(`The voice is ready, but the video was not started. ${given.message}`);
   const [linked] = await deps.db
     .update(aiMediaPosts)
-    .set({ state: "making", videoTaskId: given.taskId, sessionFiles: null, note: null, updatedAt: deps.now() })
-    .where(and(eq(aiMediaPosts.id, post.id), inArray(aiMediaPosts.state, ["voice", "not_made", "ready"])))
-    .returning({ id: aiMediaPosts.id });
+    .set({ state: "making", videoTaskId: given.taskId, note: null, updatedAt: deps.now() })
+    // Never while the provider still holds the last attempt's files: their ids are kept with the video, and a new task would lose them.
+    .where(and(eq(aiMediaPosts.id, post.id), inArray(aiMediaPosts.state, ["voice", "not_made", "ready"]), isNull(aiMediaPosts.sessionFiles)))
+    .returning({ id: aiMediaPosts.id })
+    .catch(async (err) => {
+      await withdraw(deps.db, given.taskId).catch(() => {});
+      throw err;
+    });
   if (!linked) {
     // Another call started it first. The task just given has nothing to make: it is withdrawn before it starts.
-    await deps.db.delete(aiTasks).where(and(eq(aiTasks.id, given.taskId), eq(aiTasks.state, "queued"), isNull(aiTasks.sessionId)));
+    await withdraw(deps.db, given.taskId);
     return { ok: true, id: post.id };
   }
   return { ok: true, id: given.taskId };
@@ -243,6 +306,10 @@ export async function makeAgain(deps: PostDeps, by: string, postId: string): Pro
   if (post.state === "making") return no("It is being made now.");
   if (post.state !== "not_made" && post.state !== "ready") return no("That video is not one that can be made again.");
   if (!post.narration || !post.approvedHash || scriptHash(post.script) !== post.approvedHash) return no("The script is not the one that was approved, so nothing was made. Tell the developer.");
+  const tooLong = voiceProblem(post.narration);
+  if (tooLong) return no(NOT_MADE[tooLong]);
+  // The provider's copies of the last attempt's files are deleted when its task ends, or by the scheduled job a few minutes later.
+  if (post.sessionFiles?.length) return no("The last attempt is still being tidied up. Try again in a few minutes.");
   const ready = await mayStartVideo(deps);
   if (!ready.ok) return no(ready.message);
   return giveVideoTask(deps, by, post, ready.maker);
@@ -271,8 +338,12 @@ export async function shownFile(db: Db, post: Pick<Post, "id" | "state" | "video
 }
 
 /**
- * Bring a video's state up to date with its task. A video is `ready` only when its task ended
- * with a result the system checked and the file is on record; any other ending is `not_made`.
+ * Bring a video's state up to date with its task, once the task has ended. A video is `ready`
+ * when the task handed in a file that our own code fetched, checked and recorded, and then
+ * either ended with that result confirmed or was cut short (it reached its spending limit, was
+ * stopped, or failed). A video from a task that was cut short is `ready` with a note saying so,
+ * so the page can say that this may not be the last version it meant to make. Anything else is
+ * `not_made`: no file, or a result the system looked at and could not confirm.
  * Returns the video as it now stands.
  */
 export async function settleVideo(deps: Pick<PostDeps, "db" | "now">, postId: string): Promise<Post | null> {
@@ -281,10 +352,10 @@ export async function settleVideo(deps: Pick<PostDeps, "db" | "now">, postId: st
   const [task] = await deps.db.select({ state: aiTasks.state }).from(aiTasks).where(eq(aiTasks.id, post.videoTaskId)).limit(1);
   // A task that is gone can make nothing.
   if (task && !isFinished(task.state)) return post;
-  const [file] = task?.state === "done" ? await deps.db.select({ id: aiMediaFiles.id }).from(aiMediaFiles).where(and(eq(aiMediaFiles.postId, post.id), eq(aiMediaFiles.taskId, post.videoTaskId))).limit(1) : [];
+  const [file] = task && KEEPS_ITS_VIDEO.includes(task.state) ? await deps.db.select({ id: aiMediaFiles.id }).from(aiMediaFiles).where(and(eq(aiMediaFiles.postId, post.id), eq(aiMediaFiles.taskId, post.videoTaskId))).limit(1) : [];
   const [settled] = await deps.db
     .update(aiMediaPosts)
-    .set(file ? { state: "ready", note: null, updatedAt: deps.now() } : { state: "not_made", note: "no_file", updatedAt: deps.now() })
+    .set(file ? { state: "ready", note: task?.state === "done" ? null : ENDED_EARLY, updatedAt: deps.now() } : { state: "not_made", note: "no_file", updatedAt: deps.now() })
     .where(and(eq(aiMediaPosts.id, post.id), eq(aiMediaPosts.state, "making"), eq(aiMediaPosts.videoTaskId, post.videoTaskId)))
     .returning();
   return settled ?? (await deps.db.select().from(aiMediaPosts).where(eq(aiMediaPosts.id, postId)).limit(1))[0] ?? null;
@@ -298,7 +369,13 @@ export async function settleVideos(deps: Pick<PostDeps, "db" | "now">, untouched
     .where(and(eq(aiMediaPosts.state, "making"), lt(aiMediaPosts.updatedAt, untouchedBefore)))
     .limit(50);
   let settled = 0;
-  for (const { id } of making) if ((await settleVideo(deps, id))?.state !== "making") settled++;
+  for (const { id } of making) {
+    try {
+      if ((await settleVideo(deps, id))?.state !== "making") settled++;
+    } catch (err) {
+      console.error("[ai-team] could not settle a video", { id, err });
+    }
+  }
   return settled;
 }
 
@@ -310,15 +387,21 @@ export async function settleVideos(deps: Pick<PostDeps, "db" | "now">, untouched
  */
 export async function clearOldFiles(deps: Pick<PostDeps, "db" | "now" | "store">): Promise<number> {
   const now = deps.now();
-  const due = await deps.db.select().from(aiMediaFiles).where(lte(aiMediaFiles.deleteAfter, now)).limit(20);
+  // The longest overdue first, so one that cannot be cleared does not keep the rest waiting for ever.
+  const due = await deps.db.select().from(aiMediaFiles).where(lte(aiMediaFiles.deleteAfter, now)).orderBy(asc(aiMediaFiles.deleteAfter)).limit(20);
   let cleared = 0;
   for (const file of due) {
-    // The stored bytes first: a record with nothing behind it is harmless, bytes with no record would never be found again.
-    for (const path of [file.blobPath, file.scorePath, file.finalPath]) if (path) await deps.store.remove(path);
-    await deps.db.delete(aiMediaFiles).where(eq(aiMediaFiles.id, file.id));
-    const [other] = await deps.db.select({ id: aiMediaFiles.id }).from(aiMediaFiles).where(eq(aiMediaFiles.postId, file.postId)).limit(1);
-    if (!other) await deps.db.update(aiMediaPosts).set({ state: "not_made", note: "file_deleted", updatedAt: now }).where(and(eq(aiMediaPosts.id, file.postId), eq(aiMediaPosts.state, "ready")));
-    cleared++;
+    try {
+      // The stored bytes first: a record with nothing behind it is harmless, bytes with no record would never be found again.
+      for (const path of [file.blobPath, file.scorePath, file.finalPath]) if (path) await deps.store.remove(path);
+      // Then the video, if this was its last file. The record goes last: while it is there, a call that was cut off is done again.
+      const [other] = await deps.db.select({ id: aiMediaFiles.id }).from(aiMediaFiles).where(and(eq(aiMediaFiles.postId, file.postId), ne(aiMediaFiles.id, file.id))).limit(1);
+      if (!other) await deps.db.update(aiMediaPosts).set({ state: "not_made", note: "file_deleted", updatedAt: now }).where(and(eq(aiMediaPosts.id, file.postId), eq(aiMediaPosts.state, "ready")));
+      await deps.db.delete(aiMediaFiles).where(eq(aiMediaFiles.id, file.id));
+      cleared++;
+    } catch (err) {
+      console.error("[ai-team] could not clear an old video file", { id: file.id, err });
+    }
   }
   return cleared;
 }

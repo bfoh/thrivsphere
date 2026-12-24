@@ -181,6 +181,9 @@ export function formatProblems(facts: VideoFacts, want: { shape: Shape; seconds?
     if (picture.codec !== FORMAT.codec) out.push(`The picture is stored as ${picture.codec}, not H.264.`);
     if (picture.width !== size.width || picture.height !== size.height) out.push(`The picture is ${picture.width} by ${picture.height}, not ${size.width} by ${size.height}.`);
     if (Math.abs(picture.fps - FORMAT.fps) > 0.01) out.push(`The picture runs at ${picture.fps} frames a second, not ${FORMAT.fps}.`);
+    // The length the file gives for itself is one number in its header. The picture's own frames have to add up to it.
+    const runs = picture.fps > 0 ? picture.frames / picture.fps : 0;
+    if (Math.abs(runs - facts.seconds) > 0.1) out.push(`The file says it runs ${facts.seconds} seconds, but its picture runs ${Math.round(runs * 1000) / 1000}.`);
   }
   if (sound) {
     if (sound.codec !== FORMAT.audioCodec) out.push(`The sound is stored as ${sound.codec}, not AAC.`);

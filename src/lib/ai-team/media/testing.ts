@@ -47,3 +47,32 @@ export function testScore(seconds: number, hz = 330): Buffer {
   for (let i = 0; i < samples.length; i++) samples[i] = Math.round(Math.sin((i * 2 * Math.PI * hz) / RATE) * 6000);
   return writeWav({ samples, sampleRate: RATE }, 2);
 }
+
+/**
+ * A database that fails one chosen write, once: it stands for a call that is cut off just before
+ * that statement. `cutBefore("update", table, 2)` lets two updates of that table through and
+ * fails the third.
+ */
+export function cutOffDb<T extends object>(db: T) {
+  const faults: { op: string; table: unknown; skip: number }[] = [];
+  const proxy = new Proxy(db, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (prop === "insert" || prop === "update" || prop === "delete") {
+        return (table: unknown) => {
+          const i = faults.findIndex((f) => f.op === prop && f.table === table);
+          if (i >= 0) {
+            if (faults[i].skip > 0) faults[i].skip--;
+            else {
+              faults.splice(i, 1);
+              throw new Error("cut off here");
+            }
+          }
+          return (value as (t: unknown) => unknown).call(target, table);
+        };
+      }
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { db: proxy as T, cutBefore: (op: "insert" | "update" | "delete", table: unknown, skip = 0) => void faults.push({ op, table, skip }) };
+}

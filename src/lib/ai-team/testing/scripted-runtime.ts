@@ -112,7 +112,7 @@ export class ScriptedRuntime implements AgentRuntime {
       if ("costCents" in step && step.costCents) s.costCents += step.costCents;
       if ("say" in step) this.emit(s, { kind: "message", text: step.say });
       else if ("writes" in step) {
-        s.outputs = [...s.outputs.filter((f) => f.name !== step.writes), { id: `file_out_${++this.seq}`, name: step.writes, bytes: step.bytes.length, body: step.bytes }];
+        s.outputs = [...s.outputs.filter((f) => f.name !== step.writes), { id: `file_out_${++this.seq}`, name: step.writes, bytes: step.bytes.length, madeAt: this.seq * 1000, body: step.bytes }];
       }
       else if ("error" in step) this.emit(s, { kind: "error", code: step.error, text: "The provider reported an error." });
       else if ("pause" in step) {
@@ -241,7 +241,7 @@ export class ScriptedRuntime implements AgentRuntime {
 
   async listOutputs(sessionId: string) {
     this.fail("listOutputs");
-    return this.need(sessionId).outputs.map(({ id, name, bytes }) => ({ id, name, bytes }));
+    return this.need(sessionId).outputs.map(({ id, name, bytes, madeAt }) => ({ id, name, bytes, madeAt }));
   }
 
   async downloadOutput(fileId: string, maxBytes: number) {

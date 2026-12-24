@@ -5,7 +5,7 @@ import { aiEmployeeVersions, aiEmployees, aiMediaPosts, aiRequests, aiTaskConten
 import { briefForModel } from "./brief";
 import { settleVideo } from "./media/posts";
 import { computerOf, filesForTask, guideNames, releaseTaskFiles, studioAssets } from "./media/studio";
-import { RESEARCH, TASK_LIMITS, TIMING } from "./config";
+import { RESEARCH, TASK_LIMITS, TIMING, VIDEO } from "./config";
 import type { AiTeamCtx, Employee, Task, Version } from "./context";
 import { ASK, STOP_ASKED, answerForModel, answerMeans, raiseSystemRequest, type SystemRequest } from "./requests";
 import { OPEN_STATES, briefText, canMove, haltReason, isFinished, mayStart, mayUse, retention, sessionBudgetCents, type EndState, type Reason, type TaskState } from "./rules";
@@ -235,12 +235,29 @@ async function nextAnswer({ ctx, taskId }: Run): Promise<RequestRow | undefined>
   return request;
 }
 
+/** How long a video's task that no video points to is left alone before it is withdrawn. */
+const WITHDRAW_AFTER_MS = 60_000;
+
 /** queued: check the limits, publish the version if it is new, open the session, send the brief. */
 async function start(run: Run, loaded: Loaded): Promise<Next> {
   const { ctx } = run;
   const { task, employee, version } = loaded;
 
   if (!task.sessionId) {
+    // A video's task that no video points to was given by a call that was cut off before it could
+    // link the two. It has nothing to make. It is withdrawn before anything is spent, as if it
+    // had never been given, so it does not use up one of the week's tasks either. Not in its
+    // first minute: the call that gave it may still be about to link it.
+    if (mayUse(version, VIDEO.tool)) {
+      const [video] = await ctx.db.select({ id: aiMediaPosts.id }).from(aiMediaPosts).where(eq(aiMediaPosts.videoTaskId, task.id)).limit(1);
+      if (!video) {
+        if (ctx.now().getTime() - task.createdAt.getTime() < WITHDRAW_AFTER_MS) return "rest";
+        const [gone] = await ctx.db.delete(aiTasks).where(and(held(run), eq(aiTasks.state, "queued"), isNull(aiTasks.sessionId))).returning({ id: aiTasks.id });
+        if (gone) await ctx.audit({ aiEmployeeId: employee.id, action: "update", entity: "ai_tasks", entityId: task.id, detail: "withdrew a video's task that no video pointed to, before it started" });
+        return "rest";
+      }
+    }
+
     const spend = await spendFor(ctx.db, ctx.now(), task, employee);
     const allowed = mayStart({ taskBudgetCents: task.budgetCents, ...spend });
     if (!allowed.ok) return end(run, loaded, "failed", allowed.reason);

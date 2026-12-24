@@ -11,7 +11,7 @@ import { RuntimeError, type EmployeeSpec } from "./types";
  */
 type Sent = { what: string; body: unknown };
 
-function standIn(o: { outputs?: { id: string; filename: string; size_bytes: number; downloadable: boolean }[]; file?: Buffer } = {}) {
+function standIn(o: { outputs?: { id: string; filename: string; size_bytes: number; downloadable: boolean; created_at: string }[]; file?: Buffer } = {}) {
   const sent: Sent[] = [];
   const client = {
     beta: {
@@ -105,11 +105,11 @@ describe("the files of a session", () => {
   it("lists only what the session made, not its own copies of what it was given", async () => {
     const { runtime, sent } = standIn({
       outputs: [
-        { id: "file_out", filename: "9x16.mp4", size_bytes: 1234, downloadable: true },
-        { id: "file_copy", filename: "kit.tar.gz", size_bytes: 99, downloadable: false },
+        { id: "file_out", filename: "9x16.mp4", size_bytes: 1234, downloadable: true, created_at: "2026-12-24T10:00:00Z" },
+        { id: "file_copy", filename: "kit.tar.gz", size_bytes: 99, downloadable: false, created_at: "2026-12-24T09:00:00Z" },
       ],
     });
-    assert.deepEqual(await runtime.listOutputs("sesn_1"), [{ id: "file_out", name: "9x16.mp4", bytes: 1234 }]);
+    assert.deepEqual(await runtime.listOutputs("sesn_1"), [{ id: "file_out", name: "9x16.mp4", bytes: 1234, madeAt: Date.parse("2026-12-24T10:00:00Z") }]);
     assert.deepEqual((sent[0].body as { scope_id: string }).scope_id, "sesn_1");
   });
 

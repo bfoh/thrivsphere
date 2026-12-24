@@ -259,7 +259,7 @@ export class ManagedRuntime implements AgentRuntime {
       const found: OutputFile[] = [];
       // The list also holds the session's own copy of each file it was given, which the provider will not hand back.
       for await (const f of this.client.beta.files.list({ scope_id: sessionId, betas: [FILES_BETA] })) {
-        if (f.downloadable) found.push({ id: f.id, name: f.filename, bytes: f.size_bytes });
+        if (f.downloadable) found.push({ id: f.id, name: f.filename, bytes: f.size_bytes, madeAt: Date.parse(f.created_at) || 0 });
       }
       return found;
     });

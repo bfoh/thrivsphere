@@ -11,6 +11,7 @@ import type { AiTeamFormState } from "@/lib/ai-team/form-state";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { finishVideo } from "@/lib/ai-team/media/mix";
 import { approveScript, continueVideo, makeAgain, refuseScript, shownFile, writeScript, type PostResult } from "@/lib/ai-team/media/posts";
+import { lookNotes } from "@/lib/ai-team/media/script";
 import { aiTeamContext, videoDeps } from "@/lib/ai-team/server";
 import { MIX_PROBLEM } from "@/lib/ai-team/words";
 
@@ -50,17 +51,6 @@ async function startSoon(postId: string) {
   if (taskId) after(() => advanceTask(ctx, taskId).catch((err) => console.error("[ai-team] could not start a video's task", { taskId, err })));
 }
 
-/** The notes on the look, as the form sends them: one to a line, "name: note". A line with no name is a general note. */
-function lookFrom(written: string): Record<string, string> {
-  const look: Record<string, string> = {};
-  for (const line of written.split(/\r?\n/)) {
-    const m = /^\s*([^:]{1,40}):\s*(.+)$/.exec(line);
-    const [key, value] = m ? [m[1].trim().toLowerCase(), m[2].trim()] : ["notes", line.trim()];
-    if (value) look[key] = look[key] ? `${look[key]} ${value}` : value;
-  }
-  return look;
-}
-
 /** Write a new script, or change one that has not been approved yet. It is held to the script checks before it is stored. */
 export async function saveScriptAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
   const id = idOf(fd);
@@ -70,7 +60,7 @@ export async function saveScriptAction(_prev: AiTeamFormState, fd: FormData): Pr
   const scenes = say
     .map((spoken, i) => ({ say: spoken, show: (show[i] ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean), see: see[i] ?? "", move: move[i] ?? "" }))
     .filter((s) => s.say.trim() || s.show.length || s.see.trim() || s.move.trim());
-  const out = await writeScript(videoDeps(), actor.userId, { title: text(fd, "title"), idea: text(fd, "idea"), scenes, look: lookFrom(text(fd, "look")) }, { postId: id });
+  const out = await writeScript(videoDeps(), actor.userId, { title: text(fd, "title"), idea: text(fd, "idea"), scenes, look: lookNotes(text(fd, "look")) }, { postId: id });
   if (!out.ok) return refused(out);
   revalidatePath("/admin/ai-team/videos");
   redirect(page(out.id));

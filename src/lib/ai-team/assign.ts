@@ -50,6 +50,33 @@ const LIMIT_WORDS = {
   team_limit: "The AI team has not enough left of this month's spending limit for a task of that size.",
 } as const;
 
+/**
+ * What would stop this AI employee being given one more task of this size now: how much it has
+ * already put in front of people this week, or a spending limit. Null when nothing would.
+ * Asked on its own before a step that costs money and only makes sense if the task follows.
+ */
+export async function limitProblem(
+  db: Db,
+  now: Date,
+  employee: { id: string; name: string; weeklyItemLimit: number; monthlyBudgetCents: number },
+  budgetCents: number,
+  o: { trial?: boolean; taskId?: string } = {}
+): Promise<{ code: NotGiven; message: string } | null> {
+  // Each task ends as something for a person to read. The weekly limit keeps that pile small.
+  const [week] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(aiTasks)
+    // A test run puts nothing in front of anyone, so it is not counted.
+    .where(and(eq(aiTasks.employeeId, employee.id), eq(aiTasks.dryRun, false), gte(aiTasks.createdAt, new Date(now.getTime() - 7 * DAY_MS))));
+  // A trial puts nothing in front of anyone, so the week's limit does not hold it back.
+  if (!o.trial && (week?.n ?? 0) >= employee.weeklyItemLimit) {
+    return { code: "weekly_limit", message: `${employee.name} has been given ${week.n} tasks in the last seven days, which is its limit. The limit keeps down how much there is for a person to review.` };
+  }
+  const allowed = mayStart({ taskBudgetCents: budgetCents, ...(await spendFor(db, now, { id: o.taskId ?? randomUUID(), employeeId: employee.id }, employee)) });
+  if (!allowed.ok) return { code: allowed.reason, message: allowed.reason === "employee_limit" ? `${employee.name} ${LIMIT_WORDS.employee_limit}` : LIMIT_WORDS[allowed.reason] };
+  return null;
+}
+
 export async function giveTask(deps: Deps, by: string, input: TaskInput): Promise<Given> {
   const { db } = deps;
   const now = deps.now();
@@ -94,20 +121,9 @@ export async function giveTask(deps: Deps, by: string, input: TaskInput): Promis
     return no("budget", `Set a spending limit between ${dollars(least / 100)} and ${dollars(TASK_BUDGET.maxCents / 100)}.`);
   }
 
-  // Each task ends as something for a person to read. The weekly limit keeps that pile small.
-  const [week] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(aiTasks)
-    // A test run puts nothing in front of anyone, so it is not counted.
-    .where(and(eq(aiTasks.employeeId, employee.id), eq(aiTasks.dryRun, false), gte(aiTasks.createdAt, new Date(now.getTime() - 7 * DAY_MS))));
-  // A trial puts nothing in front of anyone, so the week's limit does not hold it back.
-  if (!trial && (week?.n ?? 0) >= employee.weeklyItemLimit) {
-    return no("weekly_limit", `${employee.name} has been given ${week.n} tasks in the last seven days, which is its limit. The limit keeps down how much there is for a person to review.`);
-  }
-
   const taskId = randomUUID();
-  const allowed = mayStart({ taskBudgetCents: input.budgetCents, ...(await spendFor(db, now, { id: taskId, employeeId: employee.id }, employee)) });
-  if (!allowed.ok) return no(allowed.reason, allowed.reason === "employee_limit" ? `${employee.name} ${LIMIT_WORDS.employee_limit}` : LIMIT_WORDS[allowed.reason]);
+  const limit = await limitProblem(db, now, employee, input.budgetCents, { trial, taskId });
+  if (limit) return no(limit.code, limit.message);
 
   await db.insert(aiTasks).values({ id: taskId, employeeId: employee.id, versionId: version.id, setBy: by, title, brief, budgetCents: input.budgetCents, runtime: deps.runtimeName, dryRun: trial, dutyId: input.dutyId ?? null, createdAt: now, updatedAt: now });
   return { ok: true, taskId };

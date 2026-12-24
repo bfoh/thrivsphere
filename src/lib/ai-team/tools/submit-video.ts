@@ -17,6 +17,14 @@ export const MOTION_GUIDES = ["ts-art-direction", "ts-motion-craft", "ts-transit
 const named = (file: OutputFile, name: string) => file.name.split("/").pop() === name;
 
 /**
+ * The newest file of that name. Writing a file again leaves the older copy listed too, and the
+ * order of the list is the provider's own, so the time each was made decides. Where the provider
+ * gives no time, the last one listed is taken.
+ */
+export const newestNamed = (files: OutputFile[], name: string): OutputFile | null =>
+  files.filter((f) => named(f, name)).reduce<OutputFile | null>((newest, f) => (!newest || f.madeAt >= newest.madeAt ? f : newest), null);
+
+/**
  * A file the computer has just written can take a little while to be listed. So the list is read
  * again, a few times, before the file is taken to be missing.
  */
@@ -24,8 +32,7 @@ const LOOKS = { tries: 6, pauseMs: 5_000 } as const;
 
 async function findOutput(outputs: TaskOutputs, name: string, pause: (ms: number) => Promise<void>): Promise<OutputFile | null> {
   for (let attempt = 0; attempt < LOOKS.tries; attempt++) {
-    // The newest of that name: writing a file again leaves the older copy listed too.
-    const found = (await outputs.list()).filter((f) => named(f, name)).at(-1);
+    const found = newestNamed(await outputs.list(), name);
     if (found) return found;
     if (attempt < LOOKS.tries - 1) await pause(LOOKS.pauseMs);
   }
@@ -87,7 +94,7 @@ export const submitVideo = defineTool({
 
     // The music and effects alone, for our own sound mix. It is used only if it reads as sound of the film's own length.
     let score: Buffer | null = null;
-    const scoreListed = (await outputs.list()).filter((f) => named(f, STUDIO.score)).at(-1);
+    const scoreListed = newestNamed(await outputs.list(), STUDIO.score);
     if (scoreListed && scoreListed.bytes <= STUDIO.mostScoreBytes) {
       try {
         const bytes = await outputs.fetch(scoreListed, STUDIO.mostScoreBytes);
@@ -133,11 +140,20 @@ export const submitVideo = defineTool({
       createdAt: now(),
     };
     // One file for a task and a shape: handing in again replaces it.
-    const [kept] = await db
-      .insert(aiMediaFiles)
-      .values({ postId: post.id, taskId: task.id, shape: "9x16", ...values })
-      .onConflictDoUpdate({ target: [aiMediaFiles.taskId, aiMediaFiles.shape], set: values })
-      .returning({ id: aiMediaFiles.id });
+    let kept: { id: string };
+    try {
+      [kept] = await db
+        .insert(aiMediaFiles)
+        .values({ postId: post.id, taskId: task.id, shape: "9x16", ...values })
+        .onConflictDoUpdate({ target: [aiMediaFiles.taskId, aiMediaFiles.shape], set: values })
+        .returning({ id: aiMediaFiles.id });
+    } catch (err) {
+      // Not recorded, so nothing points to what was just stored. It is removed, unless it is the very file already on record.
+      for (const path of [blobPath, scorePath]) {
+        if (path && path !== before?.blobPath && path !== before?.scorePath) await store.remove(path).catch(() => {});
+      }
+      throw err;
+    }
     // The files it replaces are no longer on record, so they are removed. One that cannot be removed is only left behind.
     for (const old of [before?.blobPath, before?.scorePath, before?.finalPath]) {
       if (old && old !== blobPath && old !== scorePath) await store.remove(old).catch((err) => console.error("[ai-team] could not remove a replaced video file", { err }));

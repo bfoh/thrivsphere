@@ -3,11 +3,12 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { aiMediaFiles, aiMediaPosts, aiTasks } from "@/db/schema";
 import type { Db } from "../context";
 import { ffmpegProgram } from "./frames";
 import { Mp4Error, formatProblems, readMp4 } from "./mp4";
+import { KEEPS_ITS_VIDEO } from "./posts";
 import type { FileStore } from "./store";
 
 /**
@@ -123,26 +124,37 @@ export async function finishVideo(deps: Deps, fileId: string): Promise<{ done: b
     .set({ finalPath, finalSha256, finalBytes: mixed.length, mixedAt: deps.now(), checks: { format: file.checks.format, score: file.checks.score } })
     .where(and(eq(aiMediaFiles.id, file.id), eq(aiMediaFiles.sha256, file.sha256), isNull(aiMediaFiles.finalPath)))
     .returning({ id: aiMediaFiles.id });
-  if (!kept) {
-    await deps.store.remove(finalPath).catch(() => {});
-    return { done: false };
-  }
-  return { done: true };
+  if (kept) return { done: true };
+  // Not recorded: another call mixed it first, or a newer file was handed in. Ours is removed,
+  // unless the record names this very path. A mix of the same files comes out the same byte for
+  // byte, so two calls at once store one file: removing it would take the one on record.
+  const [stands] = await deps.db.select({ finalPath: aiMediaFiles.finalPath }).from(aiMediaFiles).where(eq(aiMediaFiles.id, file.id)).limit(1);
+  if (stands?.finalPath !== finalPath) await deps.store.remove(finalPath).catch(() => {});
+  return { done: stands?.finalPath === finalPath };
 }
 
 /**
- * For the scheduled job: the final mix of files whose task has ended with a checked result and
- * that are still waiting for it. A few each run. One that could not be mixed is not tried again
+ * For the scheduled job: the final mix of files whose task has ended in a way that leaves its
+ * video standing (posts.ts), and that are still waiting for it. A few each run, and none once `until` has passed: a mix can take two
+ * minutes, and the job has other work after it. One that could not be mixed is not tried again
  * by the job; a person can ask for it from the video's page.
  */
-export async function finishVideos(deps: Deps): Promise<number> {
+export async function finishVideos(deps: Deps, until: number = Infinity): Promise<number> {
   const waiting = await deps.db
     .select({ id: aiMediaFiles.id })
     .from(aiMediaFiles)
     .innerJoin(aiTasks, eq(aiTasks.id, aiMediaFiles.taskId))
-    .where(and(eq(aiTasks.state, "done"), isNull(aiMediaFiles.finalPath), isNotNull(aiMediaFiles.scorePath), sql`${aiMediaFiles.checks}->>'mixProblem' is null`))
+    .where(and(inArray(aiTasks.state, KEEPS_ITS_VIDEO), isNull(aiMediaFiles.finalPath), isNotNull(aiMediaFiles.scorePath), sql`${aiMediaFiles.checks}->>'mixProblem' is null`))
+    .orderBy(asc(aiMediaFiles.createdAt))
     .limit(MIX.perRun);
   let done = 0;
-  for (const { id } of waiting) if ((await finishVideo(deps, id)).done) done++;
+  for (const { id } of waiting) {
+    if (Date.now() > until) break;
+    try {
+      if ((await finishVideo(deps, id)).done) done++;
+    } catch (err) {
+      console.error("[ai-team] could not do a video's final sound mix", { id, err });
+    }
+  }
   return done;
 }

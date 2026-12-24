@@ -113,11 +113,13 @@ async function main() {
       execFileSync("tar", ["-czf", archive, "-C", kit, ...[...LEFT_OUT].flatMap((name) => ["--exclude", name]), "."], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
       const client = new Anthropic({ apiKey: key });
       const file = await client.beta.files.upload({ file: await toFile(readFileSync(archive), STUDIO.kitFile, { type: "application/gzip" }) });
+      // Said before it is recorded: if the next step fails, this is the id of the file that was left at the provider.
+      console.log(`\nThe kit: uploaded (${file.id}). Recording it…`);
       await db
         .insert(aiMediaAssets)
         .values({ kind: "kit", name: STUDIO.kit, hash, remoteId: file.id, createdAt: now, updatedAt: now })
         .onConflictDoUpdate({ target: [aiMediaAssets.kind, aiMediaAssets.name], set: { hash, remoteId: file.id, updatedAt: now } });
-      console.log(`\nThe kit: uploaded and recorded (${file.id}).`);
+      console.log("The kit: recorded.");
       // A task that is running was given the earlier file when it started, so that file is left where it is.
       if (recorded) console.log(`The earlier kit file is still at the provider (${recorded.remoteId}). Delete it there once no video is being made.`);
     } finally {

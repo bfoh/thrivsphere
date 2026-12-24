@@ -92,7 +92,8 @@ export async function settle(ctx: AiTeamCtx): Promise<SettleResult> {
         const deps = { db, now: ctx.now, store: media.store };
         await attempt("settling videos", 0, () => settleVideos(deps, ago(TIMING.untouchedMinutes * MINUTE)));
         await attempt("deleting a video task's files at the provider", 0, () => releaseLeftovers({ db, runtime: ctx.runtime }));
-        const mixed = Date.now() - began > ctx.pace.budgetMs ? 0 : await attempt("the final sound mix", 0, () => finishVideos(deps));
+        // A mix can take two minutes. None is started once this run's time is up, so the clearing-out below is never cut short.
+        const mixed = await attempt("the final sound mix", 0, () => finishVideos(deps, began + ctx.pace.budgetMs));
         await attempt("deleting old video files", 0, () => clearOldFiles(deps));
         return mixed;
       })();

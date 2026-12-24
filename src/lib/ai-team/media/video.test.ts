@@ -324,19 +324,37 @@ describe("a video, from its script to a file a person can download", () => {
     assert.equal((await w.db.select().from(w.schema.aiDuties)).length, 0);
   });
 
-  it("tells a task that belongs to no video that it has no script, and fetches nothing for it", async () => {
+  it("never starts a video's task that no video points to: it is withdrawn, with nothing opened and nothing spent", async () => {
     await assets();
     const hired = await designer();
     // A task put there directly, as no page can: it has no video.
     const task = await w.give(hired, { title: "No video", brief: { request: "Make something." }, budgetCents: 1000 });
-    w.runtime.script({ call: "get_script" }, { writes: STUDIO.film, bytes: Buffer.from("not a film") }, { call: "submit_video" }, { call: "submit_result", input: { summary: "There was no script." } });
-    assert.equal((await w.advance(task.id)).state, "not_confirmed");
-    const results = await toolResults(task.id);
+    // In its first minute it is left alone: the call that gave it may be about to link it to its video.
+    assert.equal((await w.advance(task.id)).state, "queued");
+    assert.equal((await w.task(task.id)).sessionId, null);
+    w.pass(2);
+    await w.advance(task.id);
+    assert.deepEqual(await w.db.select().from(w.schema.aiTasks), []);
+    assert.equal(w.runtime.sessions.size, 0);
+    assert.equal(w.store.files.size, 0);
+    assert.ok(w.audits.some((a) => a.entityId === task.id && /withdrew a video's task/.test(a.detail ?? "")));
+  });
+
+  it("tells a task whose video has been taken from it that it has no script, and fetches nothing for it", async () => {
+    await assets();
+    await designer();
+    const dana = await w.staff("dana", "founder");
+    const { postId, taskId } = await approved(dana.userId);
+    w.runtime.script({ pause: true }, { call: "get_script" }, { writes: STUDIO.film, bytes: Buffer.from("not a film") }, { call: "submit_video" }, { call: "submit_result", input: { summary: "There was no script." } });
+    await w.advance(taskId);
+    // Nothing in the application does this. It stands for a video's record changing under a task that is running.
+    await w.db.update(w.schema.aiMediaPosts).set({ videoTaskId: null }).where(eq(w.schema.aiMediaPosts.id, postId));
+    w.runtime.resume((await w.task(taskId)).sessionId!);
+    assert.equal((await w.advance(taskId)).state, "not_confirmed");
+    const results = await toolResults(taskId);
     assert.match(results[0], /^This task has no approved script, so there is no video to make\./);
     assert.match(results[1], /^This task has no approved script, so there is no video to hand in\./);
-    // Its session got the kit alone, and nothing was put in storage.
-    assert.deepEqual(w.runtime.session((await w.task(task.id)).sessionId!).files.map((f) => f.name), [STUDIO.kitFile]);
-    assert.equal(w.store.files.size, 0);
+    assert.deepEqual(await files(postId), []);
   });
 
   it("does its own final sound mix once the task is done, from the approved voice, and keeps the file a person is given", async () => {

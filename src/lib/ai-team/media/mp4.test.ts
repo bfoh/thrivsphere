@@ -61,6 +61,19 @@ describe("reading a finished video's header", () => {
     assert.match(formatProblems(short, { shape: "9x16" }).join(" "), /too short to be a film/);
   });
 
+  it("does not take a file's word for its length: the picture's own frames have to add up to it", () => {
+    const twelve = film("twelve.mp4", { seconds: 12 });
+    // The one number in the header that says how long the whole file runs, changed to say 6 seconds.
+    const at = twelve.indexOf(Buffer.from("mvhd", "latin1"));
+    const changed = Buffer.from(twelve);
+    assert.equal(changed[at + 4], 0);
+    changed.writeUInt32BE(6 * changed.readUInt32BE(at + 4 + 12), at + 4 + 16);
+    const facts = readMp4(changed);
+    assert.equal(facts.seconds, 6);
+    assert.match(formatProblems(facts, { shape: "9x16", seconds: 6 }).join(" "), /The file says it runs 6 seconds, but its picture runs 12\./);
+    assert.deepEqual(formatProblems(readMp4(twelve), { shape: "9x16", seconds: 12 }), []);
+  });
+
   it("checks each shape against its own size", () => {
     const square = readMp4(film("square.mp4", { size: "1080x1080" }));
     assert.deepEqual(formatProblems(square, { shape: "1x1" }), []);

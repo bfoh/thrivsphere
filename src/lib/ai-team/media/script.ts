@@ -73,8 +73,16 @@ export const scriptInput = z.object({
   look: z.record(z.string().trim().min(1).max(40), z.union([line(SCRIPT.note), z.array(line(200)).max(20)])).default({}),
 });
 
+/**
+ * Characters that are written but not seen: soft hyphens, zero-width marks, direction marks. One
+ * inside a word would hide the word from the checks while it still reads, and is said, as that
+ * word. They are taken out of everything a script holds.
+ */
+const UNSEEN = /[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
+const seen = (text: string) => text.replace(UNSEEN, "");
+
 /** Line breaks and runs of spaces as one space, and the curly apostrophe as the plain one, so that one wording has one spelling. */
-const tidy = (text: string) => text.replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").trim();
+const tidy = (text: string) => seen(text).replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").trim();
 
 /** A script from what was sent, or why it cannot be read. Scene numbers are given here. */
 export function parseScript(input: unknown): { ok: true; script: MediaScript } | { ok: false; message: string } {
@@ -90,10 +98,30 @@ export function parseScript(input: unknown): { ok: true; script: MediaScript } |
     script: {
       title: tidy(title),
       idea: tidy(idea),
-      scenes: scenes.map((s, i) => ({ id: `s${i + 1}`, say: tidy(s.say), show: s.show.map(tidy).filter(Boolean), see: s.see.trim(), move: s.move.trim() })),
-      look: Object.fromEntries(Object.entries(look).slice(0, 12).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : v])),
+      scenes: scenes.map((s, i) => ({ id: `s${i + 1}`, say: tidy(s.say), show: s.show.map(tidy).filter(Boolean), see: seen(s.see).trim(), move: seen(s.move).trim() })),
+      look: Object.fromEntries(
+        Object.entries(look)
+          .slice(0, 12)
+          .map(([k, v]) => [seen(k).trim(), seen(Array.isArray(v) ? v.join(", ") : v).trim()] as const)
+          .filter(([k, v]) => k && v)
+      ),
     },
   };
+}
+
+/**
+ * The notes on the look as a person types them in one box: one to a line, "name: note". A line
+ * with no name, or with a name that is not plain words, is a general note. Kept in a map and not
+ * on a plain object while it is built, so that a name such as "constructor" is only ever a name.
+ */
+export function lookNotes(written: string): Record<string, string> {
+  const look = new Map<string, string>();
+  for (const line of written.split(/\r?\n/)) {
+    const m = /^\s*([a-z][a-z0-9 -]{0,39}):\s*(.+)$/i.exec(line);
+    const [key, value] = m ? [m[1].trim().toLowerCase(), m[2].trim()] : ["notes", line.trim()];
+    if (value) look.set(key, look.has(key) ? `${look.get(key)} ${value}` : value);
+  }
+  return Object.fromEntries(look);
 }
 
 /**
@@ -141,11 +169,11 @@ const FIXED = [/\bnot an emergency service\b/gi, /\bnon[- ]clinical\b/gi];
 /** Refused wherever they are written, in the voice or on screen. Each is a rule the business already holds its adverts to. */
 const RULES: Rule[] = [
   {
-    pattern: /\b(?:cure[sd]?|heal(?:s|ed|ing)?|guarantee[ds]?|proven|overcome|(?:feel|get|be) better)\b|\b100\s?%/i,
+    pattern: /\b(?:cur(?:e[sd]?|ing)|heal(?:s|ed|ing)?|guarantee[ds]?|proven|overcom(?:e|es|ing)|overcame|(?:feel|feels|feeling|felt|get|gets|getting|got|be|being|been) better)\b|\b100\s?%/i,
     why: (f) => `promises a result ("${f}"). Say what is offered and what happens in it, not what a person will feel.`,
   },
   {
-    pattern: /\b(?:therap(?:y|ies|ists?|eutic)|psychotherap\w*|counsell(?:ing|ors?)|treat(?:s|ed|ing|ments?)?|patients?|clinics?|clinical|clinicians?|diagnos\w*|prescri\w*|assessments?)\b/i,
+    pattern: /\b(?:therap(?:y|ies|ists?|eutic(?:ally)?)|psychotherap\w*|counsell?(?:ing|ors?)|treat(?:s|ed|ing|ments?)?|patients?|clinics?|clinical(?:ly)?|clinicians?|diagnos\w*|prescri\w*|assessments?)\b/i,
     why: (f) => `uses a clinical word ("${f}"). The service is non-clinical: say wellbeing support, practitioner, client, session.`,
   },
   {
@@ -161,15 +189,15 @@ const RULES: Rule[] = [
     why: (f) => `describes the viewer ("${f}"). Describe the service instead.`,
   },
   {
-    pattern: /\b(?:don't wait|too late|last chance|limited time|hurry|act now|owe it to yourself|only \d+ (?:left|spaces?|places?))\b/i,
+    pattern: /\b(?:don't wait|too late|last chance|limited time|hurry|act now|owe it to yourself|only \d+ (?:left|spaces?|places?)|going fast|filling (?:up )?fast|running out)\b/i,
     why: (f) => `puts pressure on the viewer ("${f}"). Invite, with no deadline.`,
   },
   {
-    pattern: /\b(?:testimonials?|reviews?|five[- ]star|5[- ]star|success stor(?:y|ies)|clients? (?:says?|said|tells?|told))\b/i,
+    pattern: /\b(?:testimonials?|reviews?|(?:five|5|four|4)[- ]?stars?|rated|ratings?|success stor(?:y|ies)|clients? (?:says?|said|tells?|told))\b/i,
     why: (f) => `brings in a client's words or a rating ("${f}"). A video holds the service's own facts only.`,
   },
   {
-    pattern: /\b(?:waiting lists?|instead of (?:your|a|the) (?:gp|doctor)|no need for (?:a |your )?(?:gp|doctor))\b/i,
+    pattern: /\b(?:waiting lists?|instead of (?:your|a|the) (?:gp|doctor)|no need for (?:a |your )?(?:gp|doctor)|(?:better|cheaper|faster|quicker|easier) than|anywhere else)\b/i,
     why: (f) => `sets the service against other care ("${f}"). Say what ThriveSphere is and nothing about what others are.`,
   },
   {
@@ -177,7 +205,7 @@ const RULES: Rule[] = [
     why: (f) => `changes the credential ("${f}"). It is "Registered Mental Health Nurses", exactly.`,
   },
   {
-    pattern: /\b(?:child(?:ren)?|kids?|teen(?:s|agers?)?|students?|schools?|pupils?)\b/i,
+    pattern: /\b(?:child(?:ren)?|kids?|teen(?:s|age|agers?)?|adolescen\w*|young people|under[- ]?(?:18|eighteen)s?|students?|schools?|pupils?)\b/i,
     why: (f) => `speaks to people under 18 ("${f}"). The service is for adults.`,
   },
   {
@@ -188,15 +216,40 @@ const RULES: Rule[] = [
     pattern: /\b(?:pounds?|quid|pence)\b|\b\d+p\b/i,
     why: (f) => `writes a price in words ("${f}"). Write it as figures with a pound sign, such as £35, so it can be checked against the price list.`,
   },
+  {
+    pattern: /[€$]\s?\d|\b(?:euros?|dollars?|eur|usd)\b|(?<![£\d.,])\b\d+(?:\.\d{2})?\s+(?:each|(?:a|per) session|(?:an|per) hour)\b/i,
+    why: (f) => `gives a price that cannot be checked ("${f}"). Write every price in pounds as figures with a pound sign, such as £35, so it can be checked against the price list.`,
+  },
   { pattern: /@/, why: () => `holds an "@". A video names and tags no one, and gives no email address.` },
 ];
 
 /** In what the voice says only: it speaks about the business, never as a person. */
 const FIRST_PERSON = /\b(?:i|i'm|i've|i'll|i'd|me|my|mine|myself|we|we're|we've|we'll|we'd|us|our|ours|ourselves)\b/i;
 
-const PRICE = /£\s?(\d{1,5})(?:\.(\d{2}))?(?!\d)/g;
-const PHONE = /(?:\+\s?44|\b0)[\d\s-]{8,14}\d/g;
-const digits = (n: string) => n.replace(/\D/g, "").replace(/^44/, "0");
+const PRICE = /£\s?(\d[\d,]*)(?:\.(\d{1,2}))?/g;
+const penceOf = (m: RegExpMatchArray) => Number(m[1].replace(/,/g, "")) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+
+/**
+ * Anything written like a phone number: nine to fifteen digits with nothing between them but
+ * spaces, brackets, dots, slashes and dashes, however it is laid out. The only number a script
+ * may hold is the one the website publishes.
+ */
+const PHONE = /(?<![\w£€$.,])\+?\(?\d(?:[\s().\/-]{0,3}\d){8,14}(?!\w)/g;
+/** A number's digits, with the country code written as the leading 0 it stands for. */
+const digits = (n: string) => {
+  const d = n.replace(/\D/g, "");
+  return d.startsWith("440") ? d.slice(2) : d.startsWith("44") ? `0${d.slice(2)}` : d;
+};
+const otherPhone = (text: string, facts: ScriptFacts) => {
+  const own = digits(facts.phone);
+  return [...text.matchAll(PHONE)].some((m) => ![own, own.replace(/^0/, "")].includes(digits(m[0])));
+};
+
+/** A web address as it is said aloud. The voice may say one: thrivsphere dot org. */
+const SPOKEN_ADDRESS = /\b[a-z0-9-]+(?:\s+dot\s+(?:com|org|net|co|uk|io|info|me|app|health|care))+\b/gi;
+
+/** The text as the checks read it: letters in their plain form, and nothing unseen. */
+const readable = (text: string) => seen(text.normalize("NFKC"));
 
 /** Whether the text holds a name the system knows belongs to a real person, as a whole name and not inside another word. */
 function namesAPerson(text: string, facts: ScriptFacts): boolean {
@@ -207,20 +260,20 @@ function namesAPerson(text: string, facts: ScriptFacts): boolean {
 }
 
 /** Why one piece of wording may not be used. Empty when it may. */
-function wordingProblems(text: string, facts: ScriptFacts): string[] {
+function wordingProblems(written: string, facts: ScriptFacts): string[] {
   const out: string[] = [];
+  const text = readable(written);
   const open = FIXED.reduce((t, fixed) => t.replace(fixed, " "), text);
   for (const rule of RULES) {
     const found = open.match(rule.pattern);
     if (found) out.push(rule.why(found[0]));
   }
   for (const m of text.matchAll(PRICE)) {
-    const pence = Number(m[1]) * 100 + Number(m[2] ?? 0);
-    if (!facts.pricesPence.includes(pence)) out.push(`gives a price (${m[0].replace(/\s/g, "")}) that is not on the price list.`);
+    if (!facts.pricesPence.includes(penceOf(m))) out.push(`gives a price (${m[0].replace(/\s/g, "")}) that is not on the price list.`);
   }
-  const own = digits(facts.phone);
-  for (const m of text.matchAll(PHONE)) {
-    if (digits(m[0]) !== own) out.push("gives a phone number that is not the one the website publishes.");
+  if (otherPhone(text, facts)) out.push("gives a phone number that is not the one the website publishes.");
+  for (const m of text.matchAll(SPOKEN_ADDRESS)) {
+    if (!/^thrivsphere\s+dot\s+org$/i.test(m[0])) out.push(`gives a web address in words ("${m[0]}") other than thrivsphere dot org.`);
   }
   if (namesAPerson(text, facts)) out.push("names a real person. A video names no one.");
   const personal = personalDataFound(text);
@@ -235,12 +288,11 @@ function wordingProblems(text: string, facts: ScriptFacts): string[] {
  * heard or shown, so the advertising rules do not apply to it. But it is sent to the model with
  * the rest of the script, so it may hold nothing about a person and no address to go to.
  */
-function noteProblems(text: string, facts: ScriptFacts): string[] {
+function noteProblems(written: string, facts: ScriptFacts): string[] {
   const out: string[] = [];
+  const text = readable(written);
   if (/@/.test(text)) out.push(`holds an "@". A note names and tags no one, and gives no email address.`);
-  for (const m of text.matchAll(PHONE)) {
-    if (digits(m[0]) !== digits(facts.phone)) out.push("gives a phone number that is not the one the website publishes.");
-  }
+  if (otherPhone(text, facts)) out.push("gives a phone number that is not the one the website publishes.");
   if (namesAPerson(text, facts)) out.push("names a real person. A video names no one.");
   const personal = personalDataFound(text);
   if (personal) out.push(`includes ${personal}.`);

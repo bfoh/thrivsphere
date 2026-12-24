@@ -49,6 +49,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   let bytes: Buffer | null;
   try {
     bytes = await blobStore().get(path);
+    // Our own sound mix is on record and not in storage: the video as it was handed in is still the video.
+    if (!bytes && path !== file.blobPath) {
+      console.error("[ai-team] a video's final mix is on record and not in storage", { id, fileId: file.id });
+      bytes = await blobStore().get(file.blobPath);
+    }
   } catch (err) {
     console.error("[ai-team] a video could not be read from storage", { id, err });
     return new Response("That video is not available just now.", { status: 503 });

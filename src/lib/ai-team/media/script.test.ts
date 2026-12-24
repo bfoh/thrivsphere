@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { SCRIPT, estimatedSeconds, parseScript, scriptHash, scriptProblems, scriptText, wordsSpoken, type MediaScript, type ScriptFacts } from "./script";
+import { SCRIPT, estimatedSeconds, lookNotes, parseScript, scriptHash, scriptProblems, scriptText, wordsSpoken, type MediaScript, type ScriptFacts } from "./script";
 
 const FACTS: ScriptFacts = { pricesPence: [3500, 9900], phone: "07402 006863", people: ["Dana Okoro"] };
 
@@ -172,6 +172,90 @@ describe("the notes of a script", () => {
     }
     // This website's own address, and its own phone number, are fine in a note.
     assert.deepEqual(scriptProblems(withNotes({}, { see: "The address thrivsphere.org, set large. The number 07402 006863 under it." }), FACTS), []);
+  });
+});
+
+describe("wording that got past the checks before a review found it", () => {
+  const says = (say: string) => scriptProblems(withScene(3, { say }), FACTS).join(" | ");
+  const shows = (...show: string[]) => scriptProblems(withScene(3, { show }), FACTS).join(" | ");
+  const sees = (see: string) => scriptProblems(script({ ...APPROVED, scenes: APPROVED.scenes.map((x, i) => (i === 0 ? { ...x, see } : x)) }), FACTS).join(" | ");
+
+  it("finds a phone number however it is laid out, on screen and in a note", () => {
+    for (const number of ["(020) 7946 0958", "+44 (0)20 7946 0958", "07700.900.123", "07700/900123", "7700 900123", "0 2 0 7 9 4 6 0 9 5 8"]) {
+      assert.match(shows(`Call ${number}`), /phone number that is not the one the website publishes/, number);
+      assert.match(sees(`The number ${number} under the logo.`), /phone number that is not the one the website publishes/, number);
+    }
+    // The published number, in each of the ways it is written.
+    for (const own of ["07402 006863", "+44 7402 006863", "+44 (0)7402 006863", "07402-006863", "(07402) 006863"]) assert.equal(shows(own), "", own);
+    // Figures that are not a phone number are left alone.
+    assert.equal(shows("20 minutes", "18+", "2026"), "");
+  });
+
+  it("finds a word with an unseen character inside it, and stores the script without it", () => {
+    assert.match(says("Online ther\u200Bapy in twenty minutes."), /clinical word \("therapy"\)/);
+    assert.match(shows("Thera\u00ADpy online"), /clinical word \("Therapy"\)/);
+    const stored = script({ ...APPROVED, title: "The\u200B Asterisk", scenes: APPROVED.scenes.map((x, i) => (i === 0 ? { ...x, see: "A gold\u2060 asterisk.", show: ["Fr\u200Dee"] } : x)), look: { "gr\u200Bound": "na\uFEFFvy" } });
+    assert.deepEqual([stored.title, stored.scenes[0].see, stored.scenes[0].show, stored.look], ["The Asterisk", "A gold asterisk.", ["Free"], { ground: "navy" }]);
+  });
+
+  it("finds the other forms of a word it already refused", () => {
+    const cases: [string, RegExp][] = [
+      [says("People leave every session feeling better."), /promises a result \("feeling better"\)/],
+      [says("Getting better starts with a chat."), /promises a result \("Getting better"\)/],
+      [says("Curing stress in twenty minutes."), /promises a result \("Curing"\)/],
+      [says("Online counseling with a counselor."), /clinical word \("counseling"\)/],
+      [shows("Clinically led support"), /clinical word \("Clinically"\)/],
+      [shows("Therapeutically minded"), /clinical word \("Therapeutically"\)/],
+      [says("Support for teenage worries."), /people under 18 \("teenage"\)/],
+      [shows("For under 18s too"), /people under 18 \("under 18s"\)/],
+      [shows("Rated five stars"), /a rating \("Rated"\)/],
+      [shows("5 stars from clients"), /a rating \("5 stars"\)/],
+      [shows("Better than your GP"), /against other care \("Better than"\)/],
+      [shows("Book today, spaces going fast"), /pressure on the viewer \("going fast"\)/],
+    ];
+    for (const [problems, expected] of cases) assert.match(problems, expected);
+  });
+
+  it("finds a price it cannot check: another currency, no pound sign, or too large to be on the list", () => {
+    assert.match(shows("Only €5 a session"), /price that cannot be checked \("€5"\)/);
+    assert.match(says("Sessions cost just 20 each."), /price that cannot be checked \("20 each"\)/);
+    assert.match(says("It is 15 a session after that."), /price that cannot be checked \("15 a session"\)/);
+    assert.match(shows("£100000"), /a price \(£100000\) that is not on the price list/);
+    assert.match(shows("£1,000"), /a price \(£1,000\) that is not on the price list/);
+    // A listed price is still fine, with what follows it.
+    assert.equal(shows("£35 a session", "£99.00 each", "£35."), "");
+  });
+
+  it("finds a web address said in words, and allows this website's own", () => {
+    assert.match(says("Visit example dot com to book."), /a web address in words \("example dot com"\) other than thrivsphere dot org/);
+    assert.match(says("Book at thrivsphere dot org dot uk today."), /a web address in words \("thrivsphere dot org dot uk"\)/);
+    assert.equal(says("Book a free chat at thrivsphere dot org whenever it suits."), "");
+  });
+
+  it("leaves ordinary wording alone", () => {
+    assert.equal(says("It is more than a chat, and takes less than half an hour. A better week starts small."), "");
+    assert.equal(shows("One to one", "Online", "Twenty minutes"), "");
+  });
+});
+
+describe("the notes on the look, as typed in one box", () => {
+  it("reads a name and its note from each line, and takes a line with no plain name as a general note", () => {
+    assert.deepEqual(lookNotes("Ground: navy, then warm white\n  type : the brand serif\nKeep it calm.\n\nground: never pure black"), {
+      ground: "navy, then warm white never pure black",
+      type: "the brand serif",
+      notes: "Keep it calm.",
+    });
+  });
+
+  it("treats a name that an object already has as an ordinary name", () => {
+    const look = lookNotes("constructor: bold\ntoString: quiet\n__proto__: none\nhasOwnProperty: yes");
+    assert.deepEqual(Object.entries(look), [
+      ["constructor", "bold"],
+      ["tostring", "quiet"],
+      ["notes", "__proto__: none"],
+      ["hasownproperty", "yes"],
+    ]);
+    assert.deepEqual(script({ ...APPROVED, look }).look, look);
   });
 });
 

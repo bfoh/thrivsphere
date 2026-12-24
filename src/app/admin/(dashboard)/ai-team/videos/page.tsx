@@ -58,7 +58,7 @@ export default async function VideosPage() {
             <table className="adm-table" data-stack>
               <thead>
                 <tr>
-                  {["Video", "Where it is", "Script written by", "Last changed"].map((h) => (
+                  {["Video", "Where it is", "Script started by", "Last changed"].map((h) => (
                     <th key={h} scope="col">
                       {h}
                     </th>
@@ -76,7 +76,7 @@ export default async function VideosPage() {
                       <td data-label="Where it is">
                         <Badge tone={badge.tone}>{badge.label}</Badge>
                       </td>
-                      <td data-label="Script written by">{v.createdBy === actor.userId ? "You" : (firstName(v.writtenBy) ?? "Someone who has left")}</td>
+                      <td data-label="Script started by">{v.createdBy === actor.userId ? "You" : (firstName(v.writtenBy) ?? "Someone who has left")}</td>
                       <td data-label="Last changed">{dateTime(v.updatedAt)}</td>
                     </tr>
                   );

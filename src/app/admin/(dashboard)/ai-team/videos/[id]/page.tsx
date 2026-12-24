@@ -11,7 +11,7 @@ import { Badge, Card, Notice } from "@/components/admin/ui";
 import { getDb } from "@/db";
 import { VIDEO } from "@/lib/ai-team/config";
 import { requireAiTeam } from "@/lib/ai-team/guard";
-import { NOT_MADE, mayStartVideo } from "@/lib/ai-team/media/posts";
+import { ENDED_EARLY, NOT_MADE, mayStartVideo, videoTaskCents, voiceProblem } from "@/lib/ai-team/media/posts";
 import { estimatedSeconds, scriptText, wordsSpoken } from "@/lib/ai-team/media/script";
 import { videoView } from "@/lib/ai-team/media/video-page";
 import { stopState } from "@/lib/ai-team/queries";
@@ -51,8 +51,10 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
   const badge = VIDEO_BADGE[post.state] ?? { label: post.state, tone: "neutral" as const };
   const who = (userId: string | null) => (userId === actor.userId ? "you" : (firstName(userId ? video.names.get(userId) : null) ?? "someone who has left"));
   // What starting a video needs, asked only where the page offers to start one.
-  const ready = mayAct && ["script", "voice", "not_made", "ready"].includes(post.state) ? await mayStartVideo({ db: getDb(), voice: mediaDeps().voice }) : null;
-  const limit = ready?.ok ? dollars(Math.min(ready.maker.taskBudgetCents, VIDEO.taskCents) / 100) : null;
+  const ready = mayAct && ["script", "voice", "not_made", "ready"].includes(post.state) ? await mayStartVideo({ db: getDb(), voice: mediaDeps().voice, now: () => new Date() }) : null;
+  const limit = ready?.ok ? dollars(videoTaskCents(ready.maker) / 100) : null;
+  // A voice that came out too long can never be made into a video, so the page does not offer to try.
+  const voiceFits = !post.narration || !voiceProblem(post.narration);
   const voiceCost = Math.max(1, Math.ceil((scriptText(script).length * VIDEO.voiceMicroUsdPerCharacter) / 10_000));
   const address = `/api/admin/ai-team/videos/${post.id}`;
   // The address changes with the file, so a browser never shows an earlier attempt.
@@ -66,7 +68,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
       <p className="ait-facts" style={{ marginTop: -8, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
         <Badge tone={badge.tone}>{badge.label}</Badge>
         <span>
-          Script written by {who(post.createdBy)} · {dateTime(post.createdAt)}
+          Script started by {who(post.createdBy)} · {dateTime(post.createdAt)}
           {post.approvedAt && (
             <>
               {" "}
@@ -115,7 +117,18 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
           <Notice tone="warn">
             <span>
               {Object.hasOwn(NOT_MADE, post.note ?? "") ? NOT_MADE[post.note as keyof typeof NOT_MADE] : "The video was not made."}{" "}
-              {task && post.note !== "file_deleted" && <Link href={`/admin/ai-team/tasks/${task.id}`}>See what happened in the task</Link>}
+              {task && post.note === "no_file" && <Link href={`/admin/ai-team/tasks/${task.id}`}>See what happened in the task</Link>}
+            </span>
+          </Notice>
+        </div>
+      )}
+
+      {post.state === "ready" && post.note === ENDED_EARLY && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="warn">
+            <span>
+              The task ended before the AI employee said it had finished: it reached its spending limit, or was stopped. This is the video it had handed in by then. It passed the checks on the file, but it may not be the last version it meant to
+              make. {task && <Link href={`/admin/ai-team/tasks/${task.id}`}>See what happened in the task</Link>}
             </span>
           </Notice>
         </div>
@@ -265,7 +278,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
         </Card>
       )}
 
-      {(post.state === "not_made" || post.state === "ready") && mayAct && (
+      {(post.state === "not_made" || post.state === "ready") && mayAct && voiceFits && (
         <Card title="Make it again" style={{ marginTop: 18 }}>
           {ready?.ok ? (
             <>

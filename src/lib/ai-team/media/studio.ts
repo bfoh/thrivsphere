@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { aiMediaAssets, aiMediaPosts, aiTasks, type AiRemoteFile } from "@/db/schema";
 import type { Db } from "../context";
 import { OPEN_STATES, mayUse, type ToolSettings } from "../rules";
@@ -124,7 +124,9 @@ export async function releaseTaskFiles(deps: Pick<Deps, "db" | "runtime">, taskI
   const [post] = await deps.db.select({ id: aiMediaPosts.id, sessionFiles: aiMediaPosts.sessionFiles }).from(aiMediaPosts).where(eq(aiMediaPosts.videoTaskId, taskId)).limit(1);
   if (!post?.sessionFiles?.length) return 0;
   for (const f of post.sessionFiles) await deps.runtime.deleteFile(f.fileId);
-  await deps.db.update(aiMediaPosts).set({ sessionFiles: null }).where(eq(aiMediaPosts.id, post.id));
+  // Forgotten only once they are gone, and only while the video still points to this task: a new
+  // attempt is not started until this has been done (posts.ts), so nothing newer can be wiped.
+  await deps.db.update(aiMediaPosts).set({ sessionFiles: null }).where(and(eq(aiMediaPosts.id, post.id), eq(aiMediaPosts.videoTaskId, taskId)));
   return post.sessionFiles.length;
 }
 
@@ -139,8 +141,17 @@ export async function releaseLeftovers(deps: Pick<Deps, "db" | "runtime">): Prom
     .from(aiMediaPosts)
     .innerJoin(aiTasks, eq(aiTasks.id, aiMediaPosts.videoTaskId))
     .where(and(isNotNull(aiMediaPosts.sessionFiles), notInArray(aiTasks.state, OPEN_STATES)))
+    // The longest waiting first, so one the provider keeps refusing does not hold the rest back for ever.
+    .orderBy(asc(aiMediaPosts.updatedAt))
     .limit(10);
   let released = 0;
-  for (const { taskId } of left) if (taskId) released += await releaseTaskFiles(deps, taskId);
+  for (const { taskId } of left) {
+    if (!taskId) continue;
+    try {
+      released += await releaseTaskFiles(deps, taskId);
+    } catch (err) {
+      console.error("[ai-team] could not delete a video task's files at the provider", { taskId, err });
+    }
+  }
   return released;
 }

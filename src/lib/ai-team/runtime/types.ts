@@ -29,8 +29,8 @@ export type EmployeeSpec = {
 /** A file given to a session before it starts. It is read-only there, at /mnt/session/uploads/ and its name. */
 export type SessionFile = { name: string; fileId: string };
 
-/** A file a session wrote to its outputs folder, /mnt/session/outputs/. */
-export type OutputFile = { id: string; name: string; bytes: number };
+/** A file a session wrote to its outputs folder, /mnt/session/outputs/. `madeAt` is when, in milliseconds, or 0 when the provider does not say. */
+export type OutputFile = { id: string; name: string; bytes: number; madeAt: number };
 
 /** A tool as the model sees it. Calling it only ever asks this application to act. */
 export type RemoteTool = { name: string; description: string; inputSchema: Record<string, unknown> };
