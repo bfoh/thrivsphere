@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { aiEmployees, aiReports, aiTasks, users, type AiReportBody } from "@/db/schema";
 import { nameOf } from "./person-name";
@@ -92,6 +92,48 @@ export function unreadReports(userId: string) {
     .where(and(eq(aiReports.forUser, userId), isNull(aiReports.readAt)))
     .orderBy(desc(aiReports.createdAt))
     .limit(10);
+}
+
+/** How many reports written for one person they have not opened yet. Shown beside "Reports" in the area's own menu. */
+export async function unreadReportCount(userId: string): Promise<number> {
+  const [row] = await getDb()
+    .select({ n: sql<number>`count(*)::int` })
+    .from(aiReports)
+    .where(and(eq(aiReports.forUser, userId), isNull(aiReports.readAt)));
+  return row?.n ?? 0;
+}
+
+/** Most reports the list shows. */
+export const REPORTS_SHOWN = 200;
+
+/**
+ * Every report that was filed, newest first. A trial files nothing, so none is here.
+ *
+ * A summary holds figures about the business, so it is for the person it was written for and for
+ * whoever may manage the AI team. Everyone else sees that it exists, without its title.
+ */
+export async function reportList(viewer: { userId: string; mayManage: boolean }) {
+  const rows = await getDb()
+    .select({
+      id: aiReports.id,
+      kind: aiReports.kind,
+      title: aiReports.title,
+      employee: aiEmployees.name,
+      taskId: aiReports.taskId,
+      forUser: aiReports.forUser,
+      forName: nameOf(users),
+      createdAt: aiReports.createdAt,
+      readAt: aiReports.readAt,
+    })
+    .from(aiReports)
+    .innerJoin(aiEmployees, eq(aiEmployees.id, aiReports.employeeId))
+    .leftJoin(users, eq(users.id, aiReports.forUser))
+    .orderBy(desc(aiReports.createdAt))
+    .limit(REPORTS_SHOWN + 1);
+  return rows.map(({ title, ...row }) => {
+    const mayRead = row.kind !== "summary" || viewer.mayManage || row.forUser === viewer.userId;
+    return { ...row, mayRead, title: mayRead ? title : null, mine: row.forUser === viewer.userId };
+  });
 }
 
 /** The person a report was written for has opened it. Recorded once. */

@@ -102,6 +102,7 @@ export default async function GuidePage() {
           { lead: "A blog draft goes to the blog as a draft, marked as an AI draft.", more: "It goes through the same review as any post. Read it, open each source, and send it for review. Nobody approves their own post." },
           { lead: "A findings report quotes each passage word for word from the page.", more: "It changes nothing on the website. Decide what to do with each finding yourself." },
           { lead: "In a summary, every figure is the system's own.", more: "The AI employee writes the words around the figures. It cannot type a number of its own." },
+          { lead: "Every report is listed under Reports.", more: <>Open <Link href={`${BASE}/reports`}>Reports</Link> to find one again. A summary can be opened only by the person it was written for and the founder.</> },
           { lead: "Read an AI employee's own account as its opinion.", more: "The record is the step-by-step list on the task's page, which the system writes." },
           { lead: "Once a week, read two or three finished tasks for each AI employee from start to end.", more: <>The counts on <Link href={`${BASE}/activity`}>Activity and cost</Link> say how much was done and what it cost, not how good it was.</> },
         ]}
