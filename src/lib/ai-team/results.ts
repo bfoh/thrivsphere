@@ -6,8 +6,13 @@ import { hostOf, isTrustedHost, reviewProblems, type BlogContent } from "@/lib/b
 import { TRIAL } from "./config";
 import type { Db } from "./context";
 import { Mp4Error, formatProblems, readMp4 } from "./media/mp4";
+import { captionProblems } from "./media/captions";
+import { scriptHash, scriptProblems } from "./media/script";
 import type { FileStore } from "./media/store";
+import { scriptFacts } from "./media/write";
 import { isKeptReport, reportCheckedLine, type KeptReport } from "./reports";
+import { isKeptScripts, keptScripts, type KeptScript, type KeptScripts } from "./results-kept";
+import { approvedKit } from "./tools/brand-kit";
 import { totalsHanded } from "./tools/business-totals";
 import { draftText } from "./tools/file-blog-draft";
 import { isPublicPage, pagesRead } from "./tools/public-pages";
@@ -22,17 +27,20 @@ import { isPublicPage, pagesRead } from "./tools/public-pages";
  * What a filed result is, read from the reference a tool recorded: `table:id`. A test run files
  * nothing: its reference names the run's own task, where what it would have filed is kept.
  */
-export function resultOf(ref: string | null): { kind: "blog_draft" | "report" | "video" | "trial"; id: string } | null {
+export function resultOf(ref: string | null): { kind: "blog_draft" | "report" | "video" | "script" | "trial"; id: string } | null {
   const [table, id] = (ref ?? "").split(":");
   if (!/^[0-9a-f-]{36}$/i.test(id ?? "")) return null;
   if (table === "blog_posts") return { kind: "blog_draft", id: id! };
   if (table === "ai_reports") return { kind: "report", id: id! };
   if (table === "ai_media_files") return { kind: "video", id: id! };
+  if (table === "ai_media_posts") return { kind: "script", id: id! };
   return table === TRIAL.ref ? { kind: "trial", id: id! } : null;
 }
 
-/** What a test run would have filed, as it was kept with the run: a blog draft or a report. Null when it kept nothing readable. */
-export async function trialContent(db: Db, taskId: string): Promise<BlogContent | KeptReport | null> {
+/** What a test run would have filed, as it was kept with the run: a blog draft, a report or video scripts. Null when it kept nothing readable. */
+export async function trialContent(db: Db, taskId: string): Promise<BlogContent | KeptReport | KeptScripts | null> {
+  const videoScripts = await keptScripts(db, taskId);
+  if (videoScripts.length) return { videoScripts };
   const [kept] = await db
     .select({ body: aiTaskContent.body })
     .from(aiTaskContent)
@@ -112,14 +120,38 @@ async function videoCheckedLine(db: Db, store: FileStore | undefined, ref: strin
   return `A video was handed in · ${row.file.width} by ${row.file.height}, ${seconds} seconds, the format every platform takes · as long as the approved voice · the stored file matches its record`;
 }
 
+/** Scripts put through every check again, from what is stored: the script's rules and those of the words to post with it. Null when one fails. */
+async function scriptsCheckedLine(db: Db, scripts: KeptScript[], lead: (n: number) => string): Promise<string | null> {
+  if (!scripts.length) return null;
+  const [facts, kit] = await Promise.all([scriptFacts(db), approvedKit(db)]);
+  for (const { script, captions } of scripts) if (scriptProblems(script, facts).length || captionProblems(captions, { ...facts, hashtags: kit.hashtags }).length) return null;
+  return `${lead(scripts.length)} · the wording checks passed · with words to post for each platform`;
+}
+
+/** Every script one task put on the Videos page. The task's own reference has to name one of them, and each has to be the script its fingerprint says. */
+async function proposedLine(db: Db, ref: string, id: string): Promise<string | null> {
+  const [task] = await db
+    .select({ id: aiTasks.id, filedAs: aiTasks.resultRef, dryRun: aiTasks.dryRun })
+    .from(aiMediaPosts)
+    .innerJoin(aiTasks, eq(aiTasks.id, aiMediaPosts.proposedByTask))
+    .where(eq(aiMediaPosts.id, id))
+    .limit(1);
+  if (!task || task.filedAs !== ref || task.dryRun) return null;
+  const posts = await db.select({ script: aiMediaPosts.script, hash: aiMediaPosts.scriptHash, captions: aiMediaPosts.captions }).from(aiMediaPosts).where(eq(aiMediaPosts.proposedByTask, task.id));
+  if (posts.some((p) => !p.captions || scriptHash(p.script) !== p.hash)) return null;
+  return scriptsCheckedLine(db, posts.map((p) => ({ script: p.script, captions: p.captions! })), (n) => (n === 1 ? "A video script was put forward" : `${n} video scripts were put forward`));
+}
+
 /** The line shown under a checked result, or null when it cannot be confirmed. `store` is where videos are kept: without it a video cannot be confirmed. */
 export async function verifyResult(db: Db, ref: string, store?: FileStore): Promise<string | null> {
   const result = resultOf(ref);
   if (!result) return null;
   if (result.kind === "video") return videoCheckedLine(db, store, ref, result.id);
+  if (result.kind === "script") return proposedLine(db, ref, result.id);
   if (result.kind === "trial") {
     const kept = await trialContent(db, result.id);
     if (!kept) return null;
+    if (isKeptScripts(kept)) return scriptsCheckedLine(db, kept.videoScripts, (n) => `Nothing was filed: ${n === 1 ? "the script was" : `${n} scripts were`} checked and kept with this task`);
     if (isKeptReport(kept)) return reportCheckedLine(kept.report, await keptWith(db, result.id), isPublicPage, REPORT_LEAD[kept.report.kind].trial);
     return checkedLine(kept, "Nothing was filed: the draft was checked and kept with this task");
   }

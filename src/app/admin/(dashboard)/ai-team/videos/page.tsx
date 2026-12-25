@@ -15,7 +15,7 @@ import { firstName } from "@/lib/dashboard";
 export const metadata: Metadata = { title: "AI team videos", robots: { index: false, follow: false } };
 
 /**
- * Every video: a script a person wrote, and, once it is approved, the video an AI employee made
+ * Every video: a script, written by a person or put forward by an AI employee, and, once a person approves it, the video an AI employee made
  * from it. Nothing here is posted anywhere. A finished video is a file to watch and download.
  */
 export default async function VideosPage() {
@@ -58,7 +58,7 @@ export default async function VideosPage() {
             <table className="adm-table" data-stack>
               <thead>
                 <tr>
-                  {["Video", "Where it is", "Script started by", "Last changed"].map((h) => (
+                  {["Video", "Where it is", "Script by", "Last changed"].map((h) => (
                     <th key={h} scope="col">
                       {h}
                     </th>
@@ -76,7 +76,7 @@ export default async function VideosPage() {
                       <td data-label="Where it is">
                         <Badge tone={badge.tone}>{badge.label}</Badge>
                       </td>
-                      <td data-label="Script started by">{v.createdBy === actor.userId ? "You" : (firstName(v.writtenBy) ?? "Someone who has left")}</td>
+                      <td data-label="Script by">{v.proposedBy ? `${v.proposedBy}, an AI employee` : v.createdBy === actor.userId ? "You" : (firstName(v.writtenBy) ?? "Someone who has left")}</td>
                       <td data-label="Last changed">{dateTime(v.updatedAt)}</td>
                     </tr>
                   );

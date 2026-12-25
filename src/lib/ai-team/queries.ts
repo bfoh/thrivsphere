@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
-import { aiEmployees, aiEmployeeVersions, aiMediaFiles, aiRequests, aiTaskContent, aiTasks, aiTaskSteps, aiTestRuns, aiUsage, blogPosts, users } from "@/db/schema";
+import { aiEmployees, aiEmployeeVersions, aiMediaFiles, aiMediaPosts, aiRequests, aiTaskContent, aiTasks, aiTaskSteps, aiTestRuns, aiUsage, blogPosts, users } from "@/db/schema";
 import { STAFF_ROLES, can, type Capability } from "@/lib/authz";
 import { LEDGER_FEATURE, VIDEO } from "./config";
 import { WITHHELD, handedFigures, mayReadWords, type Viewer } from "./figures-access";
@@ -12,6 +12,7 @@ import { reportLink, type ResultLink } from "./report-page";
 import { isKeptReport } from "./reports";
 import { STOP_ASKED } from "./requests";
 import { resultOf, trialContent } from "./results";
+import { isKeptScripts, keptScriptsText } from "./results-kept";
 import { OPEN_STATES, isFinished, mayUse, monthStart } from "./rules";
 import { readSettings } from "./settings";
 import { teamSpend } from "./spend";
@@ -277,6 +278,14 @@ async function resultLink(ref: string | null): Promise<ResultLink | null> {
     const [file] = await getDb().select({ postId: aiMediaFiles.postId }).from(aiMediaFiles).where(eq(aiMediaFiles.id, result.id)).limit(1);
     return file ? { href: `/admin/ai-team/videos/${file.postId}`, label: "Open the video", note: "Watch it with the sound on before you use it. Nothing has been posted anywhere." } : null;
   }
+  if (result.kind === "script") {
+    const [post] = await getDb().select({ taskId: aiMediaPosts.proposedByTask }).from(aiMediaPosts).where(eq(aiMediaPosts.id, result.id)).limit(1);
+    if (!post) return null;
+    // A task can put forward more than one: then the list is the place to read them.
+    const [count] = post.taskId ? await getDb().select({ n: sql<number>`count(*)::int` }).from(aiMediaPosts).where(eq(aiMediaPosts.proposedByTask, post.taskId)) : [];
+    const n = count?.n ?? 1;
+    return { href: n > 1 ? "/admin/ai-team/videos" : `/admin/ai-team/videos/${result.id}`, label: n > 1 ? `Read the ${n} scripts` : "Read the script", note: "Nothing has been made or posted. A video is made only from a script a person approves." };
+  }
   // A report, or what a trial would have filed where that was a report: read on the report page.
   if (result.kind !== "blog_draft") return reportLink({ kind: result.kind, id: result.id });
   const [post] = await getDb().select({ id: blogPosts.id }).from(blogPosts).where(eq(blogPosts.id, result.id)).limit(1);
@@ -292,6 +301,7 @@ async function wouldHaveDrafted(ref: string | null) {
   if (result?.kind !== "trial") return null;
   const kept = await trialContent(getDb(), result.id);
   if (!kept || isKeptReport(kept)) return null;
+  if (isKeptScripts(kept)) return { title: kept.videoScripts.map((v) => v.script.title).join(" · "), excerpt: null, body: keptScriptsText(kept), sources: [] };
   return { title: kept.title, excerpt: kept.excerpt, body: kept.body, sources: kept.sources.map((s) => ({ title: s.title, url: s.url ?? null })) };
 }
 

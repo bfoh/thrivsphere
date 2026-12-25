@@ -12,6 +12,7 @@ import { TRIAL } from "../config";
 import { reportText, type KeptReport } from "../reports";
 import { retention } from "../rules";
 import { RESEARCH_KEPT } from "./research";
+import { isKeptScripts, keptScriptsText, type KeptScripts } from "../results-kept";
 import { defineTool } from "./types";
 
 const sameAddress = (url: string) => url.trim().replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
@@ -37,8 +38,8 @@ async function researched(db: Db, taskId: string): Promise<Set<string>> {
  * Everything in a draft that a reader would see, as one text, for the personal-details check. What a
  * test run kept may be a report instead of a draft: saved tests judge either by the text a reader would see.
  */
-export const draftText = (c: BlogContent | KeptReport) =>
-  "report" in c ? reportText(c.report) : [c.title, c.excerpt, c.metaDescription ?? "", c.body, ...c.sources.map((s) => `${s.title} ${s.publisher ?? ""}`)].join("\n");
+export const draftText = (c: BlogContent | KeptReport | KeptScripts) =>
+  isKeptScripts(c) ? keptScriptsText(c) : "report" in c ? reportText(c.report) : [c.title, c.excerpt, c.metaDescription ?? "", c.body, ...c.sources.map((s) => `${s.title} ${s.publisher ?? ""}`)].join("\n");
 
 /** The website's own address. A draft may link to its pages without listing them as sources. */
 const OWN_HOST = "thrivsphere.org";

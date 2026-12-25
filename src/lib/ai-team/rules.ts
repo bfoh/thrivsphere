@@ -102,7 +102,7 @@ export type ToolFacts = {
 };
 
 /** What a tool changes when what it writes is read by other people, or by a later task that someone else gave. */
-const READ_BY_OTHERS = new Set(["files_draft", "files_report", "own_notes", "files_video"]);
+const READ_BY_OTHERS = new Set(["files_draft", "files_report", "own_notes", "files_video", "files_script"]);
 
 /**
  * Why a set of tool settings may not be saved. Empty when it may.

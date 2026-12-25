@@ -1,0 +1,1 @@
+ALTER TABLE "ai_media_posts" ADD COLUMN "captions" jsonb;

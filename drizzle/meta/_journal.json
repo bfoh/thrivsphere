@@ -218,6 +218,13 @@
       "when": 1798192177539,
       "tag": "0030_app_phone_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798219819727,
+      "tag": "0031_ai_media_captions",
+      "breakpoints": true
     }
   ]
 }

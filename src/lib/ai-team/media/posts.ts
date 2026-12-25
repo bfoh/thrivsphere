@@ -1,6 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne } from "drizzle-orm";
-import { aiEmployeeVersions, aiEmployees, aiMediaFiles, aiMediaPosts, aiTasks, aiUsage, pricePlans, type AiNarration } from "@/db/schema";
-import { brand, team } from "@/data/site";
+import { aiEmployeeVersions, aiEmployees, aiMediaFiles, aiMediaPosts, aiTasks, aiUsage, type AiNarration } from "@/db/schema";
 import { giveTask, limitProblem } from "../assign";
 import { LEDGER_FEATURE, VIDEO } from "../config";
 import type { Db } from "../context";
@@ -8,10 +7,13 @@ import { isFinished, mayUse, type TaskState } from "../rules";
 import { readSettings } from "../settings";
 import { FORMAT } from "./mp4";
 import { NarrationError, narrate, type Voice } from "./narration";
-import { parseScript, scriptHash, scriptProblems, type MediaScript, type ScriptFacts } from "./script";
+import { scriptHash, scriptProblems, type MediaScript } from "./script";
 import type { FileStore } from "./store";
 import { guideNames, studioAssets } from "./studio";
 import { TOOLS } from "../tools/registry";
+import { no, scriptFacts, type PostResult } from "./write";
+
+export { saveCaptions, scriptFacts, writeScript, type PostResult } from "./write";
 
 /**
  * A video, from its script to a file a person can download.
@@ -31,10 +33,6 @@ export type Post = typeof aiMediaPosts.$inferSelect;
 export type MediaFile = typeof aiMediaFiles.$inferSelect;
 
 export type PostDeps = { db: Db; now: () => Date; store: FileStore; voice: Voice | null; runtimeName: string };
-export type PostResult = { ok: true; id: string } | { ok: false; message: string; problems?: string[] };
-
-const no = (message: string, problems?: string[]): PostResult => ({ ok: false, message, problems });
-
 /** A code kept in `note` for a video that could not go on, and what a person is told for each. */
 export const NOT_MADE = {
   voice_failed: "The voice could not be made. Nothing else was started. Try again.",
@@ -59,14 +57,6 @@ export const KEEPS_ITS_VIDEO: TaskState[] = ["done", "failed", "stopped"];
 /** Why this take cannot be made into a video, if it cannot: a video has to be exactly as long as its voice, and has a longest length. */
 export const voiceProblem = (narration: Pick<AiNarration, "timings">): keyof typeof NOT_MADE | null => (narration.timings.seconds > FORMAT.mostSeconds ? "voice_too_long" : null);
 
-/** What the script checks need that only the system holds: the live prices, the published number, the team's names. */
-export async function scriptFacts(db: Db): Promise<ScriptFacts> {
-  const plans = await db.select({ amountPence: pricePlans.amountPence }).from(pricePlans).where(eq(pricePlans.active, true));
-  // A full name, and its first two words: enough to catch a person being named without refusing an ordinary word that is also a first name.
-  const people = team.flatMap((m) => [m.name, m.name.split(/\s+/).slice(0, 2).join(" ")]);
-  return { pricesPence: [...new Set(plans.map((p) => p.amountPence))], phone: brand.phone, people: [...new Set(people)] };
-}
-
 /** The AI employee a video's task is given to: one that is switched on and holds the ability to hand a video in. The longest-serving, if there are several. */
 export async function videoMaker(db: Db): Promise<{ id: string; name: string; taskBudgetCents: number; weeklyItemLimit: number; monthlyBudgetCents: number; guides: string[] } | null> {
   const rows = await db
@@ -87,37 +77,6 @@ export async function videoMaker(db: Db): Promise<{ id: string; name: string; ta
   if (!found) return null;
   const { id, name, taskBudgetCents, weeklyItemLimit, monthlyBudgetCents } = found;
   return { id, name, taskBudgetCents, weeklyItemLimit, monthlyBudgetCents, guides: guideNames(found.tools, TOOLS) };
-}
-
-const cleanBrief = (brief: string | undefined) => (brief ?? "").replace(/\r\n?/g, "\n").trim().slice(0, 2000) || null;
-
-/**
- * Write a new script, or change one that has not been approved yet. It is held to the script
- * checks first: one that breaks a rule is not stored, and the person is told each problem.
- */
-export async function writeScript(deps: Pick<PostDeps, "db" | "now">, by: string, input: unknown, opts: { postId?: string; brief?: string; proposedByTask?: string } = {}): Promise<PostResult> {
-  const parsed = parseScript(input);
-  if (!parsed.ok) return no(parsed.message);
-  const { script } = parsed;
-  const problems = scriptProblems(script, await scriptFacts(deps.db));
-  if (problems.length) return no("The script cannot be used as it stands.", problems);
-  const now = deps.now();
-  const values = { title: script.title, script, scriptHash: scriptHash(script), brief: cleanBrief(opts.brief), updatedAt: now };
-
-  if (opts.postId) {
-    // Only while it waits for approval. An approved script is fixed: the voice and the video are made from it.
-    const [changed] = await deps.db
-      .update(aiMediaPosts)
-      .set(values)
-      .where(and(eq(aiMediaPosts.id, opts.postId), eq(aiMediaPosts.state, "script")))
-      .returning({ id: aiMediaPosts.id });
-    return changed ? { ok: true, id: changed.id } : no("That script has already been approved or refused, so it can no longer be changed.");
-  }
-  const [made] = await deps.db
-    .insert(aiMediaPosts)
-    .values({ ...values, state: "script", createdBy: by, proposedByTask: opts.proposedByTask ?? null, createdAt: now })
-    .returning({ id: aiMediaPosts.id });
-  return { ok: true, id: made.id };
 }
 
 /** Refuse a script, with a reason in the person's own words. Nothing was made, so nothing is undone. */

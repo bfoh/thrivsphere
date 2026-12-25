@@ -1,5 +1,5 @@
 /**
- * Put the studio kit and the motion designer's guides where a video's task can use them.
+ * Put the studio kit and the media team's guides where their tasks can use them.
  *
  * A video is made on a sealed computer from a kit (the pages, type, pictures and recorder a video
  * is made with) and with written guides. Both are kept outside this repository. A task needs the
@@ -30,6 +30,7 @@ import { and, eq } from "drizzle-orm";
 import { aiMediaAssets } from "../src/db/schema";
 import { ENV } from "../src/lib/ai-team/config";
 import { STUDIO } from "../src/lib/ai-team/media/studio";
+import { SCRIPT_GUIDES } from "../src/lib/ai-team/tools/propose-video";
 import { MOTION_GUIDES } from "../src/lib/ai-team/tools/submit-video";
 
 const argv = process.argv.slice(2);
@@ -82,7 +83,7 @@ async function main() {
   const hash = kitHash(kit, files);
 
   const known = JSON.parse(readFileSync(guidesFile, "utf8")) as Record<string, { id?: unknown; hash?: unknown } | undefined>;
-  const guides = MOTION_GUIDES.map((name) => ({ name, id: known[name]?.id, hash: known[name]?.hash }));
+  const guides = [...new Set([...MOTION_GUIDES, ...SCRIPT_GUIDES])].map((name) => ({ name, id: known[name]?.id, hash: known[name]?.hash }));
   const bad = guides.filter((g) => typeof g.id !== "string" || !/^skill_[A-Za-z0-9]+$/.test(g.id));
   if (bad.length) stop(`The guides' ids file has no usable id for: ${bad.map((g) => g.name).join(", ")}. Put those guides at the provider first. Nothing was done.`);
 

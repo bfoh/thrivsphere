@@ -13,12 +13,14 @@ import { getScript } from "./get-script";
 import { readNotes, saveNote } from "./notes";
 import { listPostTitles } from "./post-titles";
 import { proposeRule } from "./propose-rule";
+import { proposeVideo } from "./propose-video";
 import { getPublicPage, listPublicPages } from "./public-pages";
 import { research } from "./research";
 import { getServiceFacts } from "./service-facts";
 import { submitResult } from "./submit-result";
 import { submitVideo } from "./submit-video";
 import type { ToolDef } from "./types";
+import { listVideos } from "./video-list";
 
 /** Every tool this system has. Each later phase adds its own here and nowhere else. */
 export const TOOLS: ToolDef[] = [
@@ -35,6 +37,9 @@ export const TOOLS: ToolDef[] = [
   // The report writer.
   getBusinessTotals,
   fileSummary,
+  // The social media manager.
+  listVideos,
+  proposeVideo,
   // The motion designer.
   getScript,
   submitVideo,

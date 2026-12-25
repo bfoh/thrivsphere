@@ -79,7 +79,8 @@ export const scriptInput = z.object({
  * word. They are taken out of everything a script holds.
  */
 const UNSEEN = /[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
-const seen = (text: string) => text.replace(UNSEEN, "");
+export const withoutUnseen = (text: string) => text.replace(UNSEEN, "");
+const seen = withoutUnseen;
 
 /** Line breaks and runs of spaces as one space, and the curly apostrophe as the plain one, so that one wording has one spelling. */
 const tidy = (text: string) => seen(text).replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").trim();
@@ -260,7 +261,7 @@ function namesAPerson(text: string, facts: ScriptFacts): boolean {
 }
 
 /** Why one piece of wording may not be used. Empty when it may. */
-function wordingProblems(written: string, facts: ScriptFacts): string[] {
+export function wordingProblems(written: string, facts: ScriptFacts): string[] {
   const out: string[] = [];
   const text = readable(written);
   const open = FIXED.reduce((t, fixed) => t.replace(fixed, " "), text);
@@ -288,7 +289,7 @@ function wordingProblems(written: string, facts: ScriptFacts): string[] {
  * heard or shown, so the advertising rules do not apply to it. But it is sent to the model with
  * the rest of the script, so it may hold nothing about a person and no address to go to.
  */
-function noteProblems(written: string, facts: ScriptFacts): string[] {
+export function noteProblems(written: string, facts: ScriptFacts): string[] {
   const out: string[] = [];
   const text = readable(written);
   if (/@/.test(text)) out.push(`holds an "@". A note names and tags no one, and gives no email address.`);

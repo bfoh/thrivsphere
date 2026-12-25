@@ -67,6 +67,7 @@ const DID_IN_TRIAL: Record<string, string> = {
   file_blog_draft: "Wrote a blog draft in a trial or test run. Nothing was filed.",
   file_findings: "Wrote a findings report in a trial or test run. Nothing was filed.",
   file_summary: "Wrote a summary in a trial or test run. Nothing was filed.",
+  propose_video: "Wrote a video script in a trial or test run. Nothing was put on the Videos page.",
   save_note: "Went to keep a working note in a trial or test run. Nothing was kept.",
   propose_rule: "Went to propose a rule in a trial or test run. Nothing was proposed.",
   ask_person: "Went to ask a person a question in a trial or test run. Nobody was asked.",

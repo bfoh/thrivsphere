@@ -5,6 +5,7 @@ import { approveScriptAction, continueVideoAction, makeAgainAction, mixVideoActi
 import { ActionButton } from "@/components/admin/ai-team/ActionButton";
 import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { AutoRefresh } from "@/components/admin/ai-team/AutoRefresh";
+import { Captions, CaptionsForm } from "@/components/admin/ai-team/Captions";
 import { Fold } from "@/components/admin/ai-team/parts";
 import { ApproveScriptForm, RefuseScriptForm } from "@/components/admin/ai-team/ScriptForm";
 import { Badge, Card, Notice } from "@/components/admin/ui";
@@ -45,7 +46,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_media_posts", entityId: id, detail: "opened an AI team video" });
   const [stop, video] = await Promise.all([stopState(), videoView(id, new Date())]);
   if (!video) notFound();
-  const { post, file, task } = video;
+  const { post, file, task, proposal } = video;
   const { script } = post;
   const mayAct = can(actor, "aiteam:assign");
   const badge = VIDEO_BADGE[post.state] ?? { label: post.state, tone: "neutral" as const };
@@ -68,7 +69,14 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
       <p className="ait-facts" style={{ marginTop: -8, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
         <Badge tone={badge.tone}>{badge.label}</Badge>
         <span>
-          Script started by {who(post.createdBy)} · {dateTime(post.createdAt)}
+          {proposal ? (
+            <>
+              Script by {proposal.employee}, an AI employee, in <Link href={`/admin/ai-team/tasks/${proposal.taskId}`}>a task</Link> given by {who(post.createdBy)}
+            </>
+          ) : (
+            <>Script started by {who(post.createdBy)}</>
+          )}{" "}
+          · {dateTime(post.createdAt)}
           {post.approvedAt && (
             <>
               {" "}
@@ -251,6 +259,17 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
           )}
         </dl>
       </Card>
+
+      {post.state !== "refused" && (post.captions || mayAct) && (
+        <Card title="The words to post with it" subtitle="For you to copy when you post the video. They are no part of what you approve, so you can change them at any time." style={{ marginTop: 18 }}>
+          {post.captions ? <Captions captions={post.captions} /> : <p className="ait-facts" style={{ marginTop: 0 }}>None written yet.</p>}
+          {mayAct && (
+            <Fold summary={post.captions ? "Change these words" : "Write them"} style={{ marginTop: 16 }}>
+              <CaptionsForm id={post.id} captions={post.captions} />
+            </Fold>
+          )}
+        </Card>
+      )}
 
       {post.state === "script" && mayAct && (
         <Card title="Approve this script" style={{ marginTop: 18 }}>

@@ -9,7 +9,7 @@ import type { OutputFile } from "../runtime/types";
 export type DataClass = "task" | "brand" | "service_facts" | "public_pages" | "business_totals" | "lessons" | "trusted_web";
 
 /** What a tool can change. `nothing` covers a tool that only reads or reports on its own task. */
-export type Changes = "nothing" | "raises_request" | "files_draft" | "files_report" | "own_notes" | "files_video";
+export type Changes = "nothing" | "raises_request" | "files_draft" | "files_report" | "own_notes" | "files_video" | "files_script";
 
 /** What a task's own computer has written to its outputs folder, and the way to fetch one of those files. */
 export type TaskOutputs = { list(): Promise<OutputFile[]>; fetch(file: OutputFile, maxBytes: number): Promise<Buffer> };

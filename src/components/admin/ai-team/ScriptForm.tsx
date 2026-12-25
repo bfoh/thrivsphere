@@ -25,7 +25,7 @@ export type ScriptFormProps = {
 const spokenWords = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 /** An error from the server: the first line says what happened, and each line after it is one problem. */
-function Problems({ message }: { message: string }) {
+export function Problems({ message }: { message: string }) {
   const [first, ...rest] = message.split("\n");
   return (
     <Notice tone="danger" live>

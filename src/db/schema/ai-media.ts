@@ -1,4 +1,5 @@
 import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { MediaCaptions } from "../../lib/ai-team/media/captions";
 import type { Timings } from "../../lib/ai-team/media/narration";
 import type { MediaScript } from "../../lib/ai-team/media/script";
 import { aiTasks } from "./ai-team";
@@ -64,6 +65,8 @@ export const aiMediaPosts = pgTable(
     script: jsonb("script").$type<MediaScript>().notNull(),
     /** Of the script as it stands. Approval records this, and the voice and the video are made from the script that has it. */
     scriptHash: text("script_hash").notNull(),
+    /** The words to post with the video, for each platform. No part of what is approved: the video is made without them. */
+    captions: jsonb("captions").$type<MediaCaptions>(),
     state: text("state").notNull().default("script"),
     /** Why it was refused or could not be made. A fixed code, or a person's own words for a refusal. */
     note: text("note"),

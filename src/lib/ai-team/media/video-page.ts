@@ -2,7 +2,7 @@ import "server-only";
 
 import { desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { aiMediaPosts, aiTasks, users } from "@/db/schema";
+import { aiEmployees, aiMediaPosts, aiTasks, users } from "@/db/schema";
 import { nameOf } from "../person-name";
 import { settleVideo, shownFile, type MediaFile, type Post } from "./posts";
 
@@ -10,14 +10,16 @@ import { settleVideo, shownFile, type MediaFile, type Post } from "./posts";
 
 export const VIDEOS_SHOWN = 100;
 
-export type VideoRow = { id: string; title: string; state: string; createdBy: string | null; writtenBy: string | null; updatedAt: Date };
+export type VideoRow = { id: string; title: string; state: string; createdBy: string | null; writtenBy: string | null; /** The AI employee that put it forward, if one did. */ proposedBy: string | null; updatedAt: Date };
 
 /** Every video, the most recently changed first. One more than is shown, so the page can say when there are older ones. */
 export function videoList(): Promise<VideoRow[]> {
   return getDb()
-    .select({ id: aiMediaPosts.id, title: aiMediaPosts.title, state: aiMediaPosts.state, createdBy: aiMediaPosts.createdBy, writtenBy: nameOf(users), updatedAt: aiMediaPosts.updatedAt })
+    .select({ id: aiMediaPosts.id, title: aiMediaPosts.title, state: aiMediaPosts.state, createdBy: aiMediaPosts.createdBy, writtenBy: nameOf(users), proposedBy: aiEmployees.name, updatedAt: aiMediaPosts.updatedAt })
     .from(aiMediaPosts)
     .leftJoin(users, eq(users.id, aiMediaPosts.createdBy))
+    .leftJoin(aiTasks, eq(aiTasks.id, aiMediaPosts.proposedByTask))
+    .leftJoin(aiEmployees, eq(aiEmployees.id, aiTasks.employeeId))
     .orderBy(desc(aiMediaPosts.updatedAt))
     .limit(VIDEOS_SHOWN + 1);
 }
@@ -28,6 +30,8 @@ export type VideoView = {
   file: MediaFile | null;
   /** The task that is making it, or made it. */
   task: { id: string; state: string; stateReason: string | null } | null;
+  /** The AI employee that put the script forward, and the task it did so in. Null when a person wrote it. */
+  proposal: { taskId: string; employee: string } | null;
   /** Names of the people who wrote and approved the script, by their ids. */
   names: Map<string, string | null>;
 };
@@ -38,10 +42,11 @@ export async function videoView(id: string, now: Date): Promise<VideoView | null
   const post = await settleVideo({ db, now: () => now }, id);
   if (!post) return null;
   const people = [...new Set([post.createdBy, post.approvedBy].filter((p): p is string => !!p))];
-  const [file, tasks, named] = await Promise.all([
+  const [file, tasks, named, proposed] = await Promise.all([
     shownFile(db, post),
     post.videoTaskId ? db.select({ id: aiTasks.id, state: aiTasks.state, stateReason: aiTasks.stateReason }).from(aiTasks).where(eq(aiTasks.id, post.videoTaskId)).limit(1) : [],
     people.length ? db.select({ id: users.id, name: nameOf(users) }).from(users).where(inArray(users.id, people)) : [],
+    post.proposedByTask ? db.select({ taskId: aiTasks.id, employee: aiEmployees.name }).from(aiTasks).innerJoin(aiEmployees, eq(aiEmployees.id, aiTasks.employeeId)).where(eq(aiTasks.id, post.proposedByTask)).limit(1) : [],
   ]);
-  return { post, file, task: tasks[0] ?? null, names: new Map(named.map((p) => [p.id, p.name])) };
+  return { post, file, task: tasks[0] ?? null, proposal: proposed[0] ?? null, names: new Map(named.map((p) => [p.id, p.name])) };
 }

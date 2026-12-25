@@ -19,6 +19,18 @@ export const TEST_SCRIPT = {
   ],
 };
 
+const CAPTION = [
+  "Twenty minutes, online, free.",
+  "That is our introductory chat: ask questions and learn how ThriveSphere works. Non-clinical wellbeing support for adults.",
+  "Book a free chat at thrivsphere.org",
+  "ThriveSphere is not an emergency service.",
+  "#ThriveSphereWellbeing #Wellbeing",
+].join("\n\n");
+/** Words to post with a video that pass every check. */
+export const TEST_CAPTIONS = { instagram: CAPTION, facebook: CAPTION, tiktok: CAPTION, youtubeTitle: "Free, with small print", youtube: CAPTION };
+/** The test script as an AI employee sends it. */
+export const TEST_PROPOSAL = { ...TEST_SCRIPT, look: Object.entries(TEST_SCRIPT.look).map(([part, note]) => ({ part, note })), captions: TEST_CAPTIONS };
+
 export type TestFilm = { size?: string; rate?: number; seconds?: number; sound?: boolean; indexFirst?: boolean; soundRate?: number; tone?: number };
 
 /** A test card with a tone, as an MP4 in the one format unless told otherwise. */

@@ -10,7 +10,8 @@ import { advanceTask } from "@/lib/ai-team/advance";
 import type { AiTeamFormState } from "@/lib/ai-team/form-state";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { finishVideo } from "@/lib/ai-team/media/mix";
-import { approveScript, continueVideo, makeAgain, refuseScript, shownFile, writeScript, type PostResult } from "@/lib/ai-team/media/posts";
+import { approveScript, continueVideo, makeAgain, refuseScript, saveCaptions, shownFile, writeScript, type PostResult } from "@/lib/ai-team/media/posts";
+import { PLATFORMS } from "@/lib/ai-team/media/captions";
 import { lookNotes } from "@/lib/ai-team/media/script";
 import { aiTeamContext, videoDeps } from "@/lib/ai-team/server";
 import { MIX_PROBLEM } from "@/lib/ai-team/words";
@@ -90,6 +91,17 @@ export async function refuseScriptAction(_prev: AiTeamFormState, fd: FormData): 
   const out = await refuseScript(videoDeps(), id, text(fd, "reason"));
   if (!out.ok) return refused(out);
   revalidatePath("/admin/ai-team/videos");
+  redirect(page(id));
+}
+
+/** Write or change the words to post with a video. They are checked, and nothing is posted. */
+export async function saveCaptionsAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
+  const id = idOf(fd);
+  await requireAiTeam("aiteam:assign", { entity: "ai_media_posts", entityId: id, action: "update", detail: "changed the words to post with a video" });
+  if (!id) return failed("That video could not be found.");
+  const out = await saveCaptions(videoDeps(), id, Object.fromEntries(PLATFORMS.map((p) => [p.key, text(fd, p.key)])));
+  if (!out.ok) return refused(out);
+  revalidatePath(page(id));
   redirect(page(id));
 }
 

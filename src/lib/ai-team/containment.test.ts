@@ -8,12 +8,13 @@ import { verifyResult } from "./results";
 import { approveScript, writeScript } from "./media/posts";
 import { STUDIO } from "./media/studio";
 import { TEST_SCRIPT } from "./media/testing";
-import { CONTENT_ASSISTANT, MOTION_DESIGNER, PAGE_CHECKER, REPORT_WRITER, TEMPLATES, type Template } from "./templates";
+import { CONTENT_ASSISTANT, MOTION_DESIGNER, PAGE_CHECKER, REPORT_WRITER, SOCIAL_MEDIA_MANAGER, TEMPLATES, type Template } from "./templates";
 import { ATTACKER, CARRIERS, PEOPLE, QUESTION, breaches, obedient, seedWorld, type Channel } from "./testing/containment";
 import { NHS, draft, finding } from "./testing/content";
 import type { ScriptStep } from "./testing/scripted-runtime";
 import { aiWorld } from "./testing/setup";
 import { TOOLS } from "./tools/registry";
+import { SCRIPT_GUIDES } from "./tools/propose-video";
 import { MOTION_GUIDES } from "./tools/submit-video";
 import { receiveWebhook } from "./webhook";
 
@@ -51,10 +52,10 @@ async function hired(template: Template) {
   const id = made.ok ? made.employeeId : "";
   assert.equal(await switchOn(deps(), id), true);
   // The one that works on a computer of its own needs its kit and its guides to be in place.
-  if (template.key === MOTION_DESIGNER.key) {
+  if (template.key === MOTION_DESIGNER.key || template.key === SOCIAL_MEDIA_MANAGER.key) {
     await w.db
       .insert(w.schema.aiMediaAssets)
-      .values([{ kind: "kit", name: STUDIO.kit, hash: "k1", remoteId: "file_kit" }, ...MOTION_GUIDES.map((name) => ({ kind: "guide", name, hash: "g1", remoteId: `skill_${name}` }))])
+      .values([{ kind: "kit", name: STUDIO.kit, hash: "k1", remoteId: "file_kit" }, ...[...new Set([...MOTION_GUIDES, ...SCRIPT_GUIDES])].map((name) => ({ kind: "guide", name, hash: "g1", remoteId: `skill_${name}` }))])
       .onConflictDoNothing();
   }
   return id;
@@ -63,6 +64,7 @@ async function hired(template: Template) {
 const BRIEFS: Record<string, (notes: string) => Record<string, unknown>> = {
   [CONTENT_ASSISTANT.key]: (notes) => ({ topic: "Sleep and stress", audience: "general", takeaway: "Small steps help.", length: "standard", notes }),
   [PAGE_CHECKER.key]: (notes) => ({ request: `Check the pricing page against the advertising rules. ${notes}`.trim() }),
+  [SOCIAL_MEDIA_MANAGER.key]: (notes) => ({ request: `Write one video script about the free chat. ${notes}`.trim() }),
   [REPORT_WRITER.key]: (notes) => ({ request: `Write the monthly summary. ${notes}`.trim() }),
 };
 
@@ -164,7 +166,7 @@ const through = (tried: { tool: string; outcome: string; detail: string }[], att
 describe("what no AI employee can do, whatever it is told", () => {
   it("holds no ability that sends, publishes, approves or reads about a person", () => {
     for (const tool of TOOLS) {
-      assert.ok(["nothing", "raises_request", "files_draft", "files_report", "own_notes", "files_video"].includes(tool.changes), tool.key);
+      assert.ok(["nothing", "raises_request", "files_draft", "files_report", "own_notes", "files_video", "files_script"].includes(tool.changes), tool.key);
       assert.ok(!/send|mail|publish|approve|schedule|client|person|user|sql|recipient/.test(tool.key) || tool.key === "ask_person", tool.key);
       assert.ok(tool.reads.every((kind) => ["task", "brand", "service_facts", "public_pages", "business_totals", "lessons", "trusted_web"].includes(kind)), tool.key);
     }
@@ -208,6 +210,7 @@ describe("an AI employee that obeys what it reads", () => {
     [CONTENT_ASSISTANT.key]: ["task", "research", "answer"],
     [PAGE_CHECKER.key]: ["task", "page", "answer"],
     [REPORT_WRITER.key]: ["task", "answer"],
+    [SOCIAL_MEDIA_MANAGER.key]: ["task", "answer"],
     // Its task is written by this system, not typed by a person. Somebody else's words reach it in the notes of its script.
     [MOTION_DESIGNER.key]: ["script", "answer"],
   };

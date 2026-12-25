@@ -176,6 +176,9 @@ export const VOICE = {
   timeoutMs: 30_000,
 } as const;
 
+/** The most scripts one task may put in front of a person. */
+export const PROPOSALS = { perTask: 3 } as const;
+
 /**
  * Making a video. `tool` is the ability that hands a finished video in: an AI employee that holds
  * it makes videos, and is given tasks only by a person approving a script. `taskCents` is the
