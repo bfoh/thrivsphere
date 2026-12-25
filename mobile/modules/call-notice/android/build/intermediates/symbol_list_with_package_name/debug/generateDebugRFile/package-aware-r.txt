@@ -1,2 +1,0 @@
-org.thrivsphere.callnotice
-drawable call_notice_mic

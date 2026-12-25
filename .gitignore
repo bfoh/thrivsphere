@@ -51,3 +51,6 @@ next-env.d.ts
 # background blur: copied out of node_modules before every build (scripts/copy-vision.mjs)
 /public/vision/*.js
 /public/vision/*.wasm
+
+# What Android builds leave inside our own app modules
+/mobile/modules/*/android/build/
