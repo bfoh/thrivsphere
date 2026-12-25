@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { refuseScriptAction, saveScriptAction } from "@/app/actions/ai-videos";
 import { FormField, Notice, field } from "@/components/admin/ui";
 import { initialAiTeamState } from "@/lib/ai-team/form-state";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const stack: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 18 };
 
@@ -150,9 +151,9 @@ export function ScriptForm({ script, max, least, pace }: ScriptFormProps) {
 
 /** Refuse a script, with the reason. Nothing was made, so nothing is undone. */
 export function RefuseScriptForm({ id }: { id: string }) {
-  const [state, action, pending] = useActionState(refuseScriptAction, initialAiTeamState);
+  const { state, pending, form } = useKeptEntries(refuseScriptAction, initialAiTeamState);
   return (
-    <form action={action} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <form {...form} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <input type="hidden" name="id" value={id} />
       <FormField label="Why are you refusing it?" htmlFor="v-reason" hint="Kept with the script.">
         <input id="v-reason" name="reason" type="text" required minLength={3} maxLength={500} style={field} />

@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { addShared, changeSharedAccess, createShared, findSharedMailboxes, removeShared, type MailActionState } from "@/app/actions/mail";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 /** The founder's controls for shared mailboxes. Every action is checked again on the server. */
 
@@ -139,7 +140,7 @@ export function AddSharedMailbox({ staff, me, domain }: { staff: Staff[]; me: st
   const [found, setFound] = React.useState<string[] | null>(null);
   const [looked, setLooked] = React.useState(idle);
   const [pending, start] = React.useTransition();
-  const [state, action, adding] = React.useActionState(async (prev: MailActionState, fd: FormData) => {
+  const { state, pending: adding, form } = useKeptEntries(async (prev: MailActionState, fd: FormData) => {
     const r = await addShared(prev, fd);
     if (r.status === "ok") {
       setFound(null);
@@ -171,7 +172,7 @@ export function AddSharedMailbox({ staff, me, domain }: { staff: Staff[]; me: st
   return (
     <div>
       {found ? (
-        <form action={action} className="mail-add">
+        <form {...form} className="mail-add">
           <div>
             <label className="adm-label" htmlFor="shared-address">
               Mailbox in Lark

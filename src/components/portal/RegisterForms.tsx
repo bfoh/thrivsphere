@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useActionState } from "react";
 import { PillButton } from "@/components/PillButton";
 import { Icon } from "@/components/icons";
 import {
@@ -12,6 +11,7 @@ import {
 } from "@/app/actions/onboarding";
 import { initialOnboardingState } from "@/lib/onboarding-state";
 import { CONSENT_ITEMS, SUPPORT_AREAS } from "@/lib/registration-words";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const label: React.CSSProperties = { fontSize: 13, fontWeight: 700, color: "var(--navy)" };
 const input: React.CSSProperties = {
@@ -94,11 +94,11 @@ function Field({
  * age and decides — the checkbox on its own would not be a gate.
  */
 export function AgeGateForm() {
-  const [state, action, pending] = useActionState(confirmAgeAndRegister, initialOnboardingState);
+  const { state, pending, form } = useKeptEntries(confirmAgeAndRegister, initialOnboardingState);
   const fe = state.fieldErrors ?? {};
 
   return (
-    <form action={action} className="card" style={{ padding: 30, display: "flex", flexDirection: "column", gap: 16 }}>
+    <form {...form} className="card" style={{ padding: 30, display: "flex", flexDirection: "column", gap: 16 }}>
       {state.status === "error" && !Object.keys(fe).length && <Banner message={state.message} />}
 
       <Field
@@ -137,11 +137,11 @@ export function AgeGateForm() {
 /* ---------------------------------------------------------------- step 2 */
 
 export function IntakeForm() {
-  const [state, action, pending] = useActionState(submitIntake, initialOnboardingState);
+  const { state, pending, form } = useKeptEntries(submitIntake, initialOnboardingState);
   const fe = state.fieldErrors ?? {};
 
   return (
-    <form action={action} className="card" style={{ padding: 30, display: "flex", flexDirection: "column", gap: 18 }}>
+    <form {...form} className="card" style={{ padding: 30, display: "flex", flexDirection: "column", gap: 18 }}>
       {state.status === "error" && !Object.keys(fe).length && <Banner message={state.message} />}
 
       <p
@@ -246,11 +246,11 @@ export function IntakeForm() {
 /* ---------------------------------------------------------------- step 3 */
 
 export function ConsentForm() {
-  const [state, action, pending] = useActionState(recordConsents, initialOnboardingState);
+  const { state, pending, form } = useKeptEntries(recordConsents, initialOnboardingState);
   const fe = state.fieldErrors ?? {};
 
   return (
-    <form action={action} className="card" style={{ padding: 30, display: "flex", flexDirection: "column", gap: 18 }}>
+    <form {...form} className="card" style={{ padding: 30, display: "flex", flexDirection: "column", gap: 18 }}>
       {state.status === "error" && <Banner message={state.message} />}
 
       <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6, color: "var(--ink)" }}>

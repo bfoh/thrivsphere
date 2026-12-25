@@ -5,21 +5,16 @@ import { useActionState } from "react";
 import { deleteDocument, uploadDocument } from "@/app/actions/documents";
 import { initialDocumentState } from "@/lib/document-state";
 import { DOCUMENT_CATEGORIES, MAX_UPLOAD_BYTES } from "@/lib/upload-rules";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", boxSizing: "border-box" };
 
 export function UploadDocumentForm({ clientId }: { clientId: string }) {
-  const [state, action, pending] = useActionState(uploadDocument, initialDocumentState);
-  const formRef = React.useRef<HTMLFormElement>(null);
-
-  React.useEffect(() => {
-    if (state.status === "ok") formRef.current?.reset();
-  }, [state]);
+  const { state, pending, form } = useKeptEntries(uploadDocument, initialDocumentState);
 
   return (
     <form
-      ref={formRef}
-      action={action}
+      {...form}
       style={{
         display: "flex", flexDirection: "column", gap: 11, padding: "16px 18px",
         borderRadius: 12, background: "rgba(79,168,168,0.07)", border: "1px solid rgba(79,168,168,0.25)",

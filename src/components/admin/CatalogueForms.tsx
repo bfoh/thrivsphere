@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { updatePricePlan, updateService } from "@/app/actions/catalogue";
 import { initialBookingState } from "@/lib/booking-state";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", width: "100%" };
 const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 800, color: "var(--navy)", display: "block", marginBottom: 5 };
@@ -22,11 +22,11 @@ export type EditablePlan = {
 
 /** One price plan, edited in place. */
 export function PlanForm({ plan }: { plan: EditablePlan }) {
-  const [state, action, pending] = useActionState(updatePricePlan, initialBookingState);
+  const { state, pending, form } = useKeptEntries(updatePricePlan, initialBookingState);
   const id = (field: string) => `${plan.slug}-${field}`;
 
   return (
-    <form action={action} style={{ display: "grid", gap: 12 }}>
+    <form {...form} style={{ display: "grid", gap: 12 }}>
       <input type="hidden" name="planId" value={plan.id} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
         <div style={{ gridColumn: "span 2" }}>
@@ -84,11 +84,11 @@ export type EditableService = {
 
 /** One service's wording, edited in place. */
 export function ServiceForm({ service }: { service: EditableService }) {
-  const [state, action, pending] = useActionState(updateService, initialBookingState);
+  const { state, pending, form } = useKeptEntries(updateService, initialBookingState);
   const id = (field: string) => `${service.slug}-${field}`;
 
   return (
-    <form action={action} style={{ display: "grid", gap: 12 }}>
+    <form {...form} style={{ display: "grid", gap: 12 }}>
       <input type="hidden" name="serviceId" value={service.id} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
         <div style={{ gridColumn: "span 2" }}>

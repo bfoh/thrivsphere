@@ -23,6 +23,7 @@ import {
   shouldShowCrisisGuidance,
 } from "@/lib/safeguarding-rules";
 import { Icon } from "@/components/icons";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", width: "100%", boxSizing: "border-box" };
 const errStyle: React.CSSProperties = { margin: "4px 0 0", fontSize: 12, fontWeight: 600, color: "var(--a-danger)" };
@@ -404,9 +405,9 @@ export function RaiseConcernForm({
 }
 
 export function CloseConcernForm({ concernId, clientId }: { concernId: string; clientId: string }) {
-  const [state, action, pending] = useActionState(closeConcern, initialSafeguardingState);
+  const { state, pending, form } = useKeptEntries(closeConcern, initialSafeguardingState);
   return (
-    <form action={action} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+    <form {...form} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
       <input type="hidden" name="concernId" value={concernId} />
       <input type="hidden" name="clientId" value={clientId} />
       <input name="outcome" placeholder="Outcome" style={{ ...input, flex: "1 1 240px", width: "auto" }} />
@@ -436,10 +437,10 @@ export function ClearFlagButton({ flagId, clientId }: { flagId: string; clientId
 }
 
 export function ReferralForm({ clientId }: { clientId: string }) {
-  const [state, action, pending] = useActionState(recordReferral, initialSafeguardingState);
+  const { state, pending, form } = useKeptEntries(recordReferral, initialSafeguardingState);
   const fe = state.fieldErrors ?? {};
   return (
-    <form action={action} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start", marginBottom: 14 }}>
+    <form {...form} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start", marginBottom: 14 }}>
       <input type="hidden" name="clientId" value={clientId} />
       <div style={{ flex: "1 1 200px" }}>
         <input name="organisationName" aria-label="Service referred to" placeholder="Service referred to" style={input} />
@@ -459,7 +460,7 @@ export function ReferralForm({ clientId }: { clientId: string }) {
 
 /** Amend a note. Supervisor-only; the original text is never altered. */
 export function AmendNoteForm({ noteId, clientId }: { noteId: string; clientId: string }) {
-  const [state, action, pending] = useActionState(amendNote, initialSafeguardingState);
+  const { state, pending, form } = useKeptEntries(amendNote, initialSafeguardingState);
   const [open, setOpen] = React.useState(false);
   const fe = state.fieldErrors ?? {};
 
@@ -475,7 +476,7 @@ export function AmendNoteForm({ noteId, clientId }: { noteId: string; clientId: 
   }
 
   return (
-    <form action={action} style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+    <form {...form} style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
       <input type="hidden" name="noteId" value={noteId} />
       <input type="hidden" name="clientId" value={clientId} />
       <textarea name="body" rows={3} placeholder="The correction" style={{ ...input, resize: "vertical" }} />

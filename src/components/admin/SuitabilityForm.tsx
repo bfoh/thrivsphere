@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { recordSuitability } from "@/app/actions/suitability";
 import { initialSuitabilityState } from "@/lib/suitability-state";
 import { SUITABILITY_OUTCOMES } from "@/lib/suitability-rules";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", width: "100%", boxSizing: "border-box" };
 const lbl: React.CSSProperties = { fontSize: 12.5, fontWeight: 800, color: "var(--navy)", display: "block", marginBottom: 6 };
@@ -15,7 +15,7 @@ const errStyle: React.CSSProperties = { margin: "4px 0 0", fontSize: 12, fontWei
  * (IT handover §13.1). Nothing is preselected: the decision is always made.
  */
 export function SuitabilityForm({ clientId, hasDecision }: { clientId: string; hasDecision: boolean }) {
-  const [state, action, pending] = useActionState(recordSuitability, initialSuitabilityState);
+  const { state, pending, form } = useKeptEntries(recordSuitability, initialSuitabilityState);
   const [outcome, setOutcome] = React.useState("");
   const [open, setOpen] = React.useState(!hasDecision);
   const fe = state.fieldErrors ?? {};
@@ -33,7 +33,7 @@ export function SuitabilityForm({ clientId, hasDecision }: { clientId: string; h
   }
 
   return (
-    <form action={action} style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 14 }}>
+    <form {...form} onReset={() => setOutcome("")} style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 14 }}>
       <input type="hidden" name="clientId" value={clientId} />
 
       <fieldset style={{ border: 0, margin: 0, padding: 0 }}>

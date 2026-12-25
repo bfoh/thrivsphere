@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { recordAbsence, recordTraining, saveStaffProfile } from "@/app/actions/hr";
 import { initialHrState } from "@/lib/hr-state";
 import { absenceLabel, contractLabel } from "@/lib/hr-rules";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", width: "100%", boxSizing: "border-box" };
 const label: React.CSSProperties = { display: "block", marginBottom: 6, fontSize: "var(--fs-sm)", fontWeight: 700, color: "var(--navy)" };
@@ -54,7 +54,7 @@ export type ProfileValues = {
 export function StaffProfileForm({
   userId, name, values,
 }: { userId: string; name: string; values: ProfileValues | null }) {
-  const [state, action, pending] = useActionState(saveStaffProfile, initialHrState);
+  const { state, pending, form } = useKeptEntries(saveStaffProfile, initialHrState);
   const [open, setOpen] = React.useState(false);
   const v = values;
   const p = (suffix: string) => `${userId}-${suffix}`;
@@ -68,7 +68,7 @@ export function StaffProfileForm({
   }
 
   return (
-    <form action={action} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "16px 18px", borderRadius: 12, background: "var(--a-subtle)", border: "1px solid var(--a-line)", marginTop: 10 }}>
+    <form {...form} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "16px 18px", borderRadius: 12, background: "var(--a-subtle)", border: "1px solid var(--a-line)", marginTop: 10 }}>
       <input type="hidden" name="userId" value={userId} />
       <strong style={{ fontSize: 13.5, color: "var(--navy)" }}>{name}</strong>
 
@@ -77,7 +77,7 @@ export function StaffProfileForm({
           <input id={p("jobTitle")} name="jobTitle" defaultValue={v?.jobTitle ?? ""} style={input} />
         </Labelled>
         <Labelled id={p("contract")} text="Contract">
-          <select id={p("contract")} name="contract" defaultValue={v?.contract ?? "self_employed"} style={input}>
+          <select key={v?.contract} id={p("contract")} name="contract" defaultValue={v?.contract ?? "self_employed"} style={input}>
             {CONTRACTS.map((c) => <option key={c} value={c}>{contractLabel(c)}</option>)}
           </select>
         </Labelled>
@@ -140,10 +140,10 @@ export function StaffProfileForm({
 }
 
 export function AbsenceForm({ staff }: { staff: { id: string; name: string }[] }) {
-  const [state, action, pending] = useActionState(recordAbsence, initialHrState);
+  const { state, pending, form } = useKeptEntries(recordAbsence, initialHrState);
 
   return (
-    <form action={action} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+    <form {...form} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
       <Labelled id="abs-user" text="Person">
         <select id="abs-user" name="userId" style={input}>
           {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -172,10 +172,10 @@ export function AbsenceForm({ staff }: { staff: { id: string; name: string }[] }
 }
 
 export function TrainingForm({ staff }: { staff: { id: string; name: string }[] }) {
-  const [state, action, pending] = useActionState(recordTraining, initialHrState);
+  const { state, pending, form } = useKeptEntries(recordTraining, initialHrState);
 
   return (
-    <form action={action} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+    <form {...form} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
       <Labelled id="tr-user" text="Person">
         <select id="tr-user" name="userId" style={input}>
           {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}

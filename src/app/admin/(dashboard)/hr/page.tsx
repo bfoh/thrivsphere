@@ -80,7 +80,7 @@ export default async function HrPage() {
     };
   });
 
-  const needsAttention = rows.filter((r) => r.overall === "overdue" || r.overall === "due_soon");
+  const needsAttention = rows.filter((r) => r.staff.status !== "deleted" && (r.overall === "overdue" || r.overall === "due_soon"));
 
   return (
     <div className="adm-page">
@@ -125,7 +125,7 @@ export default async function HrPage() {
                   {r.profile ? ` · ${contractLabel(r.profile.contract)}` : ""}
                 </span>
                 {r.staff.status !== "active" && (
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--a-danger)" }}>blocked</span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: r.staff.status === "deleted" ? "var(--navy-soft)" : "var(--a-danger)" }}>{r.staff.status === "deleted" ? "account removed" : "blocked"}</span>
                 )}
                 {r.absentToday && (
                   <span style={{ fontSize: 12, fontWeight: 700, color: "var(--teal-deep)" }}>away today</span>

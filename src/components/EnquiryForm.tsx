@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { PillButton } from "./PillButton";
 import { submitEnquiry } from "@/app/actions/enquiry";
 import { initialEnquiryState } from "@/lib/enquiry-state";
@@ -19,6 +18,7 @@ import {
   inputStyle,
   labelStyle,
 } from "./EnquiryFields";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 /**
  * The general contact form (IT handover §16.2).
@@ -27,7 +27,7 @@ import {
  * reply. Anything sensitive is gathered later, behind sign-in.
  */
 export function EnquiryForm() {
-  const [state, formAction, pending] = useActionState(submitEnquiry, initialEnquiryState);
+  const { state, pending, form } = useKeptEntries(submitEnquiry, initialEnquiryState);
 
   if (state.status === "ok") {
     return <Received heading="Enquiry received" message={state.message} reference={state.reference} />;
@@ -37,7 +37,7 @@ export function EnquiryForm() {
   const v = state.values ?? {};
 
   return (
-    <form action={formAction} className="card" noValidate style={{ padding: 30, display: "flex", flexDirection: "column", gap: 13 }}>
+    <form {...form} className="card" noValidate style={{ padding: 30, display: "flex", flexDirection: "column", gap: 13 }}>
       <div>
         <h2 style={{ margin: "0 0 4px", fontSize: 20, color: "var(--navy)" }}>Send us a message</h2>
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--navy-soft)" }}>Confidential · not monitored for emergencies</p>

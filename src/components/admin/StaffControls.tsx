@@ -16,6 +16,7 @@ import {
 import { initialStaffState } from "@/lib/staff-state";
 import type { Role } from "@/lib/authz";
 import { roleLabel } from "@/lib/staff-rules";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", boxSizing: "border-box" };
 
@@ -37,10 +38,10 @@ function Result({ state }: { state: { status: string; message: string } }) {
 }
 
 export function InviteStaffForm({ roles }: { roles: Role[] }) {
-  const [state, action, pending] = useActionState(inviteStaffMember, initialStaffState);
+  const { state, pending, form } = useKeptEntries(inviteStaffMember, initialStaffState);
 
   return (
-    <form action={action} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+    <form {...form} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
       <div style={{ flex: "1 1 260px" }}>
         <label htmlFor="invite-email" style={label}>Email address</label>
         <input id="invite-email" name="email" type="email" required placeholder="colleague@thrivsphere.org" style={{ ...input, width: "100%" }} />
@@ -86,7 +87,9 @@ export function RoleControl({
   return (
     <form ref={formRef} action={action} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
       <input type="hidden" name="userId" value={userId} />
-      <select name="role" defaultValue={currentRole} onChange={onChange} disabled={pending} style={{ ...input, fontSize: 13 }} aria-label={`Role for ${email}`}>
+      {/* Keyed, so it always shows the access they really have: React resets
+          the form to the role it first opened with. */}
+      <select key={currentRole} name="role" defaultValue={currentRole} onChange={onChange} disabled={pending} style={{ ...input, fontSize: 13 }} aria-label={`Role for ${email}`}>
         {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
       </select>
       <Result state={state} />

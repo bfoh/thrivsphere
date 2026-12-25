@@ -1,17 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { moderateReview } from "@/app/actions/ratings";
 import { initialRatingState } from "@/lib/rating-state";
 import { DECLINE_REASONS, NOT_A_REASON, allowedDecisions, type ReviewStatus } from "@/lib/rating-rules";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 /**
  * Publish a client's review, or hold it back with one of the fixed reasons. The reminder that a
  * low rating is never a reason sits next to the buttons, every time.
  */
 export function ReviewModeration({ ratingId, status }: { ratingId: string; status: ReviewStatus }) {
-  const [state, action, pending] = useActionState(moderateReview, initialRatingState);
+  const { state, pending, form } = useKeptEntries(moderateReview, initialRatingState);
   const [holding, setHolding] = React.useState(false);
   const decisions = allowedDecisions(status);
   if (!decisions.length) return null;
@@ -26,7 +26,7 @@ export function ReviewModeration({ ratingId, status }: { ratingId: string; statu
   return (
     <div>
       {holding ? (
-        <form action={action} style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 10, background: "var(--a-subtle)", border: "1px solid var(--a-line)" }}>
+        <form {...form} style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 10, background: "var(--a-subtle)", border: "1px solid var(--a-line)" }}>
           <input type="hidden" name="ratingId" value={ratingId} />
           <input type="hidden" name="decision" value={holdDecision} />
           <label htmlFor={`reason-${ratingId}`} style={{ fontSize: 12.5, fontWeight: 700, color: "var(--navy)" }}>
@@ -57,7 +57,7 @@ export function ReviewModeration({ ratingId, status }: { ratingId: string; statu
       ) : (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           {decisions.includes("publish") && (
-            <form action={action}>
+            <form {...form}>
               <input type="hidden" name="ratingId" value={ratingId} />
               <input type="hidden" name="decision" value="publish" />
               <button className="pill pill-teal" disabled={pending} style={btn}>Publish</button>

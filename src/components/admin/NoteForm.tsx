@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { addSessionNote } from "@/app/actions/notes";
 import { initialNoteState } from "@/lib/note-state";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", width: "100%", boxSizing: "border-box", resize: "vertical" };
 
@@ -14,17 +14,11 @@ const input: React.CSSProperties = { fontFamily: "inherit", width: "100%", boxSi
  * not after — it changes how carefully people word things.
  */
 export function NoteForm({ clientId }: { clientId: string }) {
-  const [state, action, pending] = useActionState(addSessionNote, initialNoteState);
-  const formRef = React.useRef<HTMLFormElement>(null);
-
-  React.useEffect(() => {
-    if (state.status === "ok") formRef.current?.reset();
-  }, [state]);
+  const { state, pending, form } = useKeptEntries(addSessionNote, initialNoteState);
 
   return (
     <form
-      ref={formRef}
-      action={action}
+      {...form}
       style={{
         display: "flex",
         flexDirection: "column",

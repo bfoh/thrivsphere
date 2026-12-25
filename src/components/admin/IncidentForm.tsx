@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { reportIncident } from "@/app/actions/safeguarding";
 import { initialSafeguardingState } from "@/lib/safeguarding-state";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", width: "100%", boxSizing: "border-box" };
 const errStyle: React.CSSProperties = { margin: "4px 0 0", fontSize: 12, fontWeight: 600, color: "var(--a-danger)" };
@@ -18,7 +18,7 @@ const TYPES = [
 ] as const;
 
 export function IncidentForm() {
-  const [state, action, pending] = useActionState(reportIncident, initialSafeguardingState);
+  const { state, pending, form } = useKeptEntries(reportIncident, initialSafeguardingState);
   const [open, setOpen] = React.useState(false);
   const [type, setType] = React.useState("safeguarding");
   const fe = state.fieldErrors ?? {};
@@ -32,7 +32,7 @@ export function IncidentForm() {
   }
 
   return (
-    <form action={action} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "18px 20px", borderRadius: 12, background: "var(--a-subtle)", border: "1px solid var(--a-line)" }}>
+    <form {...form} onReset={() => setType("safeguarding")} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "18px 20px", borderRadius: 12, background: "var(--a-subtle)", border: "1px solid var(--a-line)" }}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }} className="two-col">
         <div>
           <label htmlFor="type" style={{ fontSize: 12, fontWeight: 800, color: "var(--navy)", display: "block", marginBottom: 5 }}>Type</label>

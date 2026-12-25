@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { PillButton } from "./PillButton";
 import { requestCallback } from "@/app/actions/enquiry";
 import { initialEnquiryState } from "@/lib/enquiry-state";
@@ -18,6 +17,7 @@ import {
   inputStyle,
   labelStyle,
 } from "./EnquiryFields";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 /**
  * "Request a Callback" (IT handover §19, Route B).
@@ -27,7 +27,7 @@ import {
  * that happens in the consultation itself.
  */
 export function CallbackForm({ price }: { price: string }) {
-  const [state, formAction, pending] = useActionState(requestCallback, initialEnquiryState);
+  const { state, pending, form } = useKeptEntries(requestCallback, initialEnquiryState);
 
   if (state.status === "ok") {
     return <Received heading="Callback requested" message={state.message} reference={state.reference} />;
@@ -37,7 +37,7 @@ export function CallbackForm({ price }: { price: string }) {
   const v = state.values ?? {};
 
   return (
-    <form action={formAction} className="card" noValidate style={{ padding: 30, display: "flex", flexDirection: "column", gap: 13 }}>
+    <form {...form} className="card" noValidate style={{ padding: 30, display: "flex", flexDirection: "column", gap: 13 }}>
       {state.status === "error" && <FormAlert message={state.message} />}
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }} className="two-col">

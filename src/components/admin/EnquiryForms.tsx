@@ -11,6 +11,7 @@ import {
 } from "@/app/actions/enquiries";
 import { initialEnquiryAdminState, type EnquiryAdminState } from "@/lib/enquiry-state";
 import { CONTACT_CHANNELS, QUEUE_STATUSES } from "@/lib/enquiry-rules";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 /** The staff controls on an enquiry record (IT handover §16.4, §19). */
 
@@ -43,7 +44,8 @@ export function StatusForm({ enquiryId, status }: { enquiryId: string; status: s
       <div style={row}>
         <div style={{ flex: "1 1 200px" }}>
           <label htmlFor="status" style={labelStyle}>Status</label>
-          <select id="status" name="status" defaultValue={QUEUE_STATUSES.some((s) => s.value === status) ? status : ""} style={input}>
+          {/* Keyed: React resets the form to what it first opened with. */}
+          <select key={status} id="status" name="status" defaultValue={QUEUE_STATUSES.some((s) => s.value === status) ? status : ""} style={input}>
             {!QUEUE_STATUSES.some((s) => s.value === status) && <option value="">Choose…</option>}
             {QUEUE_STATUSES.map((s) => (
               <option key={s.value} value={s.value}>{s.label}</option>
@@ -65,7 +67,8 @@ export function AssignForm({ enquiryId, assignedTo, staff }: { enquiryId: string
       <div style={row}>
         <div style={{ flex: "1 1 200px" }}>
           <label htmlFor="assignedTo" style={labelStyle}>Assigned to</label>
-          <select id="assignedTo" name="assignedTo" defaultValue={assignedTo ?? ""} style={input}>
+          {/* Keyed: React resets the form to what it first opened with. */}
+          <select key={assignedTo ?? ""} id="assignedTo" name="assignedTo" defaultValue={assignedTo ?? ""} style={input}>
             <option value="">Nobody yet</option>
             {staff.map((s) => (
               <option key={s.id} value={s.id}>{s.name}</option>
@@ -80,9 +83,9 @@ export function AssignForm({ enquiryId, assignedTo, staff }: { enquiryId: string
 }
 
 export function BookingLinkForm({ enquiryId, practitioners }: { enquiryId: string; practitioners: { id: string; name: string }[] }) {
-  const [state, action, pending] = useActionState(sendEnquiryBookingLink, initialEnquiryAdminState);
+  const { state, pending, form } = useKeptEntries(sendEnquiryBookingLink, initialEnquiryAdminState);
   return (
-    <form action={action}>
+    <form {...form}>
       <input type="hidden" name="enquiryId" value={enquiryId} />
       <div style={row}>
         <div style={{ flex: "1 1 200px" }}>
@@ -104,9 +107,9 @@ export function BookingLinkForm({ enquiryId, practitioners }: { enquiryId: strin
 }
 
 export function ContactLogForm({ enquiryId }: { enquiryId: string }) {
-  const [state, action, pending] = useActionState(logEnquiryContact, initialEnquiryAdminState);
+  const { state, pending, form } = useKeptEntries(logEnquiryContact, initialEnquiryAdminState);
   return (
-    <form action={action} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <form {...form} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <input type="hidden" name="enquiryId" value={enquiryId} />
       <div style={{ maxWidth: 240 }}>
         <label htmlFor="channel" style={labelStyle}>How</label>
@@ -129,9 +132,9 @@ export function ContactLogForm({ enquiryId }: { enquiryId: string }) {
 }
 
 export function NoteForm({ enquiryId }: { enquiryId: string }) {
-  const [state, action, pending] = useActionState(addEnquiryNote, initialEnquiryAdminState);
+  const { state, pending, form } = useKeptEntries(addEnquiryNote, initialEnquiryAdminState);
   return (
-    <form action={action} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <form {...form} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <input type="hidden" name="enquiryId" value={enquiryId} />
       <div>
         <label htmlFor="note" style={labelStyle}>Internal note</label>

@@ -12,6 +12,7 @@ import { initialBookingState, type BookingState } from "@/lib/booking-state";
 import { initialCodeCheckState } from "@/lib/discount-state";
 import { normaliseCode, penceLabel } from "@/lib/discounts";
 import type { SlotGroup } from "@/lib/slot-groups";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 type Practitioner = { id: string; name: string };
 
@@ -65,7 +66,7 @@ export function SlotPicker({
     prev: BookingState,
     fd: FormData
   ) => Promise<BookingState>;
-  const [state, formAction, pending] = useActionState(action, initialBookingState);
+  const { state, pending, form } = useKeptEntries(action, initialBookingState);
 
   // A discount code, checked here so the price shown is the price paid, and
   // checked again on the server when they press Pay.
@@ -116,7 +117,7 @@ export function SlotPicker({
   const whenText = chosen && chosenGroup ? `${chosenGroup.label}, ${chosen.time}` : null;
 
   return (
-    <form action={formAction}>
+    <form {...form}>
       <input type="hidden" name="startsAt" value={chosen ? selected ?? "" : ""} />
       <input type="hidden" name="practitionerId" value={practitionerId} />
       {rescheduleId && <input type="hidden" name="appointmentId" value={rescheduleId} />}

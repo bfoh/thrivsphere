@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { sendSecureMessage } from "@/app/actions/messages";
 import { initialMessageState } from "@/lib/message-state";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 type Message = {
   id: string;
@@ -35,12 +35,7 @@ export function MessageThread({
   messages: Message[];
   placeholder?: string;
 }) {
-  const [state, action, pending] = useActionState(sendSecureMessage, initialMessageState);
-  const formRef = React.useRef<HTMLFormElement>(null);
-
-  React.useEffect(() => {
-    if (state.status === "ok") formRef.current?.reset();
-  }, [state]);
+  const { state, pending, form } = useKeptEntries(sendSecureMessage, initialMessageState);
 
   return (
     <div>
@@ -77,7 +72,7 @@ export function MessageThread({
         </div>
       )}
 
-      <form ref={formRef} action={action} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <form {...form} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <input type="hidden" name="clientId" value={clientId} />
         <textarea
           name="body"

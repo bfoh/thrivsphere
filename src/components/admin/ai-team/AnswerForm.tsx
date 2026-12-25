@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { answerAction, markReadAction } from "@/app/actions/ai-team";
 import { FormField, field } from "@/components/admin/ui";
 import { initialAiTeamState } from "@/lib/ai-team/form-state";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const OWN = "own";
 
@@ -39,7 +39,7 @@ export function AnswerForm({
   ruleMax: number;
 }) {
   const asks = options.length > 0;
-  const [state, action, pending] = useActionState(asks ? answerAction : markReadAction, initialAiTeamState);
+  const { state, pending, form } = useKeptEntries(asks ? answerAction : markReadAction, initialAiTeamState);
   const [choice, setChoice] = React.useState<number | typeof OWN | null>(null);
   const [own, setOwn] = React.useState("");
   const [saving, setSaving] = React.useState(false);
@@ -50,7 +50,7 @@ export function AnswerForm({
   const ready = !asks || (choice !== null && answer !== "" && (!saving || rule.trim() !== ""));
 
   return (
-    <form action={action}>
+    <form {...form}>
       <input type="hidden" name="id" value={id} />
       {asks && (
         <>

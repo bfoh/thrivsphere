@@ -11,6 +11,7 @@ import {
 import { assignWorksheet, markWorksheetReviewed, withdrawWorksheet } from "@/app/actions/worksheets";
 import { initialResourceState, type ResourceFormState } from "@/lib/resources-state";
 import { errorStyle, hintStyle, inputStyle, labelStyle, statusStyle } from "@/components/forms/styles";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 function Status({ state }: { state: ResourceFormState }) {
   if (state.status === "idle") return null;
@@ -41,7 +42,7 @@ export function AssignWorksheetForm({
   library: { key: string; label: string }[];
   sessions: { id: string; label: string }[];
 }) {
-  const [state, action, pending] = useActionState(assignWorksheet, initialResourceState);
+  const { state, pending, form } = useKeptEntries(assignWorksheet, initialResourceState);
   const [open, setOpen] = React.useState(false);
   const fe = state.fieldErrors ?? {};
   // Close once it has been set; the new worksheet appears in the list below.
@@ -63,7 +64,7 @@ export function AssignWorksheetForm({
   }
 
   return (
-    <form action={action} style={panel}>
+    <form {...form} style={panel}>
       <input type="hidden" name="clientId" value={clientId} />
       <div className="two-col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div>
@@ -126,14 +127,9 @@ export function AssignWorksheetForm({
 
 /** Correct a finalised supervision sheet. Supervisors and above. */
 export function AmendSupervisionForm({ recordId }: { recordId: string }) {
-  const [state, action, pending] = useActionState(amendSupervisionRecord, initialResourceState);
+  const { state, pending, form } = useKeptEntries(amendSupervisionRecord, initialResourceState);
   const [open, setOpen] = React.useState(false);
-  const formRef = React.useRef<HTMLFormElement>(null);
   const fe = state.fieldErrors ?? {};
-
-  React.useEffect(() => {
-    if (state.status === "ok") formRef.current?.reset();
-  }, [state]);
 
   if (!open) {
     return (
@@ -147,7 +143,7 @@ export function AmendSupervisionForm({ recordId }: { recordId: string }) {
   }
 
   return (
-    <form ref={formRef} action={action} className="no-print" style={panel}>
+    <form {...form} className="no-print" style={panel}>
       <input type="hidden" name="recordId" value={recordId} />
       <div>
         <label htmlFor="am-body" style={labelStyle}>

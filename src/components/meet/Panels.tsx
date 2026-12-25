@@ -13,6 +13,7 @@ import type { NotesStatus, PrivateNotes } from "./notes";
 import { ACCEPT, isImage, sizeLabel } from "./files";
 import { Dialog, Icon, IconButton, Menu, MenuItem, Switch, initials, timeOf } from "./ui";
 import { Signal } from "./Stage";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 export type HostRequest = Requests["host"];
 export type DoHost = (r: HostRequest) => Promise<(OkSnapshot & { token?: string }) | null>;
@@ -333,11 +334,11 @@ export function SessionPanel({ snap, panel, sheets, doHost, now, sharing, onToge
 }
 
 function SetWorksheet({ clientId, appointmentId, sheets }: { clientId: string; appointmentId: string | null; sheets: SheetChoice[] }) {
-  const [state, action, pending] = React.useActionState(assignWorksheet, initialResourceState);
+  const { state, pending, form } = useKeptEntries(assignWorksheet, initialResourceState);
   return (
     <section aria-label="Set a worksheet">
       <h3>Set a worksheet</h3>
-      <form action={action} className="tm-form">
+      <form {...form} className="tm-form">
         <input type="hidden" name="clientId" value={clientId} />
         <input type="hidden" name="appointmentId" value={appointmentId ?? ""} />
         <select name="templateKey" aria-label="Worksheet" defaultValue="">

@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import { recordExpense } from "@/app/actions/expenses";
 import { initialExpenseState } from "@/lib/expense-state";
 import { categoryLabel } from "@/lib/accounting";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit", width: "100%", boxSizing: "border-box" };
 const label: React.CSSProperties = { display: "block", marginBottom: 6, fontSize: "var(--fs-sm)", fontWeight: 700, color: "var(--navy)" };
@@ -15,17 +15,10 @@ const CATEGORIES = [
 ];
 
 export function ExpenseForm() {
-  const [state, action, pending] = useActionState(recordExpense, initialExpenseState);
-  const formRef = React.useRef<HTMLFormElement>(null);
-
-  // Clear on success, so the next entry starts from an empty form rather than
-  // the previous supplier and amount — which is how a row gets entered twice.
-  React.useEffect(() => {
-    if (state.status === "ok") formRef.current?.reset();
-  }, [state]);
+  const { state, pending, form } = useKeptEntries(recordExpense, initialExpenseState);
 
   return (
-    <form ref={formRef} action={action} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, alignItems: "end" }}>
+    <form {...form} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, alignItems: "end" }}>
       <div>
         <label htmlFor="exp-date" style={label}>Date</label>
         <input id="exp-date" name="incurredOn" type="date" required style={input} />

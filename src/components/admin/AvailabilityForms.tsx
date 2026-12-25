@@ -12,6 +12,7 @@ import {
 import { initialBookingState } from "@/lib/booking-state";
 import { RoomFields } from "./RoomFields";
 import { useKeptForm } from "./useKeptForm";
+import { useKeptEntries } from "@/components/useKeptEntries";
 
 const input: React.CSSProperties = { fontFamily: "inherit" };
 const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 800, color: "var(--navy)", display: "block", marginBottom: 5 };
@@ -33,9 +34,9 @@ function For({ practitionerId }: { practitionerId?: string }) {
 }
 
 export function AddRuleForm({ practitionerId }: { practitionerId?: string }) {
-  const [state, action, pending] = useActionState(addAvailabilityRule, initialBookingState);
+  const { state, pending, form } = useKeptEntries(addAvailabilityRule, initialBookingState);
   return (
-    <form action={action} style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+    <form {...form} style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
       <For practitionerId={practitionerId} />
       <div>
         <label htmlFor="dayOfWeek" style={lbl}>Day</label>
@@ -75,9 +76,9 @@ export function RemoveRuleButton({ ruleId }: { ruleId: string }) {
 }
 
 export function BlockDateForm({ practitionerId }: { practitionerId?: string }) {
-  const [state, action, pending] = useActionState(addAvailabilityException, initialBookingState);
+  const { state, pending, form } = useKeptEntries(addAvailabilityException, initialBookingState);
   return (
-    <form action={action} style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+    <form {...form} style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
       <For practitionerId={practitionerId} />
       <div>
         <label htmlFor="date" style={lbl}>Date</label>
@@ -105,9 +106,9 @@ export function BlockDateForm({ practitionerId }: { practitionerId?: string }) {
 
 /** Hours on one date outside the weekly pattern. */
 export function OpenHoursForm({ practitionerId }: { practitionerId?: string }) {
-  const [state, action, pending] = useActionState(addAvailabilityException, initialBookingState);
+  const { state, pending, form } = useKeptEntries(addAvailabilityException, initialBookingState);
   return (
-    <form action={action} style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+    <form {...form} style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
       <For practitionerId={practitionerId} />
       <input type="hidden" name="kind" value="open" />
       <div>
