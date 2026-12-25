@@ -7,6 +7,9 @@ import { recordAiAudit } from "./audit";
 import { DEFAULT_MODEL, ENV, PACE, PROVIDER, aiTeamEnabled } from "./config";
 import type { AiTeamCtx } from "./context";
 import { voiceFromEnv } from "./media/narration";
+import { platformsFromEnv } from "./media/platforms";
+import type { PostingDeps } from "./media/posting";
+import { tellStaffOfPost } from "./media/posted-email";
 import { blobStore } from "./media/store";
 import { anthropicResearcher } from "./research";
 import { verifyResult } from "./results";
@@ -68,6 +71,20 @@ export function mediaDeps() {
 /** What the Videos page's actions need. They write to our own database and storage; the voice is asked only when a script is approved. */
 export function videoDeps() {
   return { db: getDb(), now: () => new Date(), runtimeName: "managed", ...mediaDeps() };
+}
+
+/** What posting a finished video needs. With MEDIA_POSTING empty no platform is on, and nothing can be approved or sent. */
+export function postingDeps(): PostingDeps {
+  const db = getDb();
+  return {
+    db,
+    now: () => new Date(),
+    store: blobStore(),
+    platforms: platformsFromEnv(),
+    http: (url, init) => fetch(url, init),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    notify: (notice) => tellStaffOfPost(db, notice),
+  };
 }
 
 /** The webhook's signature check, or null when it is not set up. */

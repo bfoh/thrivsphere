@@ -11,6 +11,7 @@ const DEFAULTS: Settings = {
   stoppedBy: null,
   stopReason: null,
   teamMonthlyCapCents: DEFAULT_TEAM_CAP_CENTS,
+  weeklyPostsCap: 3,
   remoteEnvironmentId: null,
   warnedMonth: null,
   warnedLevel: null,

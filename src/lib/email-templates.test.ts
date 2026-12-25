@@ -290,3 +290,16 @@ describe("the free introductory chat's emails", () => {
     assert.match(reminder24h(when).text, /counts as used/);
   });
 });
+
+describe("videoPosted", () => {
+  it("says what happened, who approved it and where to look, with a title shown as plain text", async () => {
+    const { videoPosted } = await import("./email-templates");
+    const o = { videoId: "v1", title: "Small <b>print</b>", platform: "Instagram", url: "https://www.instagram.com/reel/abc/", approvedBy: "Dana" };
+    const sent = videoPosted({ ...o, outcome: "sent" });
+    assert.equal(sent.subject, "A video was posted on Instagram");
+    for (const part of ["Approved by Dana.", o.url, "/admin/ai-team/videos/v1"]) assert.ok(sent.html.includes(part) && sent.text.includes(part), part);
+    assert.ok(!sent.html.includes("<b>print"));
+    assert.match(videoPosted({ ...o, url: null, outcome: "failed" }).text, /was not posted on Instagram/);
+    assert.match(videoPosted({ ...o, url: null, outcome: "unsure" }).text, /could not tell whether/);
+  });
+});

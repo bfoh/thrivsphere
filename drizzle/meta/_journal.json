@@ -225,6 +225,13 @@
       "when": 1798219819727,
       "tag": "0031_ai_media_captions",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798227402439,
+      "tag": "0032_ai_media_outputs",
+      "breakpoints": true
     }
   ]
 }

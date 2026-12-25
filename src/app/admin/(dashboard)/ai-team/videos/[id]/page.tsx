@@ -7,11 +7,14 @@ import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { AutoRefresh } from "@/components/admin/ai-team/AutoRefresh";
 import { Captions, CaptionsForm } from "@/components/admin/ai-team/Captions";
 import { Fold } from "@/components/admin/ai-team/parts";
+import { PostForm } from "@/components/admin/ai-team/PostForm";
+import { Posts } from "@/components/admin/ai-team/Posts";
 import { ApproveScriptForm, RefuseScriptForm } from "@/components/admin/ai-team/ScriptForm";
 import { Badge, Card, Notice } from "@/components/admin/ui";
 import { getDb } from "@/db";
-import { VIDEO } from "@/lib/ai-team/config";
+import { POSTING, VIDEO } from "@/lib/ai-team/config";
 import { requireAiTeam } from "@/lib/ai-team/guard";
+import { platformsFromEnv } from "@/lib/ai-team/media/platforms";
 import { ENDED_EARLY, NOT_MADE, mayStartVideo, videoTaskCents, voiceProblem } from "@/lib/ai-team/media/posts";
 import { estimatedSeconds, scriptText, wordsSpoken } from "@/lib/ai-team/media/script";
 import { videoView } from "@/lib/ai-team/media/video-page";
@@ -23,9 +26,9 @@ import { firstName } from "@/lib/dashboard";
 
 export const metadata: Metadata = { title: "AI team video", robots: { index: false, follow: false } };
 /**
- * What is pressed on this page runs here. Approving makes the voice and then starts the video's
+ * What is pressed on this page runs here. Approving a script makes the voice and then starts the video's
  * task once the page has been sent, whose first stretch of work can take a few minutes; the sound
- * mix can take up to two.
+ * mix can take up to two. Posting a video now is also done once the page has been sent.
  */
 export const maxDuration = 300;
 
@@ -44,12 +47,18 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_media_posts", entityId: id, detail: "opened an AI team video" });
-  const [stop, video] = await Promise.all([stopState(), videoView(id, new Date())]);
+  const now = new Date();
+  const [stop, video] = await Promise.all([stopState(), videoView(id, now)]);
   if (!video) notFound();
   const { post, file, task, waitingOn, proposal } = video;
   // What is shown came from the task that is waiting for an answer, not from an earlier attempt.
   const soFar = post.state === "making" && !!file && !!task && file.taskId === task.id;
   const { script } = post;
+  const posting = platformsFromEnv();
+  const mayPublish = can(actor, "aiteam:publish");
+  // One day, as a date box wants it, by the UK's calendar.
+  const dayAhead = (days: number) => new Date(now.getTime() + days * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const underWay = video.outputs.some((o) => o.state === "sending" || (o.state === "approved" && o.platform !== "tiktok" && o.sendAt <= now));
   const mayAct = can(actor, "aiteam:assign");
   const badge = VIDEO_BADGE[post.state] ?? { label: post.state, tone: "neutral" as const };
   const who = (userId: string | null) => (userId === actor.userId ? "you" : (firstName(userId ? video.names.get(userId) : null) ?? "someone who has left"));
@@ -65,7 +74,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="adm-page adm-page--narrow ait-page">
-      {post.state === "making" && <AutoRefresh seconds={20} />}
+      {(post.state === "making" || underWay) && <AutoRefresh seconds={20} />}
       <AiTeamHead title={post.title} back={{ href: "/admin/ai-team/videos", label: "Videos" }} stop={stop} viewerId={actor.userId} canStop={can(actor, "aiteam:stop")} />
 
       <p className="ait-facts" style={{ marginTop: -8, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -221,6 +230,30 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
         </Card>
       )}
 
+      {video.outputs.length > 0 && <Posts outputs={video.outputs} videoId={post.id} who={who} mayPublish={mayPublish} mayCancel={can(actor, "aiteam:stop")} />}
+
+      {posting.on.length > 0 && post.state === "ready" && file?.finalSha256 && mayPublish && (
+        <Card title="Post it" subtitle="Watch the video through first, with the sound on. What you approve is this exact video with exactly the words below. The platforms are told that the voice was made by AI." style={{ marginTop: 18 }}>
+          {stop.stopped ? (
+            <Notice tone="warn">
+              <span>All AI employees are stopped, so nothing can be posted.</span>
+            </Notice>
+          ) : (
+            <PostForm
+              id={post.id}
+              file={file.finalSha256}
+              captions={post.captions}
+              days={{ first: dayAhead(0), last: dayAhead(POSTING.daysAhead - 1) }}
+              platforms={posting.on.map((key) => {
+                const held = video.outputs.find((o) => o.platform === key && (["approved", "sending", "unsure"].includes(o.state) || (["sent", "handed_over"].includes(o.state) && o.fileSha256 === file.finalSha256)));
+                const why = held ? "see above" : key !== "tiktok" && !posting.adapters[key] ? "not connected yet, tell the developer" : null;
+                return { key, why };
+              })}
+            />
+          )}
+        </Card>
+      )}
+
       <Card title="The script" subtitle={`${script.scenes.length} scenes · ${wordsSpoken(script)} spoken words · ${post.narration ? `${post.narration.timings.seconds.toFixed(1)} seconds` : `about ${estimatedSeconds(script)} seconds`}`} style={{ marginTop: 18 }}>
         <dl style={labelled}>
           {script.idea && (
@@ -277,7 +310,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
       </Card>
 
       {post.state !== "refused" && (post.captions || mayAct) && (
-        <Card title="The words to post with it" subtitle="For you to copy when you post the video. They are no part of what you approve, so you can change them at any time." style={{ marginTop: 18 }}>
+        <Card title="The words to post with it" subtitle="For you to copy, or to start from, when you post the video. They are no part of what you approve, so you can change them at any time." style={{ marginTop: 18 }}>
           {post.captions ? <Captions captions={post.captions} /> : <p className="ait-facts" style={{ marginTop: 0 }}>None written yet.</p>}
           {mayAct && (
             <Fold summary={post.captions ? "Change these words" : "Write them"} style={{ marginTop: 16 }}>

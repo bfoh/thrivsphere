@@ -1,4 +1,5 @@
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { MediaCaptions } from "../../lib/ai-team/media/captions";
 import type { Timings } from "../../lib/ai-team/media/narration";
 import type { MediaScript } from "../../lib/ai-team/media/script";
@@ -15,7 +16,9 @@ import { users } from "./identity";
  *    and is kept: the same take is used for everything that follows.
  *  - A finished file is checked by this application's own code and kept in private storage. What
  *    a person downloads is the file after our own sound mix, so its voice is the approved take.
- *  - Nothing here posts anywhere. Posting is a later step with tables of its own.
+ *  - A video goes out only through `ai_media_outputs`: one row for one post on one platform,
+ *    written when the founder approves that exact file and those exact words. No table holds a
+ *    platform's sign-in: those are server secrets, read only by the code that posts.
  *  - No table here holds anything about a client. A script is public marketing words.
  */
 
@@ -146,4 +149,57 @@ export const aiMediaAssets = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("ai_media_assets_name_uq").on(t.kind, t.name)]
+);
+
+/**
+ * One post of one video on one platform. The row is written by a person's approval and holds a
+ * copy of everything they approved; none of it is changed afterwards. `state`:
+ *  - `approved`: goes out at `send_at`. For TikTok, waiting for a person to post it by hand.
+ *  - `sending`: the platform is being asked now. Never sent a second time from here.
+ *  - `sent`: the platform said it is posted. `handed_over`: a person posted it on TikTok.
+ *  - `unsure`: it may or may not be out, so a person looks and says.
+ *  - `failed`: it is not out. `cancelled`: withdrawn before it went, by a person or by Stop all.
+ */
+export const aiMediaOutputs = pgTable(
+  "ai_media_outputs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => aiMediaPosts.id, { onDelete: "cascade" }),
+    /** `instagram`, `facebook`, `youtube` or `tiktok`. */
+    platform: text("platform").notNull(),
+    /** The account it was approved for, by the platform's own id. Null for TikTok, which a person posts to. */
+    account: text("account"),
+    /** The stored file. Null once that file has been deleted; `file_sha256` stays. */
+    fileId: uuid("file_id").references(() => aiMediaFiles.id, { onDelete: "set null" }),
+    fileSha256: text("file_sha256").notNull(),
+    caption: text("caption").notNull(),
+    /** YouTube only. */
+    title: text("title"),
+    /** YouTube only: `private`, `unlisted` or `public`. */
+    visibility: text("visibility"),
+    /** Whether the platform is told that the voice was made by AI. */
+    aiLabel: boolean("ai_label").notNull(),
+    /** Of all of the above together, when it was approved. Worked out again before it is sent. */
+    approvedHash: text("approved_hash").notNull(),
+    approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull(),
+    sendAt: timestamp("send_at", { withTimezone: true }).notNull(),
+    state: text("state").notNull().default("approved"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    remoteId: text("remote_id"),
+    remoteUrl: text("remote_url"),
+    /** Why it is not out, or may not be, in words for staff. Can quote the platform. */
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("ai_media_outputs_post_idx").on(t.postId, t.createdAt),
+    index("ai_media_outputs_due_idx").on(t.state, t.sendAt),
+    // The same file is never on its way to, or out on, one platform twice.
+    uniqueIndex("ai_media_outputs_once_uq").on(t.postId, t.platform, t.fileSha256).where(sql`${t.state} in ('approved', 'sending', 'unsure', 'sent', 'handed_over')`),
+  ]
 );

@@ -4,6 +4,7 @@ import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { Card } from "@/components/admin/ui";
 import { TASK_LIMITS, VIDEO } from "@/lib/ai-team/config";
 import { requireAiTeam } from "@/lib/ai-team/guard";
+import { platformsFromEnv } from "@/lib/ai-team/media/platforms";
 import { stopState } from "@/lib/ai-team/queries";
 import { can } from "@/lib/authz";
 
@@ -37,6 +38,7 @@ const BASE = "/admin/ai-team";
 export default async function GuidePage() {
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_settings", detail: "opened the AI team guide" });
   const stop = await stopState();
+  const posting = platformsFromEnv().on.length > 0;
 
   return (
     <div className="adm-page ait-page">
@@ -94,7 +96,13 @@ export default async function GuidePage() {
           { lead: "Nothing is made until a person approves the exact script they read.", more: "Approving makes the voice once, and gives the work to the AI employee who makes videos. The page shows what the video can cost before you approve. Once a script is approved it cannot be changed: the voice and the video are made from exactly those words." },
           { lead: "The video is made on a computer of its own that cannot reach the internet.", more: "The AI employee is handed the script, the voice and the studio files, and hands back one video. Where it can, the system then puts the final sound together itself from the voice you approved. The video's page says whether it did." },
           { lead: "The system checks the file, not the film.", more: "It checks the shape and the length of the file. It does not check the words on screen or the picture, so watch every video from start to end, with the script beside it, before you use it." },
-          { lead: "Nothing is posted anywhere.", more: "A finished video is yours to download. No AI employee and no part of the system can post one." },
+          ...(posting
+            ? [
+                { lead: "Only the founder can post a video.", more: "On the video's page, tick where it goes, read the words, and choose now or a time. What goes out is exactly the video and the words approved: if either is not the same when its time comes, nothing is sent. No AI employee can post anything." },
+                { lead: "A post can be called back until it starts to go out.", more: "Stop all calls back every one that has not gone. Starting again does not bring them back. Once a post is out, take it down on the platform itself." },
+                { lead: "If the system cannot tell whether a post went out, it asks.", more: "It never sends the same post twice by itself. Look at the platform, then say on the video's page whether it is there." },
+              ]
+            : [{ lead: "Nothing is posted anywhere.", more: "A finished video is yours to download. No AI employee can post one, and posting from here is not switched on." }]),
           { lead: `A stored video is deleted after ${VIDEO.keepDays} days.`, more: "Download the ones you want to keep. The script stays, and the video can be made again from its page, which costs the same as making it the first time." },
         ]}
       />

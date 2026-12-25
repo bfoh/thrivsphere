@@ -97,7 +97,9 @@ export type Capability =
   // Founder only: hiring, editing, pausing, budgets, and starting again after a stop.
   | "aiteam:manage"
   // Founder only: accepting a rule or method an AI employee then keeps to.
-  | "aiteam:train";
+  | "aiteam:train"
+  // Founder only: approving a finished video to go out in public on the business's accounts.
+  | "aiteam:publish";
 
 const CLIENT_CAPS: Capability[] = [
   "client:read:own",
@@ -197,6 +199,7 @@ const FOUNDER_CAPS: Capability[] = [
   "accounting:manage",
   "aiteam:manage",
   "aiteam:train",
+  "aiteam:publish",
 ];
 
 const CAPABILITIES: Record<Role, Capability[]> = {

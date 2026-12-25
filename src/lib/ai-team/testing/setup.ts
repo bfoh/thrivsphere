@@ -45,7 +45,7 @@ export function testVoice(): Voice & { said: string[]; failNext: boolean } {
 
 export async function aiWorld(options: { tools?: ToolDef[]; verify?: (ref: string) => Promise<string | null> } = {}) {
   const db = (await testDb()) as Db;
-  await db.execute(sql`truncate table ai_media_assets, ai_media_files, ai_media_posts, ai_reports, ai_duties, ai_notes, ai_test_runs, ai_test_cases, ai_lesson_versions, ai_lessons, ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
+  await db.execute(sql`truncate table ai_media_outputs, ai_media_assets, ai_media_files, ai_media_posts, ai_reports, ai_duties, ai_notes, ai_test_runs, ai_test_cases, ai_lesson_versions, ai_lessons, ai_webhook_events, ai_settings, ai_requests, ai_task_content, ai_task_steps, ai_tasks, ai_employee_versions, ai_employees, ai_usage, audit_log, blog_posts, brand_kit_approvals, brand_kit_versions cascade`);
 
   const clock = { now: new Date("2026-12-23T10:00:00Z") };
   const switches = { enabled: true };

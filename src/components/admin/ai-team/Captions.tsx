@@ -8,7 +8,7 @@ import { initialAiTeamState } from "@/lib/ai-team/form-state";
 import { CAPTION, PLATFORMS, type MediaCaptions } from "@/lib/ai-team/media/caption-parts";
 import { Problems } from "./ScriptForm";
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label }: { text: string; label: string }) {
   const [said, setSaid] = React.useState("");
   return (
     <button

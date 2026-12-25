@@ -276,7 +276,7 @@ async function resultLink(ref: string | null): Promise<ResultLink | null> {
   if (result.kind === "video") {
     // The file's record leads to its video, which is where a person watches and downloads it.
     const [file] = await getDb().select({ postId: aiMediaFiles.postId }).from(aiMediaFiles).where(eq(aiMediaFiles.id, result.id)).limit(1);
-    return file ? { href: `/admin/ai-team/videos/${file.postId}`, label: "Open the video", note: "Watch it with the sound on before you use it. Nothing has been posted anywhere." } : null;
+    return file ? { href: `/admin/ai-team/videos/${file.postId}`, label: "Open the video", note: "Watch it with the sound on before you use it. No AI employee can post it." } : null;
   }
   if (result.kind === "script") {
     const [post] = await getDb().select({ taskId: aiMediaPosts.proposedByTask }).from(aiMediaPosts).where(eq(aiMediaPosts.id, result.id)).limit(1);

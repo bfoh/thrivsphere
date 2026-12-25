@@ -5,7 +5,8 @@ import { wordingProblems, withoutUnseen, type ScriptFacts } from "./script";
 /**
  * The words that go with a video when a person posts it: one caption for each platform, and a
  * title for YouTube. They go out in public under the business's name, so they are held to the
- * same advertising rules as the script. Nothing here posts anything.
+ * same advertising rules as the script, when they are written and again when a post is approved and
+ * sent. Nothing here posts anything.
  */
 
 export { CAPTION, PLATFORMS, type CaptionKey, type MediaCaptions };
@@ -46,25 +47,38 @@ const HASHTAG = /#[\p{L}\p{N}_]+/gu;
 const ONE_PERSON = /\b(?:i|i'm|i've|i'll|i'd|me|my|mine|myself)\b/i;
 const NOT_EMERGENCY = /\bnot an emergency service\b/i;
 
-/** Why the words to post may not be used. Empty when they may. */
-export function captionProblems(captions: MediaCaptions, facts: ScriptFacts & { hashtags: string[] }): string[] {
-  const out: string[] = [];
+type CaptionFacts = ScriptFacts & { hashtags: string[] };
+
+/** Why one platform's words may not be used. Empty when they may. */
+export function captionProblemsFor(key: CaptionKey, text: string, facts: CaptionFacts): string[] {
+  const label = PLATFORMS.find((p) => p.key === key)!.label;
   const allowed = new Set(facts.hashtags.map((h) => h.toLowerCase()));
-  for (const { key, label } of PLATFORMS) {
-    const text = captions[key];
-    const say = (problem: string) => out.push(`${label}: it ${problem}`);
-    for (const problem of wordingProblems(text, facts)) say(problem);
-    const person = text.match(ONE_PERSON);
-    if (person) say(`says "${person[0]}". The business may say "we", but no one person speaks.`);
-    const tags = text.match(HASHTAG) ?? [];
-    const other = tags.find((t) => !allowed.has(t.toLowerCase()));
-    if (other) say(`uses ${other}, which is not one of the brand kit's hashtags.`);
-    if (tags.length > CAPTION.hashtags) say(`has ${tags.length} hashtags. Use ${CAPTION.hashtags} at most.`);
-    if (key === "youtubeTitle") {
-      if (/[<>\n]/.test(text)) say("must be one line with no angle brackets.");
-    } else if (!NOT_EMERGENCY.test(text)) say('leaves out the line "ThriveSphere is not an emergency service."');
-  }
+  const out: string[] = [];
+  const say = (problem: string) => out.push(`${label}: it ${problem}`);
+  for (const problem of wordingProblems(text, facts)) say(problem);
+  const person = text.match(ONE_PERSON);
+  if (person) say(`says "${person[0]}". The business may say "we", but no one person speaks.`);
+  const tags = text.match(HASHTAG) ?? [];
+  const other = tags.find((t) => !allowed.has(t.toLowerCase()));
+  if (other) say(`uses ${other}, which is not one of the brand kit's hashtags.`);
+  if (tags.length > CAPTION.hashtags) say(`has ${tags.length} hashtags. Use ${CAPTION.hashtags} at most.`);
+  if (key === "youtubeTitle") {
+    if (/[<>\n]/.test(text)) say("must be one line with no angle brackets.");
+  } else if (!NOT_EMERGENCY.test(text)) say('leaves out the line "ThriveSphere is not an emergency service."');
+  // YouTube refuses a description that has one.
+  if (key === "youtube" && /[<>]/.test(text)) say("must have no angle brackets.");
   return out;
+}
+
+/** Why the words to post may not be used. Empty when they may. */
+export const captionProblems = (captions: MediaCaptions, facts: CaptionFacts): string[] => PLATFORMS.flatMap(({ key }) => captionProblemsFor(key, captions[key], facts));
+
+/** One platform's words, tidied the way they are kept, or why they cannot be read. */
+export function parseCaption(key: CaptionKey, input: string): { ok: true; text: string } | { ok: false; message: string } {
+  const label = PLATFORMS.find((p) => p.key === key)!.label;
+  const parsed = captionsInput.shape[key].safeParse(input);
+  if (parsed.success) return { ok: true, text: tidy(parsed.data) };
+  return { ok: false, message: `${label}: ${input.trim() ? `keep it to ${key === "youtubeTitle" ? CAPTION.title : CAPTION.most} characters.` : "write something here."}` };
 }
 
 export const captionsText = (c: MediaCaptions) => PLATFORMS.map(({ key, label }) => `${label}\n${c[key]}`).join("\n\n");

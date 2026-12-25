@@ -4,6 +4,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { aiEmployees, aiMediaPosts, aiRequests, aiTasks, users } from "@/db/schema";
 import { nameOf } from "../person-name";
+import { outputsOf, type Output } from "./posting";
 import { settleVideo, shownFile, type MediaFile, type Post } from "./posts";
 
 /** What the Videos pages read. */
@@ -34,7 +35,9 @@ export type VideoView = {
   waitingOn: string | null;
   /** The AI employee that put the script forward, and the task it did so in. Null when a person wrote it. */
   proposal: { taskId: string; employee: string } | null;
-  /** Names of the people who wrote and approved the script, by their ids. */
+  /** Where it has been posted, or is on its way to. */
+  outputs: Output[];
+  /** Names of the people who wrote and approved the script or approved a post, by their ids. */
   names: Map<string, string | null>;
 };
 
@@ -43,7 +46,8 @@ export async function videoView(id: string, now: Date): Promise<VideoView | null
   const db = getDb();
   const post = await settleVideo({ db, now: () => now }, id);
   if (!post) return null;
-  const people = [...new Set([post.createdBy, post.approvedBy].filter((p): p is string => !!p))];
+  const outputs = await outputsOf(db, post.id);
+  const people = [...new Set([post.createdBy, post.approvedBy, ...outputs.map((o) => o.approvedBy)].filter((p): p is string => !!p))];
   const [file, tasks, named, proposed, asked] = await Promise.all([
     shownFile(db, post),
     post.videoTaskId ? db.select({ id: aiTasks.id, state: aiTasks.state, stateReason: aiTasks.stateReason }).from(aiTasks).where(eq(aiTasks.id, post.videoTaskId)).limit(1) : [],
@@ -51,5 +55,5 @@ export async function videoView(id: string, now: Date): Promise<VideoView | null
     post.proposedByTask ? db.select({ taskId: aiTasks.id, employee: aiEmployees.name }).from(aiTasks).innerJoin(aiEmployees, eq(aiEmployees.id, aiTasks.employeeId)).where(eq(aiTasks.id, post.proposedByTask)).limit(1) : [],
     post.state === "making" && post.videoTaskId ? db.select({ id: aiRequests.id }).from(aiRequests).where(and(eq(aiRequests.taskId, post.videoTaskId), eq(aiRequests.state, "open"))).orderBy(desc(aiRequests.createdAt)).limit(1) : [],
   ]);
-  return { post, file, task: tasks[0] ?? null, waitingOn: tasks[0]?.state === "waiting" ? (asked[0]?.id ?? null) : null, proposal: proposed[0] ?? null, names: new Map(named.map((p) => [p.id, p.name])) };
+  return { post, file, task: tasks[0] ?? null, waitingOn: tasks[0]?.state === "waiting" ? (asked[0]?.id ?? null) : null, proposal: proposed[0] ?? null, outputs, names: new Map(named.map((p) => [p.id, p.name])) };
 }

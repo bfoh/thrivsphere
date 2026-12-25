@@ -25,7 +25,7 @@ describe("who may do what with the AI team", () => {
       assert.equal(can(founder, cap), true, cap);
       assert.equal(can(admin, cap), true, cap);
     }
-    for (const cap of ["aiteam:manage", "aiteam:train"] as const) {
+    for (const cap of ["aiteam:manage", "aiteam:train", "aiteam:publish"] as const) {
       assert.equal(can(founder, cap), true, cap);
       assert.equal(can(admin, cap), false, cap);
     }
@@ -34,7 +34,7 @@ describe("who may do what with the AI team", () => {
   it("nobody else has any part of it", async () => {
     for (const role of ["client", "practitioner", "supervisor"] as const) {
       const actor = await w.staff(role, role);
-      for (const cap of ["aiteam:view", "aiteam:assign", "aiteam:answer", "aiteam:stop", "aiteam:manage", "aiteam:train"] as const) assert.equal(can(actor, cap), false, `${role} ${cap}`);
+      for (const cap of ["aiteam:view", "aiteam:assign", "aiteam:answer", "aiteam:stop", "aiteam:manage", "aiteam:train", "aiteam:publish"] as const) assert.equal(can(actor, cap), false, `${role} ${cap}`);
     }
     const suspended = { ...(await w.staff("gone", "founder")), status: "suspended" as const };
     assert.equal(can(suspended, "aiteam:stop"), false);

@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { aiRequests, aiTasks } from "@/db/schema";
 import { ForbiddenError, can, type Actor } from "@/lib/authz";
 import type { Db } from "./context";
+import { cancelApproved } from "./media/posting";
 import { STOP_ASKED } from "./requests";
 import { OPEN_STATES, isFinished } from "./rules";
 import { readSettings, saveSettings } from "./settings";
@@ -28,6 +29,9 @@ export async function stopAll(deps: Deps, actor: Actor): Promise<{ interrupted: 
   // The switch goes on first: from this moment nothing new can start, whatever happens below.
   // Pressed again while it is on, it keeps who stopped it first.
   if (!(await readSettings(deps.db)).stoppedAt) await saveSettings(deps.db, { stoppedAt: deps.now(), stoppedBy: actor.userId, stopReason: null }, deps.now());
+  // Approved videos that have not gone out are withdrawn. A fault here must not keep the tasks below running;
+  // the scheduled job withdraws them too, and nothing is sent while the switch is on.
+  await cancelApproved(deps.db, deps.now()).catch((err) => console.error("[ai-team] could not withdraw approved posts", { err }));
 
   const open = await deps.db.select({ id: aiTasks.id }).from(aiTasks).where(inArray(aiTasks.state, OPEN_STATES));
   // Each task has its own lease, so they are ended together: a person is waiting on this.
@@ -43,9 +47,11 @@ export async function saveStopReason(deps: Pick<Deps, "db" | "now">, actor: Acto
   await saveSettings(deps.db, { stopReason: reason.trim().slice(0, STOP_REASON_MAX) || null }, deps.now());
 }
 
-/** Let AI employees take tasks again. Tasks that were stopped stay stopped. */
+/** Let AI employees take tasks again. Tasks that were stopped stay stopped, and posts that were withdrawn stay withdrawn. */
 export async function startAgain(deps: Pick<Deps, "db" | "now">, actor: Actor): Promise<void> {
   if (!can(actor, "aiteam:manage")) throw new ForbiddenError();
+  // Before the switch goes off, so that no post approved before the stop can go out after it.
+  await cancelApproved(deps.db, deps.now());
   await saveSettings(deps.db, { stoppedAt: null, stoppedBy: null, stopReason: null }, deps.now());
 }
 

@@ -453,6 +453,8 @@ export const aiSettings = pgTable("ai_settings", {
   stopReason: text("stop_reason"),
   /** Whole US cents for a calendar month, across every AI employee. */
   teamMonthlyCapCents: integer("team_monthly_cap_cents").notNull().default(DEFAULT_TEAM_CAP_CENTS),
+  /** How many videos may be posted on each platform in any seven days. The founder sets it. */
+  weeklyPostsCap: integer("weekly_posts_cap").notNull().default(3),
   /** The provider's shared environment, made once, with no network access. */
   remoteEnvironmentId: text("remote_environment_id"),
   /** The month ("2026-12") and level ("warn" or "stop") last told to staff, so each is told once. */

@@ -800,6 +800,32 @@ export function ratingNotice(o: { needsAttention: boolean }): Email {
   };
 }
 
+/** A video went out on one of the business's accounts, or did not. For the staff who run the AI team. */
+export function videoPosted(o: { videoId: string; title: string; platform: string; outcome: "sent" | "failed" | "unsure"; url: string | null; approvedBy: string | null }): Email {
+  const href = `${siteUrl()}/admin/ai-team/videos/${o.videoId}`;
+  const subject = { sent: `A video was posted on ${o.platform}`, failed: `A video could not be posted on ${o.platform}`, unsure: `Check whether a video was posted on ${o.platform}` }[o.outcome];
+  const line = {
+    sent: `“${o.title}” was posted on ${o.platform}.`,
+    failed: `“${o.title}” was not posted on ${o.platform}. Its page says why, and you can try again there.`,
+    unsure: `The system could not tell whether “${o.title}” went out on ${o.platform}. Look at ${o.platform}, then say on its page whether it is there.`,
+  }[o.outcome];
+  const by = o.approvedBy ? `Approved by ${o.approvedBy}.` : "";
+  const wrong = "If you did not expect this, stop all AI employees from the back office and check who approved it.";
+  const p = (words: string) => `<p style="margin:0 0 14px;">${words}</p>`;
+  return {
+    subject,
+    html: shell({
+      preheader: subject,
+      heading: subject,
+      body: [line, by].filter(Boolean).map((w) => p(escapeHtml(w))).join("") + (o.url ? p(`<a href="${escapeHtml(o.url)}" style="color:${TEAL};">See the post</a>`) : "") + p(wrong),
+      cta: { label: "Open the video's page", href },
+      showCrisis: false,
+      footerNote: "Sent to the staff who run the AI team.",
+    }),
+    text: textShell([line, ...(by ? [by] : []), ...(o.url ? ["", `See the post: ${o.url}`] : []), "", wrong, "", `Open the video's page: ${href}`], { crisis: false, footer: "Sent to the staff who run the AI team." }),
+  };
+}
+
 /** The author hears what the reviewer decided. The comment stays in the dashboard. */
 export function blogReviewDecision(o: { postId: string; approved: boolean }): Email {
   const href = `${siteUrl()}/admin/blog/${o.postId}`;

@@ -34,6 +34,15 @@ export const ENV = {
   voiceKey: "MEDIA_VOICE_API_KEY",
   /** The voice to use, by the provider's own name for it. Left unset, the voice in `VOICE.name`. */
   voiceName: "MEDIA_VOICE_ID",
+  /** The platforms videos may be posted to, separated by commas: instagram, facebook, youtube, tiktok. Empty or unset, posting is off. */
+  posting: "MEDIA_POSTING",
+  /** Sign-ins to the platforms. Read only by the code that posts: no AI employee is ever given one, and no page shows one. */
+  metaPageId: "MEDIA_META_PAGE_ID",
+  metaPageToken: "MEDIA_META_PAGE_TOKEN",
+  instagramUserId: "MEDIA_IG_USER_ID",
+  youtubeClientId: "MEDIA_YT_CLIENT_ID",
+  youtubeClientSecret: "MEDIA_YT_CLIENT_SECRET",
+  youtubeRefreshToken: "MEDIA_YT_REFRESH_TOKEN",
 } as const;
 
 export const DEFAULT_MODEL = "claude-opus-5-6";
@@ -188,3 +197,12 @@ export const PROPOSALS = { perTask: 3 } as const;
  * records: the provider's free monthly allowance is not counted, so the ledger never reads low.
  */
 export const VIDEO = { tool: "submit_video", taskCents: 1000, keepDays: 30, voiceMicroUsdPerCharacter: 30, handInsPerTask: 5 } as const;
+
+/**
+ * Posting a finished video. A post approved for later goes out within `daysAhead`; one that could
+ * not go within `lateHours` of its time is not sent at all, so nothing goes out as a surprise
+ * after a fault. `sendMs` is how long one send may work before its last step. A send with no
+ * answer after `cutOffMinutes` was cut off, and a person has to look. A posted video's file is
+ * kept `keepDays` from then. `weeklyMost` is the highest weekly limit the founder may set.
+ */
+export const POSTING = { daysAhead: 28, lateHours: 6, sendMs: 190_000, startWithinMs: 45_000, perRun: 5, cutOffMinutes: 15, keepDays: 90, weeklyMost: 14 } as const;

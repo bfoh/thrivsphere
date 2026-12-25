@@ -83,6 +83,19 @@ export const VIDEO_BADGE: Record<string, Badge> = {
   cancelled: { label: "Cancelled", tone: "neutral" },
 };
 
+/** One post of a video on one platform. TikTok is posted by hand, so its words differ (`postBadge`). */
+const POST_BADGE: Record<string, Badge> = {
+  approved: { label: "Approved, not out yet", tone: "info" },
+  sending: { label: "Going out now", tone: "info" },
+  sent: { label: "Posted", tone: "ok" },
+  handed_over: { label: "Posted by hand", tone: "ok" },
+  unsure: { label: "Check whether it went", tone: "warn" },
+  failed: { label: "Not posted", tone: "danger" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
+export const postBadge = (o: { platform: string; state: string }): Badge =>
+  o.platform === "tiktok" && o.state === "approved" ? { label: "Ready for you to post", tone: "warn" } : (POST_BADGE[o.state] ?? { label: o.state, tone: "neutral" });
+
 /** Why the final sound mix of a video was not done, in words. */
 export const MIX_PROBLEM: Record<string, string> = {
   files_missing: "one of the stored files it is made from could not be read, or was not the file that was checked",

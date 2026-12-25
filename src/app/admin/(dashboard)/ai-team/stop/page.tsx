@@ -4,6 +4,7 @@ import { startTeamAgain, saveWhyStopped, stopEverything } from "@/app/actions/ai
 import { AiTeamHead, StopIcon } from "@/components/admin/ai-team/AiTeamHead";
 import { Card, FormField, Notice, field } from "@/components/admin/ui";
 import { requireAiTeam } from "@/lib/ai-team/guard";
+import { platformsFromEnv } from "@/lib/ai-team/media/platforms";
 import { starters, stopState, tasksInProgress, tasksInterrupted } from "@/lib/ai-team/queries";
 import { STOP_REASON_MAX } from "@/lib/ai-team/stop";
 import { onlyCanStart, stoppedLine, taskNow, type StoppedNow } from "@/lib/ai-team/words";
@@ -37,7 +38,7 @@ async function BeforeStop({ names, youMayStart }: { names: (string | null)[]; yo
   const running = await tasksInProgress();
   return (
     <>
-      <p>Every AI employee stops now. Work in progress is interrupted and nothing new starts.</p>
+      <p>Every AI employee stops now. Work in progress is interrupted and nothing new starts.{platformsFromEnv().on.length > 0 && " Approved videos that have not gone out yet are called back."}</p>
       <p>Nothing is deleted. {onlyCanStart(names, youMayStart)}</p>
       {running.length > 0 && (
         <Card style={{ padding: "6px 16px", margin: "18px 0 10px" }}>

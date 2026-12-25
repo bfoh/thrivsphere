@@ -12,6 +12,10 @@
     {
       "path": "/api/cron/ai-team",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/ai-posts",
+      "schedule": "*/5 * * * *"
     }
   ]
 }
