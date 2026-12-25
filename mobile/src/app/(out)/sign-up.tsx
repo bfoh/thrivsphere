@@ -4,6 +4,7 @@ import { clerkWords } from "@/lib/clerk-words";
 import { STAND_IN } from "@/lib/config";
 import { finish as prove } from "@/lib/proof";
 import { Button, Field, Notice, Page, TextButton, Words } from "@/ui/kit";
+import { Social } from "@/ui/Social";
 
 export default function SignUp() {
   if (STAND_IN) return <Page back><Words>Go back and choose a made-up person.</Words></Page>;
@@ -65,6 +66,7 @@ function Form() {
     <Page back>
       <Words kind="title">Create an account</Words>
       <Words>Next you'll confirm you're 18 or over and read how we keep things confidential.</Words>
+      <Social joining />
       <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="username" returnKeyType="next" />
       <Field label="Password, at least 8 characters" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="new-password" textContentType="newPassword" onSubmitEditing={() => void start()} />
       {problem && <Notice>{problem}</Notice>}

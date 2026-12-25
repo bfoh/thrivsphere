@@ -4,6 +4,7 @@ import { clerkWords } from "@/lib/clerk-words";
 import { STAND_IN } from "@/lib/config";
 import { finish } from "@/lib/proof";
 import { Button, Field, Notice, Page, TextButton, Words } from "@/ui/kit";
+import { Social } from "@/ui/Social";
 
 /** What the emailed code is for. "device": a phone Clerk hasn't seen before. */
 type For = "sign-in" | "device" | "reset";
@@ -121,13 +122,13 @@ function Form() {
   return (
     <Page back>
       <Words kind="title">Sign in</Words>
-      <Words>Use the same email and password as on thrivsphere.org.</Words>
+      <Words>Use the same account as on thrivsphere.org.</Words>
+      <Social />
       <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="username" returnKeyType="next" />
       <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={() => void withPassword()} />
       {problem && <Notice>{problem}</Notice>}
       <Button label="Sign in" busy={busy} disabled={!address || !password} onPress={() => void withPassword()} />
       <Button label="Email me a code instead" tone="plain" disabled={busy || !address} onPress={() => void ask("sign-in")} />
-      <Words kind="small">If you joined with Google, use an emailed code.</Words>
       <TextButton label="I've forgotten my password" disabled={busy} onPress={() => void ask("reset")} />
     </Page>
   );
