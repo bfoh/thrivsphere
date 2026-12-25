@@ -47,6 +47,8 @@ export type AiMediaChecks = {
   score: boolean;
   /** Why our own sound mix has not been done, when it could not be. */
   mixProblem?: string;
+  /** What the check of the words on screen found, once a person has asked for it (media/screen-words.ts). */
+  words?: { at: string; stills: number; /** On screen and not in the script, with the second it was first seen. */ extra: { text: string; second: number }[]; /** In the script and seen in no still. */ missing: string[] };
 };
 
 /**

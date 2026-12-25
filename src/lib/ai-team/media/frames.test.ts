@@ -45,6 +45,7 @@ describe("stills from a finished video", () => {
   it("never takes more than a 90 second video gives", async () => {
     const frames = await takeFrames(video("long.mp4", 12), { everySeconds: 0.2 });
     assert.equal(frames.length, FRAMES.most);
+    assert.equal((await takeFrames(join(dir, "long.mp4"), { everySeconds: 0.2, most: 50 })).length, 50);
   });
 
   it("says so when the file is not a video", async () => {

@@ -1,5 +1,5 @@
-import { beforePublishing, clearNo, reason, text } from "./http";
-import { LOOK_MS, graph } from "./meta";
+import { beforePublishing, reason, text } from "./http";
+import { LOOK_MS, graph, refused } from "./meta";
 import { PostError, type Adapter } from "./types";
 
 /**
@@ -32,9 +32,13 @@ export function instagram(o: { userId: string; token: string }): Adapter {
       const published = await api.post(`${o.userId}/media_publish`, { creation_id: container });
       const id = text(published?.body.id);
       if (!published?.ok || !id) {
-        // The container itself says whether it was published, whatever became of the answer.
-        if ((await status()) === "PUBLISHED") return { remoteId: null, url: null };
-        if (clearNo(published)) throw not(reason(published, [o.token]));
+        // The container itself says whether it was published, whatever became of the answer. It can take a moment to.
+        for (let looks = 1; ; looks++) {
+          if ((await status()) === "PUBLISHED") return { remoteId: null, url: null };
+          if (refused(published)) throw not(reason(published, [o.token]));
+          if (looks === 4 || tools.clock() > tools.until) break;
+          await tools.sleep(5_000);
+        }
         throw new PostError("unsure", "Instagram was asked to post it and gave no clear answer.");
       }
       const link = await api.get(`${id}?fields=permalink`);

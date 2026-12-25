@@ -12,8 +12,9 @@ import { requireAiTeam } from "@/lib/ai-team/guard";
 import { finishVideo } from "@/lib/ai-team/media/mix";
 import { approveScript, continueVideo, makeAgain, refuseScript, saveCaptions, shownFile, writeScript, type PostResult } from "@/lib/ai-team/media/posts";
 import { PLATFORMS } from "@/lib/ai-team/media/captions";
+import { checkScreenWords } from "@/lib/ai-team/media/screen-words";
 import { lookNotes } from "@/lib/ai-team/media/script";
-import { aiTeamContext, videoDeps } from "@/lib/ai-team/server";
+import { aiTeamContext, screenWordsDeps, videoDeps } from "@/lib/ai-team/server";
 import { MIX_PROBLEM } from "@/lib/ai-team/words";
 
 /**
@@ -142,6 +143,21 @@ export async function mixVideoAction(_prev: AiTeamFormState, fd: FormData): Prom
   if (!file) return failed("That video has no file yet.");
   const out = await finishVideo(deps, file.id);
   if (!out.done) return failed(out.problem ? `The sound could not be mixed: ${MIX_PROBLEM[out.problem]}. The video as it was handed in is still here. Tell the developer.` : "There is nothing to mix: the video was handed in without its music as a separate file.");
+  revalidatePath(page(id));
+  redirect(page(id));
+}
+
+/** Have the words on screen read and compared with the approved script. It costs a few cents, so it is done only when a person asks. */
+export async function checkWordsAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
+  const id = idOf(fd);
+  const actor = await requireAiTeam("aiteam:assign", { entity: "ai_media_posts", entityId: id, action: "update", detail: "asked for a video's words on screen to be checked" });
+  if (!id) return failed("That video could not be found.");
+  const deps = screenWordsDeps();
+  const [post] = await deps.db.select({ id: aiMediaPosts.id, state: aiMediaPosts.state, videoTaskId: aiMediaPosts.videoTaskId }).from(aiMediaPosts).where(eq(aiMediaPosts.id, id)).limit(1);
+  const file = post ? await shownFile(deps.db, post) : null;
+  if (!file) return failed("That video has no file yet.");
+  const out = await checkScreenWords(deps, actor.userId, file.id);
+  if (!out.ok) return failed(out.message);
   revalidatePath(page(id));
   redirect(page(id));
 }

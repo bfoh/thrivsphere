@@ -1,5 +1,5 @@
-import { beforePublishing, clearNo, object, reason, text } from "./http";
-import { LOOK_MS, graph } from "./meta";
+import { beforePublishing, object, reason, text } from "./http";
+import { LOOK_MS, graph, refused } from "./meta";
 import { PostError, type Adapter } from "./types";
 
 /**
@@ -22,13 +22,18 @@ export function facebook(o: { pageId: string; token: string }): Adapter {
 
       await beforePublishing(tools, "Facebook");
       const finished = await api.post(`${o.pageId}/video_reels`, { upload_phase: "finish", video_id: id, video_state: "PUBLISHED", description: out.caption, is_ai_generated: out.aiLabel });
-      if (clearNo(finished)) throw not(reason(finished, [o.token]));
+      if (refused(finished)) throw not(reason(finished, [o.token]));
 
       for (;;) {
         const status = object((await api.get(`${id}?fields=status`))?.body.status);
         const publishing = object(status.publishing_phase);
-        if (publishing.publish_status === "published") break;
-        if ([status.video_status, object(status.processing_phase).status, publishing.status, publishing.publish_status].includes("error")) throw not("it could not prepare the file");
+        const out = publishing.publish_status === "published";
+        if ([status.video_status, object(status.processing_phase).status, publishing.status, publishing.publish_status].includes("error")) {
+          if (out) throw new PostError("unsure", "Facebook says both that it posted the video and that something went wrong with it.");
+          throw not("it could not prepare the file");
+        }
+        // "published" can also be only what was asked for, so the step itself must not be still to come.
+        if (out && !["not_started", "in_progress"].includes(text(publishing.status) ?? "")) break;
         if (tools.clock() + LOOK_MS > tools.until) throw new PostError("unsure", "Facebook took the video and had not finished preparing it when we stopped looking. It may appear by itself.");
         await tools.sleep(LOOK_MS);
       }

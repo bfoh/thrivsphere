@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { aiTasks, aiUsage } from "@/db/schema";
 import { LEDGER_FEATURE } from "./config";
 import type { Db, Task } from "./context";
-import { OPEN_STATES, ledgerOutcome, monthStart, spendLevel, type SpendLevel } from "./rules";
+import { OPEN_STATES, centsToMicro, ledgerOutcome, monthStart, spendLevel, type SpendLevel } from "./rules";
 import { readSettings, type Settings } from "./settings";
 
 /**
@@ -53,6 +54,12 @@ export type TeamSpend = { spentMicroUsd: number; capCents: number; level: SpendL
 export async function teamSpend(db: Db, now: Date, known?: Settings): Promise<TeamSpend> {
   const [settings, spentMicroUsd] = await Promise.all([known ?? readSettings(db), spentThisMonth(db, now)]);
   return { spentMicroUsd, capCents: settings.teamMonthlyCapCents, level: spendLevel(spentMicroUsd, settings.teamMonthlyCapCents) };
+}
+
+/** Whether this much is left of the team's month, for work that belongs to no task: what unfinished tasks may still spend is counted as gone. */
+export async function teamHasLeft(db: Db, now: Date, cents: number): Promise<boolean> {
+  const [settings, spent, held] = await Promise.all([readSettings(db), spentThisMonth(db, now), heldByOpenTasks(db, randomUUID())]);
+  return spent + held + centsToMicro(cents) <= centsToMicro(settings.teamMonthlyCapCents);
 }
 
 /** Write a session's cost to the ledger: one row per session, brought up to date as it grows. */

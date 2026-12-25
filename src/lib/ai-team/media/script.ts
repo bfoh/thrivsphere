@@ -76,9 +76,10 @@ export const scriptInput = z.object({
 /**
  * Characters that are written but not seen: soft hyphens, zero-width marks, direction marks. One
  * inside a word would hide the word from the checks while it still reads, and is said, as that
- * word. They are taken out of everything a script holds.
+ * word. They are taken out of everything a script holds. The one kept is the joiner between two
+ * emoji, which makes them one picture and can hide nothing.
  */
-const UNSEEN = /[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
+const UNSEEN = /[\u00AD\u034F\u061C\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]|(?<!\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]?)\u200D|\u200D(?!\p{Extended_Pictographic})/gu;
 export const withoutUnseen = (text: string) => text.replace(UNSEEN, "");
 const seen = withoutUnseen;
 

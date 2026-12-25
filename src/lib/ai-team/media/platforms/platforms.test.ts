@@ -87,8 +87,15 @@ describe("Instagram", () => {
   it("asks the container when publishing gets no answer, and is unsure when that does not settle it", async () => {
     const there = line([opened, uploaded, finished, "no answer", { body: { status_code: "PUBLISHED" } }]);
     assert.deepEqual(await adapter.send(OUT, there.tools), { remoteId: null, url: null });
-    const unclear = line([opened, uploaded, finished, "no answer", finished]);
+    const unclear = line([opened, uploaded, finished, "no answer", finished, finished, finished, finished]);
     assert.equal((await ends(adapter, unclear.tools)).kind, "unsure");
+    assert.equal(unclear.calls.filter((c) => c.url.endsWith("media_publish")).length, 1);
+    // Meta's own faults arrive as if the request were wrong. They are not a no.
+    for (const error of [{ code: -1 }, { code: 2 }, { code: 9, is_transient: true }]) {
+      const fault: Reply = { status: 400, body: { error: { message: "Try later", ...error } } };
+      assert.equal((await ends(adapter, line([opened, uploaded, finished, fault, finished, finished, finished, finished]).tools)).kind, "unsure");
+      assert.deepEqual(await adapter.send(OUT, line([opened, uploaded, finished, fault, finished, { body: { status_code: "PUBLISHED" } }]).tools), { remoteId: null, url: null });
+    }
     const no = line([opened, uploaded, finished, { status: 403, body: { error: { message: "Not allowed" } } }, finished]);
     const err = await ends(adapter, no.tools);
     assert.deepEqual([err.kind, err.message], ["not_posted", "Instagram did not take the video: it said: “Not allowed”. Nothing was posted."]);
@@ -119,44 +126,66 @@ describe("Facebook", () => {
     assert.equal((await ends(adapter, slow.tools)).kind, "unsure");
     const broken = line([started, ok, ok, status({ video_status: "error" })]);
     assert.equal((await ends(adapter, broken.tools)).kind, "not_posted");
+    const both = line([started, ok, ok, status({ video_status: "error", publishing_phase: { publish_status: "published" } })]);
+    assert.equal((await ends(adapter, both.tools)).kind, "unsure");
+  });
+
+  it("goes on asking after a fault of Facebook's own, and does not take what was asked for as done", async () => {
+    const fault: Reply = { status: 400, body: { error: { message: "An unknown error has occurred", code: 1 } } };
+    const early = status({ publishing_phase: { status: "not_started", publish_status: "published" } });
+    const { tools, left } = line([started, ok, fault, early, out, { body: {} }]);
+    assert.deepEqual(await adapter.send(OUT, tools), { remoteId: "v1", url: null });
+    assert.equal(left.length, 0);
+    const no = line([started, ok, { status: 400, body: { error: { message: "Not allowed", code: 200 } } }]);
+    assert.equal((await ends(adapter, no.tools)).kind, "not_posted");
   });
 });
 
 describe("YouTube", () => {
-  const adapter = youtube({ clientId: "client", clientSecret: "made-up-secret", refreshToken: "made-up-refresh" });
+  const adapter = youtube({ channelId: "UC1", clientId: "client", clientSecret: "made-up-secret", refreshToken: "made-up-refresh" });
   const signedIn: Reply = { body: { access_token: TOKEN } };
+  const mine: Reply = { body: { items: [{ id: "UC1" }] } };
   const started: Reply = { headers: { location: "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=u1" } };
 
   it("gives the words, who can see it and both labels, then sends the file", async () => {
-    const { calls, tools } = line([signedIn, started, { status: 201, body: { id: "yt1" } }]);
+    const { calls, tools } = line([signedIn, mine, started, { status: 201, body: { id: "yt1" } }]);
     assert.deepEqual(await adapter.send(OUT, tools), { remoteId: "yt1", url: "https://www.youtube.com/watch?v=yt1" });
-    assert.deepEqual(calls[1].body, { snippet: { title: "A title", description: "Words to post" }, status: { privacyStatus: "private", selfDeclaredMadeForKids: false, containsSyntheticMedia: true } });
-    assert.match(calls[1].url, /notifySubscribers=false$/);
-    assert.equal(calls[1].headers["x-upload-content-length"], "6");
-    assert.deepEqual([calls[2].method, calls[2].body], ["PUT", "a film"]);
+    assert.deepEqual(calls[2].body, { snippet: { title: "A title", description: "Words to post" }, status: { privacyStatus: "private", selfDeclaredMadeForKids: false, containsSyntheticMedia: true } });
+    assert.match(calls[2].url, /notifySubscribers=false$/);
+    assert.equal(calls[2].headers["x-upload-content-length"], "6");
+    assert.deepEqual([calls[3].method, calls[3].body], ["PUT", "a film"]);
     noSecretsInAddresses(calls, TOKEN, "made-up-secret", "made-up-refresh");
   });
 
   it("asks what arrived after a cut-off, without sending the video again", async () => {
-    const all = line([signedIn, started, "no answer", { status: 200, body: { id: "yt1" } }]);
+    const all = line([signedIn, mine, started, "no answer", { status: 200, body: { id: "yt1" } }]);
     assert.equal((await adapter.send(OUT, all.tools)).remoteId, "yt1");
-    assert.deepEqual([all.calls[3].headers["content-range"], all.calls[3].body], ["bytes */6", undefined]);
-    const part = line([signedIn, started, "no answer", { status: 308 }]);
-    assert.equal((await ends(adapter, part.tools)).kind, "not_posted");
-    for (const last of ["no answer", { status: 404 }] as Reply[]) assert.equal((await ends(adapter, line([signedIn, started, { status: 503 }, last]).tools)).kind, "unsure");
+    assert.deepEqual([all.calls[4].headers["content-range"], all.calls[4].body], ["bytes */6", undefined]);
+    for (const headers of [undefined, { range: "bytes=0-2" }]) assert.equal((await ends(adapter, line([signedIn, mine, started, "no answer", { status: 308, headers }]).tools)).kind, "not_posted");
+    // Every byte is there and YouTube has not finished with it.
+    assert.equal((await ends(adapter, line([signedIn, mine, started, "no answer", { status: 308, headers: { range: "bytes=0-5" } }]).tools)).kind, "unsure");
+    for (const last of ["no answer", { status: 404 }] as Reply[]) assert.equal((await ends(adapter, line([signedIn, mine, started, { status: 503 }, last]).tools)).kind, "unsure");
   });
 
   it("says when its sign-in has run out, and sends nothing after a stop", async () => {
     const err = await ends(adapter, line([{ status: 400, body: { error: "invalid_grant" } }]).tools);
     assert.match(err.message, /sign-in to YouTube has run out/);
-    const stopped = line([signedIn, started], { goOn: false });
+    const stopped = line([signedIn, mine, started], { goOn: false });
     assert.equal((await ends(adapter, stopped.tools)).kind, "stopped");
-    assert.equal(stopped.calls.length, 2);
+    assert.equal(stopped.calls.length, 3);
+  });
+
+  it("sends nothing when the sign-in is for another channel, or does not say which", async () => {
+    for (const reply of [{ body: { items: [{ id: "UC2" }] } }, { body: { items: [] } }, { body: { items: [{ id: "UC1" }, { id: "UC2" }] } }, { status: 403, body: { error: { message: "Insufficient permission" } } }, "no answer"] as Reply[]) {
+      const { calls, tools } = line([signedIn, reply]);
+      assert.equal((await ends(adapter, tools)).kind, "not_posted");
+      assert.equal(calls.length, 2);
+    }
   });
 });
 
 describe("which platforms are on", () => {
-  const full = { MEDIA_META_PAGE_ID: "1", MEDIA_META_PAGE_TOKEN: "t", MEDIA_IG_USER_ID: "2", MEDIA_YT_CLIENT_ID: "c", MEDIA_YT_CLIENT_SECRET: "s", MEDIA_YT_REFRESH_TOKEN: "r" };
+  const full = { MEDIA_META_PAGE_ID: "1", MEDIA_META_PAGE_TOKEN: "t", MEDIA_IG_USER_ID: "2", MEDIA_YT_CHANNEL_ID: "UC1", MEDIA_YT_CLIENT_ID: "c", MEDIA_YT_CLIENT_SECRET: "s", MEDIA_YT_REFRESH_TOKEN: "r" };
   it("is off unless named, even with every sign-in in place", () => {
     for (const value of [undefined, "", " ", "1", "true", "all"]) assert.deepEqual(platformsFromEnv({ ...full, MEDIA_POSTING: value }), { on: [], adapters: {} });
     assert.deepEqual(platformsOn(" YouTube, instagram ,myspace"), ["instagram", "youtube"]);

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, lte, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { aiEmployeeVersions, aiEmployees, aiMediaFiles, aiMediaPosts, aiTasks, aiUsage, type AiNarration } from "@/db/schema";
 import { giveTask, limitProblem } from "../assign";
 import { LEDGER_FEATURE, VIDEO } from "../config";
@@ -358,10 +358,14 @@ export async function settleVideos(deps: Pick<PostDeps, "db" | "now">, untouched
 export async function clearOldFiles(deps: Pick<PostDeps, "db" | "now" | "store">): Promise<number> {
   const now = deps.now();
   // The longest overdue first, so one that cannot be cleared does not keep the rest waiting for ever.
-  const due = await deps.db.select().from(aiMediaFiles).where(lte(aiMediaFiles.deleteAfter, now)).orderBy(asc(aiMediaFiles.deleteAfter)).limit(20);
+  // A file someone has approved for posting stays until it has gone out or been cancelled, however late: one for TikTok waits for a person.
+  const old = and(lte(aiMediaFiles.deleteAfter, now), sql`not exists (select 1 from ai_media_outputs held where held.file_id = ${aiMediaFiles.id} and held.state in ('approved', 'sending'))`);
+  const due = await deps.db.select().from(aiMediaFiles).where(old).orderBy(asc(aiMediaFiles.deleteAfter)).limit(20);
   let cleared = 0;
   for (const file of due) {
     try {
+      // Looked at again: it may have been approved for posting since the list was read.
+      if (!(await deps.db.select({ id: aiMediaFiles.id }).from(aiMediaFiles).where(and(eq(aiMediaFiles.id, file.id), old)).limit(1)).length) continue;
       // The stored bytes first: a record with nothing behind it is harmless, bytes with no record would never be found again.
       for (const path of [file.blobPath, file.scorePath, file.finalPath]) if (path) await deps.store.remove(path);
       // Then the video, if this was its last file. The record goes last: while it is there, a call that was cut off is done again.

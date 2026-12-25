@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { approveScriptAction, continueVideoAction, makeAgainAction, mixVideoAction } from "@/app/actions/ai-videos";
+import { approveScriptAction, checkWordsAction, continueVideoAction, makeAgainAction, mixVideoAction } from "@/app/actions/ai-videos";
 import { ActionButton } from "@/components/admin/ai-team/ActionButton";
 import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { AutoRefresh } from "@/components/admin/ai-team/AutoRefresh";
@@ -9,6 +9,7 @@ import { Captions, CaptionsForm } from "@/components/admin/ai-team/Captions";
 import { Fold } from "@/components/admin/ai-team/parts";
 import { PostForm } from "@/components/admin/ai-team/PostForm";
 import { Posts } from "@/components/admin/ai-team/Posts";
+import { ScreenWords } from "@/components/admin/ai-team/ScreenWords";
 import { ApproveScriptForm, RefuseScriptForm } from "@/components/admin/ai-team/ScriptForm";
 import { Badge, Card, Notice } from "@/components/admin/ui";
 import { getDb } from "@/db";
@@ -16,6 +17,7 @@ import { POSTING, VIDEO } from "@/lib/ai-team/config";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { platformsFromEnv } from "@/lib/ai-team/media/platforms";
 import { ENDED_EARLY, NOT_MADE, mayStartVideo, videoTaskCents, voiceProblem } from "@/lib/ai-team/media/posts";
+import { likelyCents } from "@/lib/ai-team/media/screen-words";
 import { estimatedSeconds, scriptText, wordsSpoken } from "@/lib/ai-team/media/script";
 import { videoView } from "@/lib/ai-team/media/video-page";
 import { stopState } from "@/lib/ai-team/queries";
@@ -205,8 +207,12 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
               </dd>
             </div>
             <div>
+              <dt className="adm-label">The words on screen</dt>
+              <dd style={{ margin: 0 }}>{file.checks.words ? <ScreenWords found={file.checks.words} /> : "Not checked against the script yet."}</dd>
+            </div>
+            <div>
               <dt className="adm-label">What it did not check</dt>
-              <dd style={{ margin: 0 }}>The words on screen and the picture. Watch the video through, with the script beside it, before you use it anywhere.</dd>
+              <dd style={{ margin: 0 }}>{file.checks.words ? "The picture, and any words that came and went between two stills." : "The words on screen and the picture."} Watch the video through, with the script beside it, before you use it anywhere.</dd>
             </div>
           </dl>
 
@@ -215,6 +221,14 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
               <ActionButton action={mixVideoAction} fields={{ id: post.id }} busy="Mixing…" className="pill pill-ghost">
                 {file.checks.mixProblem ? "Try the sound mix again" : "Mix the sound now"}
               </ActionButton>
+            </div>
+          )}
+          {mayAct && !soFar && !file.checks.words && (
+            <div className="ait-actions" style={{ alignItems: "center" }}>
+              <ActionButton action={checkWordsAction} fields={{ id: post.id }} busy="Checking, about a minute…" className="pill pill-ghost">
+                Check the words on screen
+              </ActionButton>
+              <span className="ait-facts">Costs about {likelyCents(file.millis)} cents.</span>
             </div>
           )}
           <p className="ait-facts" style={{ marginTop: 14 }}>

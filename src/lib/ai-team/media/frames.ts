@@ -32,7 +32,7 @@ function run(args: string[], timeoutMs: number): Promise<void> {
  * One still at the start and one every `everySeconds` after it, as JPEGs `width` pixels wide, in
  * the order they appear. A 90 second video, the longest allowed, gives 46.
  */
-export async function takeFrames(file: string, opts: { everySeconds?: number; width?: number } = {}): Promise<Buffer[]> {
+export async function takeFrames(file: string, opts: { everySeconds?: number; width?: number; most?: number } = {}): Promise<Buffer[]> {
   const every = opts.everySeconds ?? FRAMES.everySeconds;
   const width = opts.width ?? FRAMES.width;
   if (!(every > 0) || !Number.isInteger(width) || width < 16) throw new Error("Stills need a gap above zero and a width of at least 16 pixels.");
@@ -43,7 +43,7 @@ export async function takeFrames(file: string, opts: { everySeconds?: number; wi
         "-nostdin", "-hide_banner", "-loglevel", "error", "-i", file,
         // The first frame, then each frame that comes at least `every` seconds after the last one kept.
         "-vf", `select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,${every})',scale=${width}:-2`,
-        "-fps_mode", "vfr", "-frames:v", String(FRAMES.most), "-q:v", "4", join(dir, "f-%03d.jpg"),
+        "-fps_mode", "vfr", "-frames:v", String(opts.most ?? FRAMES.most), "-q:v", "4", join(dir, "f-%03d.jpg"),
       ],
       FRAMES.timeoutMs
     );

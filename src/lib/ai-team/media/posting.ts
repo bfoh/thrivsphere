@@ -9,7 +9,7 @@ import { DAY_MS } from "../rules";
 import { readSettings, saveSettings } from "../settings";
 import { approvedKit } from "../tools/brand-kit";
 import { captionProblemsFor, parseCaption, type CaptionKey } from "./captions";
-import { PLATFORM_NAME, POST_PLATFORMS, PostError, VISIBILITIES, type Http, type PostPlatform, type SendingPlatform, type Visibility } from "./platforms/types";
+import { PLATFORM_NAME, POST_PLATFORMS, PostError, VISIBILITIES, type Http, type PostPlatform, type Posted, type SendingPlatform, type Visibility } from "./platforms/types";
 import type { Platforms } from "./platforms";
 import { shownFile } from "./posts";
 import type { FileStore } from "./store";
@@ -71,6 +71,15 @@ export type ApproveInput = {
   /** Null: now. */
   sendAt: Date | null;
 };
+
+/** When each post on a platform that counts towards the limit went out, or will. One that is still waiting past its time, as one for TikTok can be, goes out today at the earliest. */
+async function countedPosts(db: Db, platform: PostPlatform, now: Date) {
+  const rows = await db
+    .select({ id: aiMediaOutputs.id, postId: aiMediaOutputs.postId, state: aiMediaOutputs.state, sha: aiMediaOutputs.fileSha256, sendAt: aiMediaOutputs.sendAt, sentAt: aiMediaOutputs.sentAt })
+    .from(aiMediaOutputs)
+    .where(and(eq(aiMediaOutputs.platform, platform), inArray(aiMediaOutputs.state, COUNTS)));
+  return rows.map((r) => ({ ...r, at: r.sentAt ?? (r.state === "approved" && r.sendAt < now ? now : r.sendAt) }));
+}
 
 /** The words for one platform, checked against today's prices, published number and brand kit. */
 async function wordsProblems(db: Db, platform: PostPlatform, caption: string, title: string | null): Promise<string[]> {
@@ -140,22 +149,21 @@ export async function approvePosting(deps: PostingDeps, actor: Actor, input: App
 
   for (const { platform } of chosen) {
     const name = PLATFORM_NAME[platform];
-    const earlier = await db
-      .select({ postId: aiMediaOutputs.postId, state: aiMediaOutputs.state, sha: aiMediaOutputs.fileSha256, sendAt: aiMediaOutputs.sendAt })
-      .from(aiMediaOutputs)
-      .where(and(eq(aiMediaOutputs.platform, platform), inArray(aiMediaOutputs.state, COUNTS)));
+    const earlier = await countedPosts(db, platform, now);
     const same = earlier.filter((e) => e.postId === post.id);
     if (same.some((e) => HELD.includes(e.state))) return no(`This video is already on its way to ${name}, or waiting for you to check whether it went.`);
     if (same.some((e) => e.sha === file.finalSha256)) return no(`This video has already been posted on ${name}.`);
-    if (overWeeklyCap(earlier.map((e) => e.sendAt), sendAt, settings.weeklyPostsCap)) return no(`That would be more than ${settings.weeklyPostsCap} ${settings.weeklyPostsCap === 1 ? "post" : "posts"} on ${name} in seven days, which is the limit you set. Choose another time, or change the limit on the Videos page.`);
+    if (overWeeklyCap(earlier.map((e) => e.at), sendAt, settings.weeklyPostsCap)) return no(`That would be more than ${settings.weeklyPostsCap} ${settings.weeklyPostsCap === 1 ? "post" : "posts"} on ${name} in seven days, which is the limit you set. Choose another time, or change the limit on the Videos page.`);
   }
 
   // The file has to last until after the post goes out. Done first: a file kept too long is harmless.
   await keepUntil(db, file.id, new Date(sendAt.getTime() + 7 * DAY_MS));
   const made = await db.insert(aiMediaOutputs).values(rows).onConflictDoNothing().returning({ id: aiMediaOutputs.id });
+  const ids = made.map((m) => m.id);
+  const takeBack = () => db.delete(aiMediaOutputs).where(and(inArray(aiMediaOutputs.id, ids), eq(aiMediaOutputs.state, "approved")));
   if (made.length !== rows.length) {
     // Two approvals at the same moment. The other one stands, and this one takes back whatever it added.
-    if (made.length) await db.delete(aiMediaOutputs).where(and(inArray(aiMediaOutputs.id, made.map((m) => m.id)), eq(aiMediaOutputs.state, "approved")));
+    if (made.length) await takeBack();
     return no("It was approved a moment ago from another page. Open this page again to see it.");
   }
   // Stop all may have been pressed while this was working. What was just approved must not outlive it.
@@ -163,7 +171,15 @@ export async function approvePosting(deps: PostingDeps, actor: Actor, input: App
     await cancelApproved(db, deps.now());
     return no("All AI employees are stopped, so nothing can be posted.");
   }
-  return { ok: true, id: post.id, ids: made.map((m) => m.id) };
+  // Another video may have been approved at the same moment, each counting without the other. Whoever
+  // sees both takes their own back: at worst both do, and a person approves one again.
+  for (const { platform } of chosen) {
+    const others = (await countedPosts(db, platform, now)).filter((o) => !ids.includes(o.id));
+    if (!overWeeklyCap(others.map((o) => o.at), sendAt, settings.weeklyPostsCap)) continue;
+    await takeBack();
+    return no(`Another video was approved for ${PLATFORM_NAME[platform]} at the same moment, and both together would be over the limit you set. Open this page again and approve the one you want.`);
+  }
+  return { ok: true, id: post.id, ids };
 }
 
 const keepUntil = (db: Db, fileId: string, until: Date) =>
@@ -172,11 +188,24 @@ const keepUntil = (db: Db, fileId: string, until: Date) =>
     .set({ deleteAfter: until })
     .where(and(eq(aiMediaFiles.id, fileId), lt(aiMediaFiles.deleteAfter, until)));
 
-const STOPPED_NOTE = "Everything was stopped before it went out.";
+/** A posted video's file is kept longer. Done before the post is recorded as out, so that a call cut off in between cannot lose it: a file kept too long is harmless. */
+async function keepPosted(db: Db, outputId: string, now: Date) {
+  const [row] = await db.select({ fileId: aiMediaOutputs.fileId }).from(aiMediaOutputs).where(eq(aiMediaOutputs.id, outputId)).limit(1);
+  if (row?.fileId) await keepUntil(db, row.fileId, new Date(now.getTime() + POSTING.keepDays * DAY_MS));
+}
 
-/** Stop all: every post that has not started to go out is withdrawn. Starting again does not bring one back. */
+const STOPPED_NOTE = "Everything was stopped before it went out.";
+/** Left on a post that was already on its way when everything was stopped. It stays there after the team is started again, so the post is still held back. */
+const STOPPED_ON_THE_WAY = "Everything was stopped while this was on its way. It is held back if it has not gone out yet.";
+
+/**
+ * Stop all: every post that has not started to go out is withdrawn, and one that is on its way is
+ * marked, so that it goes no further. Starting again does not bring one back. The withdrawing comes
+ * first: a post then either was withdrawn, or had already been taken and gets the mark.
+ */
 export async function cancelApproved(db: Db, at: Date): Promise<number> {
   const gone = await db.update(aiMediaOutputs).set({ state: "cancelled", error: STOPPED_NOTE, updatedAt: at }).where(eq(aiMediaOutputs.state, "approved")).returning({ id: aiMediaOutputs.id });
+  await db.update(aiMediaOutputs).set({ error: STOPPED_ON_THE_WAY, updatedAt: at }).where(eq(aiMediaOutputs.state, "sending"));
   return gone.length;
 }
 
@@ -220,13 +249,13 @@ export async function markHandedOver(deps: Pick<PostingDeps, "db" | "now">, acto
   const url = postLink("tiktok", link);
   if (url === false) return no("That is not a link to TikTok. Paste the post's own link, or leave it empty.");
   const now = deps.now();
+  await keepPosted(deps.db, id, now);
   const [done] = await deps.db
     .update(aiMediaOutputs)
     .set({ state: "handed_over", remoteUrl: url, sentAt: now, updatedAt: now })
     .where(and(eq(aiMediaOutputs.id, id), eq(aiMediaOutputs.platform, "tiktok"), eq(aiMediaOutputs.state, "approved")))
-    .returning({ postId: aiMediaOutputs.postId, fileId: aiMediaOutputs.fileId });
+    .returning({ postId: aiMediaOutputs.postId });
   if (!done) return no("That post was already marked, or was cancelled.");
-  if (done.fileId) await keepUntil(deps.db, done.fileId, new Date(now.getTime() + POSTING.keepDays * DAY_MS));
   return { ok: true, id: done.postId };
 }
 
@@ -239,13 +268,13 @@ export async function settleUnsure(deps: Pick<PostingDeps, "db" | "now">, actor:
   const url = there ? postLink(platform, link) : null;
   if (url === false) return no(`That is not a link to ${PLATFORM_NAME[platform]}. Paste the post's own link, or leave it empty.`);
   const now = deps.now();
+  if (there) await keepPosted(deps.db, id, now);
   const [done] = await deps.db
     .update(aiMediaOutputs)
     .set(there ? { state: "sent", remoteUrl: url ?? row.remoteUrl, sentAt: row.startedAt ?? now, error: null, updatedAt: now } : { state: "failed", error: `A person looked, and it was not on ${PLATFORM_NAME[platform]}.`, updatedAt: now })
     .where(and(eq(aiMediaOutputs.id, id), eq(aiMediaOutputs.state, "unsure")))
     .returning({ postId: aiMediaOutputs.postId });
   if (!done) return no("That post was already settled.");
-  if (there && row.fileId) await keepUntil(deps.db, row.fileId, new Date(now.getTime() + POSTING.keepDays * DAY_MS));
   return { ok: true, id: done.postId };
 }
 
@@ -273,6 +302,7 @@ export async function sendOne(deps: PostingDeps, id: string): Promise<Output["st
   const platform = row.platform as SendingPlatform;
   const name = PLATFORM_NAME[platform];
 
+  let posted: Posted;
   try {
     const stop = (why: string) => new PostError("not_posted", `${why} Nothing was posted.`);
     if (deps.now().getTime() - row.sendAt.getTime() > POSTING.lateHours * 3_600_000) throw stop(`It could not go out within ${POSTING.lateHours} hours of its time.`);
@@ -289,10 +319,10 @@ export async function sendOne(deps: PostingDeps, id: string): Promise<Output["st
     const problems = await wordsProblems(db, platform, row.caption, row.title);
     if (problems.length) throw stop(`The words no longer pass the checks. ${problems[0]}`);
 
-    const posted = await adapter
+    posted = await adapter
       .send(
         { bytes, caption: row.caption, title: row.title, visibility: row.visibility as Visibility | null, aiLabel: row.aiLabel },
-        { http: deps.http, sleep: deps.sleep, clock: Date.now, until: began + POSTING.sendMs, goOn: async () => !(await readSettings(db)).stoppedAt }
+        { http: deps.http, sleep: deps.sleep, clock: Date.now, until: began + POSTING.sendMs, goOn: () => mayGoOn(db, id) }
       )
       .catch((err) => {
         if (err instanceof PostError) throw err;
@@ -300,7 +330,6 @@ export async function sendOne(deps: PostingDeps, id: string): Promise<Output["st
         console.error("[ai-team] a post ended in a fault", { id, platform, what: err instanceof Error ? err.name : "error" });
         throw new PostError("unsure", "Something went wrong while it was being posted.");
       });
-    return await finish(deps, row, { state: "sent", remoteId: posted.remoteId, remoteUrl: posted.url, sentAt: deps.now(), error: null });
   } catch (err) {
     // A fault before the platform was asked anything is not a post.
     const problem = err instanceof PostError ? err : new PostError("not_posted", "Something went wrong before it was sent. Nothing was posted.");
@@ -308,6 +337,26 @@ export async function sendOne(deps: PostingDeps, id: string): Promise<Output["st
     if (problem.kind === "stopped") return finish(deps, row, { state: "cancelled", error: STOPPED_NOTE });
     return finish(deps, row, { state: problem.kind === "unsure" ? "unsure" : "failed", error: problem.message.slice(0, 500) });
   }
+
+  // It is out. Nothing from here may say that it is not: a post recorded as failed can be sent again.
+  const ending: Ending = { state: "sent", remoteId: posted.remoteId, remoteUrl: posted.url, sentAt: deps.now(), error: null };
+  for (let tries = 1; ; tries++) {
+    try {
+      return await finish(deps, row, ending);
+    } catch (err) {
+      console.error("[ai-team] a post is out and could not be recorded", { id, platform, remoteId: posted.remoteId, tries, what: err instanceof Error ? err.name : "error" });
+      // Left as it is, it is put in front of a person as one to check, and is never sent again by itself.
+      if (tries === 3) return "sending";
+      await deps.sleep(tries * 1_000);
+    }
+  }
+}
+
+/** Whether a post on its way may still be made public: nothing is stopped now, and nothing was stopped since it set off. */
+async function mayGoOn(db: Db, id: string): Promise<boolean> {
+  if ((await readSettings(db)).stoppedAt) return false;
+  const [row] = await db.select({ state: aiMediaOutputs.state, error: aiMediaOutputs.error }).from(aiMediaOutputs).where(eq(aiMediaOutputs.id, id)).limit(1);
+  return row?.state === "sending" && !row.error;
 }
 
 type Ending = { state: "sent" | "failed" | "unsure" | "cancelled" } & Partial<Pick<Output, "remoteId" | "remoteUrl" | "sentAt" | "error">>;
@@ -316,6 +365,7 @@ type Ending = { state: "sent" | "failed" | "unsure" | "cancelled" } & Partial<Pi
 async function finish(deps: PostingDeps, row: Output, ending: Ending): Promise<Output["state"]> {
   const { db } = deps;
   const now = deps.now();
+  if (ending.state === "sent") await keepPosted(db, row.id, now);
   const [kept] = await db
     .update(aiMediaOutputs)
     .set({ ...ending, updatedAt: now })
@@ -331,7 +381,6 @@ async function finish(deps: PostingDeps, row: Output, ending: Ending): Promise<O
     }
   };
   const name = PLATFORM_NAME[row.platform as PostPlatform];
-  if (ending.state === "sent" && row.fileId) await after("keeping its file", () => keepUntil(db, row.fileId!, new Date(now.getTime() + POSTING.keepDays * DAY_MS)));
   const did = { sent: `posted a video to ${name}`, failed: `could not post a video to ${name}`, unsure: `could not tell whether a video was posted to ${name}`, cancelled: `held back a video from ${name}` }[ending.state];
   // The system did it, on a named person's approval: no one is shown as having pressed anything.
   await after("the audit row", () => db.insert(auditLog).values({ actorId: null, approvedBy: row.approvedBy, action: "update", entity: "ai_media_outputs", entityId: row.id, detail: did }));

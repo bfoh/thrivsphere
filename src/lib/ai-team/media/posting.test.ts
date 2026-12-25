@@ -9,7 +9,7 @@ import { approvePosting, cancelPosting, markHandedOver, outputsOf, overWeeklyCap
 import { PostError, type Adapter, type Outgoing, type SendingPlatform } from "./platforms/types";
 import { clearOldFiles } from "./posts";
 import { scriptHash } from "./script";
-import { TEST_CAPTIONS, TEST_SCRIPT } from "./testing";
+import { TEST_CAPTIONS, TEST_SCRIPT, cutOffDb } from "./testing";
 
 const DAY = 86_400_000;
 const FILM = Buffer.from("a finished film");
@@ -199,6 +199,39 @@ describe("posting a finished video", () => {
     assert.equal(notices.length, 0);
   });
 
+  it("holds back a post on its way when everything was stopped, even once the team is started again", async () => {
+    const v = await video();
+    const [id] = await approve(v, ["instagram"]);
+    next.instagram = async (_out, tools) => {
+      assert.equal(await tools.goOn(), true);
+      await stopAll({ db: w.db, now: w.ctx.now, advance: async () => {} }, dana);
+      await startAgain({ db: w.db, now: w.ctx.now }, dana);
+      assert.equal(await tools.goOn(), false);
+      throw new PostError("stopped", "stopped");
+    };
+    assert.equal(await sendOne(deps, id), "cancelled");
+  });
+
+  it("never records a post that is out as one that failed", async () => {
+    // The platform has it, and then the database cannot be reached: once, and every time.
+    for (const [faults, state] of [[1, "sent"], [3, "sending"]] as const) {
+      const v = await video(Buffer.from(`film ${faults}`));
+      const [id] = await approve(v, ["instagram"]);
+      const { db, cutBefore } = cutOffDb(w.db);
+      next.instagram = async () => {
+        for (let i = 0; i < faults; i++) cutBefore("update", w.schema.aiMediaOutputs);
+        return { remoteId: "out", url: null };
+      };
+      assert.equal(await sendOne({ ...deps, db }, id), state);
+      assert.equal((await row(id)).state, state);
+      assert.ok(!(await tryPostingAgain(deps, dana, id)).ok);
+      if (state !== "sending") continue;
+      w.pass(16);
+      assert.equal((await sendDue(deps)).unsure, 1);
+      assert.deepEqual(notices.map((n) => n.outcome), ["sent", "unsure"]);
+    }
+  });
+
   it("never sends again by itself: not after a failure, an unclear answer, a fault or a cut-off", async () => {
     const v = await video();
     await setWeeklyCap(deps, dana, "14");
@@ -251,6 +284,23 @@ describe("posting a finished video", () => {
     assert.ok(!(await markHandedOver(deps, dana, id, "")).ok);
   });
 
+  it("keeps the file of a TikTok post until a person has dealt with it, and counts the day it was posted", async () => {
+    const v = await video();
+    await setWeeklyCap(deps, dana, "1");
+    const [id] = await approve(v, ["tiktok"]);
+    w.pass(60 * 24 * 60);
+    assert.equal(await clearOldFiles(deps), 0);
+    const other = await video(Buffer.from("another film"));
+    await says(ask(other, ["tiktok"]), /more than 1 post on TikTok/);
+    assert.ok((await markHandedOver(deps, dana, id, "")).ok);
+    await says(ask(other, ["tiktok"]), /more than 1 post on TikTok/);
+    assert.equal(await clearOldFiles(deps), 0);
+    w.pass(8 * 24 * 60);
+    await cancelPosting(deps, dana, (await approve(other, ["tiktok"]))[0]);
+    w.pass(83 * 24 * 60);
+    assert.equal(await clearOldFiles(deps), 2);
+  });
+
   it("keeps to the founder's limit for any seven days, on each platform", async () => {
     assert.ok(!(await setWeeklyCap(deps, dana, "0")).ok);
     assert.ok(!(await setWeeklyCap(deps, dana, "15")).ok);
@@ -261,6 +311,14 @@ describe("posting a finished video", () => {
     await says(ask(b, ["instagram"], { sendAt: later(9 * DAY) }), /more than 1 post/);
     await approve(b, ["facebook"]);
     await approve(b, ["instagram"], { sendAt: later(10 * DAY) });
+  });
+
+  it("does not go over the limit when two videos are approved at the same moment", async () => {
+    await setWeeklyCap(deps, dana, "1");
+    const both = [await video(), await video(Buffer.from("another film"))];
+    const out = await Promise.all(both.map((v) => approvePosting(deps, dana, ask(v, ["instagram"]))));
+    assert.ok(out.filter((o) => o.ok).length <= 1);
+    assert.equal(await count(), out.filter((o) => o.ok).length);
   });
 
   it("counts any stretch of seven days, and knows a platform's own links", () => {

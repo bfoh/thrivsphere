@@ -90,7 +90,7 @@ export async function finishVideo(deps: Deps, fileId: string): Promise<{ done: b
   const problem = async (code: MixProblem) => {
     await deps.db
       .update(aiMediaFiles)
-      .set({ checks: { ...file.checks, mixProblem: code } })
+      .set({ checks: sql`${aiMediaFiles.checks} || ${JSON.stringify({ mixProblem: code })}::jsonb` })
       .where(and(eq(aiMediaFiles.id, file.id), eq(aiMediaFiles.sha256, file.sha256)));
     return { done: false, problem: code };
   };
@@ -121,7 +121,7 @@ export async function finishVideo(deps: Deps, fileId: string): Promise<{ done: b
   // Recorded only if the file on record is still the one that was mixed: a newer hand-in is mixed on its own.
   const [kept] = await deps.db
     .update(aiMediaFiles)
-    .set({ finalPath, finalSha256, finalBytes: mixed.length, mixedAt: deps.now(), checks: { format: file.checks.format, score: file.checks.score } })
+    .set({ finalPath, finalSha256, finalBytes: mixed.length, mixedAt: deps.now(), checks: sql`${aiMediaFiles.checks} - 'mixProblem'` })
     .where(and(eq(aiMediaFiles.id, file.id), eq(aiMediaFiles.sha256, file.sha256), isNull(aiMediaFiles.finalPath)))
     .returning({ id: aiMediaFiles.id });
   if (kept) return { done: true };

@@ -10,6 +10,7 @@ import { voiceFromEnv } from "./media/narration";
 import { platformsFromEnv } from "./media/platforms";
 import type { PostingDeps } from "./media/posting";
 import { tellStaffOfPost } from "./media/posted-email";
+import { anthropicScreenReader } from "./media/screen-words";
 import { blobStore } from "./media/store";
 import { anthropicResearcher } from "./research";
 import { verifyResult } from "./results";
@@ -71,6 +72,12 @@ export function mediaDeps() {
 /** What the Videos page's actions need. They write to our own database and storage; the voice is asked only when a script is approved. */
 export function videoDeps() {
   return { db: getDb(), now: () => new Date(), runtimeName: "managed", ...mediaDeps() };
+}
+
+/** What the check of the words on screen needs. The reader is null until the provider is set up. */
+export function screenWordsDeps() {
+  const api = aiTeamEnabled() ? anthropic() : null;
+  return { db: getDb(), now: () => new Date(), store: blobStore(), reader: api ? anthropicScreenReader(api) : null };
 }
 
 /** What posting a finished video needs. With MEDIA_POSTING empty no platform is on, and nothing can be approved or sent. */

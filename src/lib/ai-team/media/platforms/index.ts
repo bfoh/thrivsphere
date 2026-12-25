@@ -36,8 +36,8 @@ export function platformsFromEnv(env: Record<string, string | undefined> = proce
     if (v) adapters.facebook = facebook({ pageId: v[0], token: v[1] });
   }
   if (on.includes("youtube")) {
-    const v = all("youtubeClientId", "youtubeClientSecret", "youtubeRefreshToken");
-    if (v) adapters.youtube = youtube({ clientId: v[0], clientSecret: v[1], refreshToken: v[2] });
+    const v = all("youtubeChannelId", "youtubeClientId", "youtubeClientSecret", "youtubeRefreshToken");
+    if (v) adapters.youtube = youtube({ channelId: v[0], clientId: v[1], clientSecret: v[2], refreshToken: v[3] });
   }
   return { on, adapters };
 }

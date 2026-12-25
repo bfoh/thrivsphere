@@ -40,6 +40,7 @@ export const ENV = {
   metaPageId: "MEDIA_META_PAGE_ID",
   metaPageToken: "MEDIA_META_PAGE_TOKEN",
   instagramUserId: "MEDIA_IG_USER_ID",
+  youtubeChannelId: "MEDIA_YT_CHANNEL_ID",
   youtubeClientId: "MEDIA_YT_CLIENT_ID",
   youtubeClientSecret: "MEDIA_YT_CLIENT_SECRET",
   youtubeRefreshToken: "MEDIA_YT_REFRESH_TOKEN",
@@ -197,6 +198,13 @@ export const PROPOSALS = { perTask: 3 } as const;
  * records: the provider's free monthly allowance is not counted, so the ledger never reads low.
  */
 export const VIDEO = { tool: "submit_video", taskCents: 1000, keepDays: 30, voiceMicroUsdPerCharacter: 30, handInsPerTask: 5 } as const;
+
+/**
+ * The check of the words on screen (media/screen-words.ts), done when a person asks for it: one
+ * still for every `everySeconds`, and enough of them for the longest video. `holdCents` is what
+ * one check is taken to cost at most, held on the ledger until the real figure is known.
+ */
+export const SCREEN_WORDS = { everySeconds: 1, mostStills: 92, maxTokens: 12_000, timeoutMs: 150_000, holdCents: 55, mostShown: 20, lineChars: 200 } as const;
 
 /**
  * Posting a finished video. A post approved for later goes out within `daysAhead`; one that could

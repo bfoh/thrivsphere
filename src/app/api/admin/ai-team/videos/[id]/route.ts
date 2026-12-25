@@ -1,6 +1,7 @@
-import { eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { aiMediaPosts } from "@/db/schema";
+import { aiMediaFiles, aiMediaOutputs, aiMediaPosts } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { can } from "@/lib/authz";
 import { aiTeamEnabled, aiTeamOpenTo } from "@/lib/ai-team/config";
@@ -13,6 +14,7 @@ import { getCurrentActor } from "@/lib/session";
  * A finished video, for a signed-in person who may see the AI team. The file is in private
  * storage, so this is the only way to it. `?download=1` saves it under the video's title.
  * `?made=1` sends the file as the AI employee handed it in, where our own sound mix has replaced it.
+ * `?post=…` sends exactly the file approved for one post, or nothing: a person is about to put it out in public.
  *
  * A player asks for a video in many pieces. Who is asking is checked for every piece; the record
  * that someone watched or downloaded it is written once, for the piece that starts the file.
@@ -41,10 +43,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const download = url.searchParams.get("download") === "1";
   const db = getDb();
   const [post] = await db.select({ id: aiMediaPosts.id, title: aiMediaPosts.title, state: aiMediaPosts.state, videoTaskId: aiMediaPosts.videoTaskId }).from(aiMediaPosts).where(eq(aiMediaPosts.id, id)).limit(1);
-  // The same file the video's page shows.
-  const file = post ? await shownFile(db, post) : null;
+  const forPost = url.searchParams.get("post");
+  if (forPost !== null && !UUID.test(forPost)) return notFound();
+  const [approved] = forPost ? await db.select({ file: aiMediaFiles, sha256: aiMediaOutputs.fileSha256 }).from(aiMediaOutputs).innerJoin(aiMediaFiles, eq(aiMediaFiles.id, aiMediaOutputs.fileId)).where(and(eq(aiMediaOutputs.id, forPost), eq(aiMediaOutputs.postId, id))).limit(1) : [];
+  // Otherwise the same file the video's page shows.
+  const file = !post ? null : forPost ? approved?.file : await shownFile(db, post);
   if (!post || !file) return notFound();
-  const path = url.searchParams.get("made") === "1" ? file.blobPath : (file.finalPath ?? file.blobPath);
+  const path = !forPost && url.searchParams.get("made") === "1" ? file.blobPath : (file.finalPath ?? file.blobPath);
 
   let bytes: Buffer | null;
   try {
@@ -59,6 +64,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return new Response("That video is not available just now.", { status: 503 });
   }
   if (!bytes) return notFound();
+  if (approved && createHash("sha256").update(bytes).digest("hex") !== approved.sha256) {
+    console.error("[ai-team] a stored video is not the one that was approved for posting", { id, fileId: file.id });
+    return new Response("The stored video is not the one that was approved. Tell the developer.", { status: 409 });
+  }
 
   const range = request.headers.get("range");
   const asked = byteRange(range, bytes.length);

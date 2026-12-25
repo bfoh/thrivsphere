@@ -35,7 +35,7 @@ export default async function TikTokPage({ params }: { params: Promise<{ id: str
       ) : (
         <>
           <Card title="1. Save the video" subtitle="Do this on the phone that has TikTok.">
-            <a href={`/api/admin/ai-team/videos/${id}?download=1&v=${output.fileSha256.slice(0, 12)}`} className="pill pill-teal">
+            <a href={`/api/admin/ai-team/videos/${id}?download=1&post=${output.id}`} className="pill pill-teal">
               Save the video
             </a>
           </Card>

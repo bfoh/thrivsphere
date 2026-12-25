@@ -54,5 +54,8 @@ export async function beforePublishing(tools: SendTools, name: string): Promise<
   if (!(await tools.goOn())) throw new PostError("stopped", "It was stopped before it went out. Nothing was posted.");
 }
 
+/** The video as a request carries it: the same bytes, not a second copy of them. */
+export const carried = (bytes: Buffer) => new Uint8Array(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.length);
+
 /** Whether a "no" is a clear one: the platform read the request and refused it. A fault on its side (500 and up) or no answer is not. */
 export const clearNo = (answer: Answer | null) => !!answer && answer.status >= 400 && answer.status < 500 && answer.status !== 408;
