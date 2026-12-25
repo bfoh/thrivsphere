@@ -241,9 +241,11 @@ export function ifNoAnswerLine(r: { ifNoAnswer: string; answerBy: Date }): strin
 
 /**
  * Why a task is in the state it is in, for the person reading. Written here from the fixed
- * code the log keeps, with the AI employee's name put in.
+ * code the log keeps, with the AI employee's name put in. `filed` is whether it had filed its
+ * work before the task ended, and `fault` is the provider's own name for the last error it reported.
  */
-export function reasonWords(reason: string | null, employee: string): string | null {
+export function reasonWords(reason: string | null, employee: string, { filed = false, fault = null }: { filed?: boolean; fault?: string | null } = {}): string | null {
+  const kept = filed ? `What ${employee} had filed by then was kept, but the system did not do its last check on it, so read it with care.` : "Nothing was filed.";
   switch (reason) {
     case "verified":
       return null;
@@ -270,7 +272,8 @@ export function reasonWords(reason: string | null, employee: string): string | n
       return "The AI team has reached this month's spending limit.";
     case "session_gone":
     case "provider_error":
-      return "Something went wrong at the AI provider. Nothing was filed. It can be run again.";
+      if (fault === "billing_error") return `It ended early because the account that pays for the AI team reached its own spending limit at the AI provider. ${kept} No AI employee can work until that limit is raised or starts again.`;
+      return `Something went wrong at the AI provider. ${kept}${filed ? "" : " It can be run again."}`;
     case "studio_not_ready":
       return "It could not start: what a video is made with has not been set up yet. Nothing was spent. Tell the developer.";
     case "tool_limit":
@@ -278,7 +281,7 @@ export function reasonWords(reason: string | null, employee: string): string | n
     case "too_many_refusals":
       return `It was ended because ${employee} kept trying things it is not allowed to do.`;
     case "model_declined":
-      return "The AI declined this task. Nothing was filed.";
+      return `The AI declined this task. ${kept}`;
     case "budget_reached":
       return "It reached its spending limit and is waiting for a person to say whether it may carry on.";
     case "asked_person":

@@ -61,7 +61,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   if (!task) notFound();
 
   const badge = TASK_BADGE[task.state] ?? { label: task.state, tone: "neutral" as const };
-  const why = reasonWords(task.stateReason, task.employee);
+  const why = reasonWords(task.stateReason, task.employee, { filed: !!task.result, fault: task.steps.findLast((step) => step.kind === "error")?.outcome ?? null });
   const tools = toolWords(TOOLS);
   const detailed = task.steps.filter((step) => stepLine(step, tools) || step.kind === "message");
 

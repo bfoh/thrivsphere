@@ -107,6 +107,12 @@ describe("inbox items in words", () => {
 describe("why a task ended, in words", () => {
   it("says plainly when a task that claimed to finish filed nothing", () => {
     assert.equal(reasonWords("nothing_to_check", "Content assistant"), "Content assistant said it finished, but it filed nothing. Treat this as not done.");
+    // A fault at the provider after the work was filed: the page must not say the work is lost.
+    assert.match(reasonWords("provider_error", "Content assistant") ?? "", /Nothing was filed\. It can be run again\.$/);
+    const kept = reasonWords("provider_error", "Content assistant", { filed: true }) ?? "";
+    assert.match(kept, /had filed by then was kept/);
+    assert.doesNotMatch(kept, /Nothing was filed/);
+    assert.match(reasonWords("provider_error", "Content assistant", { filed: true, fault: "billing_error" }) ?? "", /spending limit at the AI provider\. What Content assistant had filed by then was kept/);
     assert.equal(reasonWords("result_not_found", "Content assistant"), "Content assistant said it finished, but the system could not confirm what it filed. Treat this as not done.");
     assert.equal(reasonWords("no_result", "Report writer"), "Report writer stopped without saying it had finished, and it filed nothing. Treat this as not done.");
   });
