@@ -1,6 +1,8 @@
 import { AndroidAudioTypePresets, AudioSession, RNKeyProvider } from "@livekit/react-native";
 import { ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPresets, type Participant, type TrackPublication } from "livekit-client";
 import * as React from "react";
+import { AppState, Platform } from "react-native";
+import { showNotice } from "./notice";
 import { SealedManager } from "./sealed";
 import type { Pass } from "./types";
 import { arrived, unopened, type Arrived } from "./unopened";
@@ -97,6 +99,26 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
       }
     }, EVERY * 1000);
 
+    let hideNotice: (() => void) | null = null;
+    // Not when joining, since someone may only allow the microphone later.
+    room.on(RoomEvent.LocalTrackPublished, (pub) => {
+      if (here && pub.source === Track.Source.Microphone) hideNotice ??= showNotice();
+    });
+    // Out of sight Android takes the camera away and leaves the others a frozen picture. Off is
+    // honest, and it comes back when they do. The sound carries on, under the notice.
+    let paused = false;
+    const away = AppState.addEventListener("change", (s) => {
+      if (Platform.OS !== "android") return;
+      const me = room.localParticipant;
+      if (s === "background" && me.isCameraEnabled) {
+        paused = true;
+        void me.setCameraEnabled(false).catch(() => {});
+      } else if (s === "active" && paused) {
+        paused = false;
+        void me.setCameraEnabled(true).catch(() => here && setProblem((p) => ({ ...p, camera: "Your camera didn't come back on. Try the camera button." })));
+      }
+    });
+
     const join = async () => {
       if (keys && pass.e2eeKey) {
         await keys.setSharedKey(pass.e2eeKey);
@@ -124,6 +146,8 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
     return () => {
       here = false;
       clearInterval(watch);
+      away.remove();
+      hideNotice?.();
       live.current = null;
       // In order, and only once joining has let go: the key must outlive everything that uses it.
       void joining

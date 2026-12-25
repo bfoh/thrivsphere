@@ -1,0 +1,34 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:1:1-7:12
+INJECTED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:1:1-7:12
+	package
+		INJECTED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:1:11-69
+uses-permission#android.permission.FOREGROUND_SERVICE
+ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:2:3-74
+	android:name
+		ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:2:20-72
+uses-permission#android.permission.FOREGROUND_SERVICE_MICROPHONE
+ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:3:3-85
+	android:name
+		ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:3:20-83
+application
+ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:4:3-6:17
+service#org.thrivsphere.callnotice.CallNoticeService
+ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:5:5-117
+	android:exported
+		ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:5:48-72
+	android:foregroundServiceType
+		ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:5:73-115
+	android:name
+		ADDED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml:5:14-47
+uses-sdk
+INJECTED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml
+INJECTED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /Users/ebenezerbarning/Desktop/thrive/mobile/modules/call-notice/android/src/main/AndroidManifest.xml
