@@ -25,7 +25,7 @@ export default async function AvailabilityPage({
   const now = new Date();
   const { practitioner } = await searchParams;
   // Checks and logs the access.
-  const { actor, staff, ownerId, forOther, whose, rules, extraHours, blocked, slotCount, slotDays, room } = await getStaffAvailability(practitioner, now);
+  const { actor, staff, ownerId, forOther, whose, named, rules, extraHours, blocked, slotCount, slotDays, room } = await getStaffAvailability(practitioner, now);
 
   return (
     <div className="adm-page adm-page--narrow">
@@ -49,6 +49,19 @@ export default async function AvailabilityPage({
               active: s.id === ownerId,
             }))}
           />
+        </div>
+      )}
+
+      {!named && (rules.length > 0 || extraHours.length > 0) && (
+        <div style={{ marginBottom: 24 }}>
+          <Notice tone="warn">
+            <span>
+              <strong>No name set.</strong>{" "}
+              {forOther
+                ? "Clients can't choose this practitioner by name, only \"First available\". They can add it on this website: their picture at the top right, then Manage account and Update profile."
+                : "Clients can't choose you by name, only \"First available\". Press your picture at the top right, then Manage account and Update profile, and add your first and last name."}
+            </span>
+          </Notice>
         </div>
       )}
 

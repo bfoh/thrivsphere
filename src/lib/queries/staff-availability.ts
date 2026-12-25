@@ -2,7 +2,7 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { practitionerSettings } from "@/db/schema";
+import { practitionerSettings, users } from "@/db/schema";
 import { can } from "@/lib/authz";
 import { ukDate } from "@/lib/dashboard";
 import { requireCapability } from "@/lib/guard";
@@ -25,10 +25,11 @@ export async function getStaffAvailability(requested: string | undefined, now: D
     await requireCapability("availability:manage:any", { entity: "availability_rules", action: "view", detail: `viewed availability (for ${forOther})` });
   }
 
-  const [{ rules, exceptions }, slots, [settings]] = await Promise.all([
+  const [{ rules, exceptions }, slots, [settings], [owner]] = await Promise.all([
     getAvailability(ownerId),
     getBookableSlots({ practitionerId: ownerId, days: 14 }),
     getDb().select().from(practitionerSettings).where(eq(practitionerSettings.userId, ownerId)).limit(1),
+    getDb().select({ displayName: users.displayName }).from(users).where(eq(users.id, ownerId)).limit(1),
   ]);
   // Past dates no longer affect anything, so only today onwards is listed.
   const today = ukDate(now);
@@ -49,6 +50,8 @@ export async function getStaffAvailability(requested: string | undefined, now: D
     ownerId,
     forOther,
     whose: subject && forOther ? `${subject.name}'s` : "Your",
+    /** Clients choose by name; without one they are only offered "First available". */
+    named: !!owner?.displayName,
     rules,
     extraHours: current.filter((e) => !e.blocked),
     blocked: current.filter((e) => e.blocked),
