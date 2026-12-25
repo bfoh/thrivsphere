@@ -72,7 +72,7 @@ export default async function StaffPage() {
             <table className="adm-table" style={{ minWidth: 900 }}>
               <thead>
                 <tr>
-                  {["Person", "Role", "Blog reviewer", "Deputy Safeguarding Lead", "Status", "Last seen", ""].map((h) => (
+                  {["Person", "Role", "Blog reviewer", "Deputy Safeguarding Lead", "Status", "Last signed in", ""].map((h) => (
                     <th key={h} style={th}>{h}</th>
                   ))}
                 </tr>

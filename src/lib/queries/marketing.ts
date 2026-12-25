@@ -4,6 +4,7 @@ import { and, desc, eq, isNull, isNotNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { aiUsage, brandKitApprovals, brandKitVersions, marketingAssets, users } from "@/db/schema";
 import { kitStatus, seedKit, type BrandKit } from "@/lib/brand-kit";
+import { LEDGER_FEATURE } from "@/lib/ai-team/config";
 
 /** A member of staff's name, or their email if they haven't set one (as on other staff pages). */
 const staffName = sql<string | null>`coalesce(nullif(${users.displayName}, ''), ${users.email})`;
@@ -102,11 +103,12 @@ export async function assetCounts() {
 /** Start of this calendar month in UK time, as SQL. */
 const MONTH_START = sql`(date_trunc('month', now() at time zone 'Europe/London') at time zone 'Europe/London')`;
 
+/** What AI help for the blog and marketing has cost. The AI team has its own limit, so its spending is not counted here. */
 export async function aiSpendThisMonth(): Promise<number> {
   const [row] = await getDb()
     .select({ micro: sql<string>`coalesce(sum(${aiUsage.costMicroUsd}), 0)::bigint` })
     .from(aiUsage)
-    .where(sql`${aiUsage.createdAt} >= ${MONTH_START}`);
+    .where(sql`${aiUsage.createdAt} >= ${MONTH_START} and ${aiUsage.feature} <> ${LEDGER_FEATURE}`);
   return Number(row?.micro ?? 0) / 1_000_000;
 }
 

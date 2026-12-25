@@ -3,11 +3,12 @@ import { TableWrap } from "@/components/admin/ui";
 import { requireCapability } from "@/lib/guard";
 import { Section, Empty } from "@/components/admin/RecordUI";
 import { aiSpendThisMonth, aiUsageReport } from "@/lib/queries/marketing";
+import { LEDGER_FEATURE } from "@/lib/ai-team/config";
 import { monthlyBudgetUsd, usd } from "@/lib/ai/budget-rules";
 import { h1, lead } from "@/components/admin/marketing/ui";
 import { TASKS, isTaskKey } from "@/lib/ai/tasks";
 
-const featureLabel = (f: string) => (isTaskKey(f) ? TASKS[f].label : f);
+const featureLabel = (f: string) => (isTaskKey(f) ? TASKS[f].label : f === LEDGER_FEATURE ? "AI team (its own limit)" : f);
 
 export const metadata: Metadata = { title: "AI usage", robots: { index: false, follow: false } };
 
@@ -36,7 +37,7 @@ export default async function AiUsagePage() {
         </div>
       )}
 
-      <Section title="This month" subtitle={`Limit: ${usd(budget)} a month`}>
+      <Section title="This month" subtitle={`AI help for the blog and marketing. Limit: ${usd(budget)} a month. The AI team has its own limit, under AI team, Activity and cost.`}>
         <p style={{ margin: "0 0 10px", fontSize: 28, fontWeight: 800, color: "var(--navy)" }}>
           {usd(spent)} <span style={{ fontSize: 14, fontWeight: 600, color: "var(--navy-soft)" }}>spent, {used}% of the limit</span>
         </p>

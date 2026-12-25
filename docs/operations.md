@@ -201,7 +201,7 @@ the pages, so they always need a redeploy.
 | `NEXT_PUBLIC_SITE_URL` | The public address used in emails and links |
 | `ANTHROPIC_API_KEY` | AI help in the blog and marketing hub (see `docs/marketing.md`). Use a key from an Anthropic account owned by the business, with a spending limit set there too |
 | `RECRAFT_API_KEY` | AI images in the marketing hub (not set yet) |
-| `AI_MONTHLY_BUDGET_USD` | The monthly limit on AI spending, in US dollars. Optional; $50 if not set. AI help pauses when it is reached |
+| `AI_MONTHLY_BUDGET_USD` | The monthly limit on AI help for the blog and marketing, in US dollars. The AI team has its own limit and is not counted. Optional; $50 if not set. AI help pauses when it is reached |
 | `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_REDIRECT_URI`, `MAIL_ENCRYPTION_KEY` | Mail in the back office (`docs/lark-mail.md`). If the encryption key changes, everyone has to connect Lark again; nothing else is lost |
 | `LARK_WEBHOOK_VERIFICATION_TOKEN`, `LARK_WEBHOOK_ENCRYPT_KEY`, `LARK_MAIL_DOMAIN`, `LARK_MONTHLY_CALL_LIMIT` | Optional settings for mail, explained in `.env.example` |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | ThrivMeet, our own video calls (`docs/thrivmeet.md`). All three or none; without them sessions use each practitioner's own room |
