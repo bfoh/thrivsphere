@@ -104,7 +104,10 @@ export function ReassignForm({
       <label htmlFor={`reassign-${appointmentId}`} style={{ fontSize: 12.5, fontWeight: 700, color: "var(--navy)" }}>
         Practitioner
       </label>
+      {/* Keyed, so that after a move it shows who has the session now. React
+          resets the form to the name it first opened with. */}
       <select
+        key={currentPractitionerId}
         id={`reassign-${appointmentId}`}
         name="practitionerId"
         defaultValue={currentPractitionerId}
