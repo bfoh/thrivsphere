@@ -1,14 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
 import { requirePortalClient } from "@/lib/portal-guard";
-import { requireClientAccess } from "@/lib/guard";
-import { getDb } from "@/db";
-import { appointments, clients, sessionRatings } from "@/db/schema";
 import { kindLabel } from "@/lib/allocation";
 import { formatAppointment } from "@/lib/slot-groups";
-import { canEdit, canRate, clientStatusLine, publicName, ratingThanks, starsLabel, type NameStyle, type ReviewStatus } from "@/lib/rating-rules";
+import { getPortalRating } from "@/lib/queries/portal-rating";
+import { clientStatusLine, ratingThanks, starsLabel } from "@/lib/rating-rules";
 import { RatingForm, WithdrawReview } from "@/components/portal/RatingForm";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 
@@ -21,28 +18,10 @@ export default async function RateSessionPage({ params }: { params: Promise<{ id
   const { clientId } = await requirePortalClient();
   if (!UUID.test(id)) notFound();
 
-  const db = getDb();
-  // Scoped to the signed-in client, so another client's id is simply not found.
-  const [appt] = await db
-    .select()
-    .from(appointments)
-    .where(and(eq(appointments.id, id), eq(appointments.clientId, clientId)))
-    .limit(1);
-  if (!appt) notFound();
-  await requireClientAccess(clientId, { entity: "session_ratings", entityId: id, action: "view" });
-
-  const [[rating], [me]] = await Promise.all([
-    db.select().from(sessionRatings).where(eq(sessionRatings.appointmentId, id)).limit(1),
-    db.select({ preferredName: clients.preferredName, legalName: clients.legalName }).from(clients).where(eq(clients.id, clientId)).limit(1),
-  ]);
-
-  const now = new Date();
-  const window = canRate(appt, now);
-  const status = rating?.status as ReviewStatus | undefined;
-  const editable = rating ? canEdit(status!, rating.declineReason, window.ok) : window.ok;
-  const names = Object.fromEntries(
-    (["initials", "first_initial", "anonymous"] as NameStyle[]).map((s) => [s, publicName(s, me?.preferredName ?? "", me?.legalName)])
-  ) as Record<NameStyle, string>;
+  const found = await getPortalRating(clientId, id);
+  if (!found) notFound();
+  const { appt, rating, window, editable, names } = found;
+  const status = rating?.status;
 
   return (
     <div style={{ maxWidth: 720, margin: "0 auto", padding: "40px 24px 72px" }}>
@@ -98,7 +77,7 @@ export default async function RateSessionPage({ params }: { params: Promise<{ id
             names={names}
             initial={
               rating
-                ? { stars: rating.stars, comment: rating.comment, share: status === "declined", nameStyle: (rating.nameStyle as NameStyle | null) ?? null }
+                ? { stars: rating.stars, comment: rating.comment, share: status === "declined", nameStyle: rating.nameStyle }
                 : undefined
             }
           />

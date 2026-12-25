@@ -1,7 +1,7 @@
 import "../src/lib/mobile/testing/swap";
 import { createServer } from "node:http";
 import { answer } from "../src/lib/mobile/testing/call";
-import { appWorld } from "../src/lib/mobile/testing/world";
+import { appWorld, stock } from "../src/lib/mobile/testing/world";
 
 /**
  * A pretend thrivsphere.org for the phone app, on this computer only.
@@ -20,15 +20,22 @@ process.env.LIVEKIT_API_KEY = "devkey";
 process.env.LIVEKIT_API_SECRET = "secret";
 
 const PORT = 4400;
+process.env.STAND_IN_CHECKOUT = `http://localhost:${PORT}/stand-in/checkout/`;
+
+/** In place of Stripe's page and /app/paid: the two ways back to the app. */
+const CHECKOUT = `<meta name="viewport" content="width=device-width"><h1>Pretend Stripe</h1><p>No money changes hands.</p>
+<h2><a href="thrivesphere://payment?result=paid&booking=1">Pay</a></h2><h2><a href="thrivesphere://payment?result=cancelled&booking=1">Cancel</a></h2>`;
 
 async function main() {
   const w = await appWorld();
+  await stock(w);
   await w.book(w.hazel.id, w.cara.id, 5);
   await w.book(w.hazel.id, w.cara.id, 7 * 24 * 60);
   await w.book(w.rowan.id, w.dan.id, 5);
   await w.db.insert(w.schema.enquiries).values({ reference: "ENQ-0001", name: "Made up", email: "made.up@elsewhere.test", message: "Pretend enquiry" });
 
   createServer(async (req, res) => {
+    if (req.url?.startsWith("/stand-in/checkout/")) return void res.writeHead(200, { "Content-Type": "text/html" }).end(CHECKOUT);
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
     const headers = new Headers();

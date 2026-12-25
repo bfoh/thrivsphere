@@ -6,15 +6,9 @@ import { getTemplate } from "@/lib/forms/registry";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 import { Icon } from "@/components/icons";
 import { fmtDate } from "@/components/forms/format";
+import { CLIENT_WORKSHEET_STATUS } from "@/lib/worksheet-words";
 
 export const metadata: Metadata = { title: "Your worksheets", robots: { index: false, follow: false } };
-
-const CLIENT_STATUS: Record<string, string> = {
-  assigned: "Ready when you are",
-  in_progress: "Started — saved in your account",
-  submitted: "Sent to your practitioner",
-  reviewed: "Talked through",
-};
 
 export default async function PortalWorksheetsPage() {
   const state = await requirePortalClient();
@@ -75,7 +69,7 @@ function List({
                     <span style={{ display: "block", marginTop: 4, fontSize: 14, color: "var(--ink)", lineHeight: 1.5 }}>{r.note}</span>
                   )}
                   <span style={{ display: "block", marginTop: 6, fontSize: 13, color: "var(--navy-soft)" }}>
-                    {CLIENT_STATUS[r.status] ?? r.status} · set {fmtDate(r.assignedAt)}
+                    {CLIENT_WORKSHEET_STATUS[r.status] ?? r.status} · set {fmtDate(r.assignedAt)}
                   </span>
                 </span>
               </Link>

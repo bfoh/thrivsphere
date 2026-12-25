@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import * as React from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ApiError } from "@/lib/api";
 import { colour, font, round, space } from "@/lib/theme";
@@ -47,7 +47,7 @@ export function Button({ label, onPress, tone = "navy", icon, busy = false, disa
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
       onPress={onPress}
-      style={({ pressed }) => [kit.button, { backgroundColor: pressed ? t.press : t.back }, t.border ? { borderWidth: 1, borderColor: t.border } : null, disabled && { opacity: 0.45 }, pressed && { transform: [{ scale: 0.98 }] }, style]}
+      style={({ pressed }) => [kit.button, { backgroundColor: pressed ? t.press : t.back }, t.border ? { borderWidth: 1, borderColor: t.border } : null, disabled && !busy && { opacity: 0.45 }, pressed && { transform: [{ scale: 0.98 }] }, style]}
     >
       {busy ? <ActivityIndicator color={t.text} /> : icon ? <Icon name={icon} size={20} color={t.text} /> : null}
       <Text maxFontSizeMultiplier={1.6} style={[kit.buttonText, { color: t.text }]}>{label}</Text>
@@ -98,25 +98,31 @@ export function Page({ children, top, back = false, tabs = false, refresh }: {
         ) : (top ?? <View />)}
         <HelpButton />
       </View>
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: space.page, paddingTop: 10, paddingBottom: 32 + (tabs ? 0 : inset.bottom), gap: space.gap, width: "100%", maxWidth: 640, alignSelf: "center" }}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        refreshControl={refresh && <RefreshControl refreshing={refresh.on} onRefresh={refresh.go} tintColor={colour.tealDeep} colors={[colour.tealDeep]} />}
-      >
-        {children}
-      </ScrollView>
+      {/* iPhones make room for the keyboard with the line below that says so. Android needs the page made shorter. */}
+      <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === "android"} style={{ flex: 1 }}>
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: space.page, paddingTop: 10, paddingBottom: 32 + (tabs ? 0 : inset.bottom), gap: space.gap, width: "100%", maxWidth: 640, alignSelf: "center" }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
+          refreshControl={refresh && <RefreshControl refreshing={refresh.on} onRefresh={refresh.go} tintColor={colour.tealDeep} colors={[colour.tealDeep]} />}
+        >
+          {children}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
 
-export function Field({ label, error, style, ...rest }: TextInputProps & { label: string; error?: string | null }) {
+export function Field({ label, error, hint, style, ...rest }: TextInputProps & { label: string; error?: string | null; hint?: string }) {
   const [focused, setFocused] = React.useState(false);
   return (
     <View style={{ gap: 6 }}>
       <Words kind="label">{label}</Words>
+      {hint ? <Words kind="small">{hint}</Words> : null}
       <TextInput
-        accessibilityLabel={error ? `${label}. ${error}` : label}
+        accessibilityLabel={[label, hint, error].filter(Boolean).join(". ")}
+        textAlignVertical={rest.multiline ? "top" : undefined}
         placeholderTextColor="#6d7d92"
         maxFontSizeMultiplier={1.8}
         {...rest}
@@ -128,7 +134,7 @@ export function Field({ label, error, style, ...rest }: TextInputProps & { label
           setFocused(false);
           rest.onBlur?.(e);
         }}
-        style={[kit.field, focused && { borderColor: colour.tealDeep, borderWidth: 2, paddingHorizontal: 14 }, error ? { borderColor: colour.danger } : null, style]}
+        style={[kit.field, rest.multiline && { minHeight: 110 }, focused && { borderColor: colour.tealDeep, borderWidth: 2, paddingHorizontal: 14 }, error ? { borderColor: colour.danger } : null, style]}
       />
       {error ? <Words kind="small" accessibilityLiveRegion="polite" style={{ color: colour.danger }}>{error}</Words> : null}
     </View>

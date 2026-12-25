@@ -36,6 +36,7 @@ import { penceLabel } from "@/lib/discounts";
 import { sendEmail } from "@/lib/email";
 import { bookingConfirmation, sessionsAdded } from "@/lib/email-templates";
 import { getOnboardingState } from "@/lib/onboarding";
+import { fromOurApp } from "@/lib/route-guard";
 import { formatAppointment } from "@/lib/slot-groups";
 import { policies } from "@/data/policies";
 import type { PaymentState } from "@/lib/payment-state";
@@ -92,6 +93,20 @@ function siteUrl(): string {
       ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
       : "http://localhost:3000")
   );
+}
+
+/**
+ * Where Stripe sends someone afterwards. The phone app opens Stripe in a
+ * browser that isn't signed in, so it comes back by a page of its own.
+ */
+async function returnUrls(o: { booking?: boolean } = {}) {
+  const q = o.booking ? "?booking=1" : "";
+  return fromOurApp({ headers: await headers() })
+    ? { successUrl: `${siteUrl()}/app/paid${q}`, cancelUrl: `${siteUrl()}/app/cancelled${q}` }
+    : {
+        successUrl: `${siteUrl()}/portal/payment/success${q || "?session_id={CHECKOUT_SESSION_ID}"}`,
+        cancelUrl: `${siteUrl()}/portal/payment/cancelled${q}`,
+      };
 }
 
 /**
@@ -183,8 +198,7 @@ export async function startCheckout(
       currency: plan.currency,
       productName: `ThriveSphere — ${plan.name}`,
       description: [plan.blurb, discountLine(offer)].filter(Boolean).join(" · ") || undefined,
-      successUrl: `${siteUrl()}/portal/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancelUrl: `${siteUrl()}/portal/payment/cancelled`,
+      ...(await returnUrls()),
       customerEmail: client?.email ?? undefined,
       metadata: {
         orderId: order.id,
@@ -382,8 +396,7 @@ export async function startBookingCheckout(_prev: PaymentState, formData: FormDa
       description: [`${formatAppointment(startsAt)} (UK time), ${SESSION_MINUTES} minutes, online`, discountLine(offer)]
         .filter(Boolean)
         .join(" · "),
-      successUrl: `${siteUrl()}/portal/payment/success?booking=1`,
-      cancelUrl: `${siteUrl()}/portal/payment/cancelled?booking=1`,
+      ...(await returnUrls({ booking: true })),
       customerEmail: client?.email ?? undefined,
       metadata: {
         orderId: order.id,

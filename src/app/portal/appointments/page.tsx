@@ -1,94 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, eq, ne } from "drizzle-orm";
 import { requirePortalClient } from "@/lib/portal-guard";
 import { requireClientAccess } from "@/lib/guard";
-import { getDb } from "@/db";
-import { appointments, orders, packages, sessionRatings, users } from "@/db/schema";
-import { joinHref } from "@/lib/meet/server";
-import {
-  NOTICE_PERIOD,
-  RESCHEDULED_REASON,
-  kindLabel,
-  canReschedule,
-  cancellationOutcome,
-  noticeDeadline,
-  sessionsRemaining,
-} from "@/lib/allocation";
+import { NOTICE_PERIOD, kindLabel } from "@/lib/allocation";
+import { REVIEW_WORD, cancelWarning, freeUntil, packageWords, pastWords, remainingWords } from "@/lib/appointment-words";
+import { getPortalAppointments } from "@/lib/queries/portal-appointments";
 import { formatAppointment } from "@/lib/slot-groups";
 import { CancelAppointment } from "@/components/portal/CancelAppointment";
-import { canRate, starsLabel, type ReviewStatus } from "@/lib/rating-rules";
+import { starsLabel, type ReviewStatus } from "@/lib/rating-rules";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 
 export const metadata: Metadata = { title: "Your appointments", robots: { index: false, follow: false } };
-
-const STATUS_LABEL: Record<string, string> = {
-  scheduled: "Booked",
-  completed: "Attended",
-  cancelled_by_client: "Cancelled by you",
-  cancelled_by_service: "Cancelled by us",
-  no_show: "Missed",
-};
-
-/** What cancelling will mean, from the same rule the cancel action applies. */
-function cancelWarning(startsAt: Date, hasPackage: boolean, kind: string, now: Date): string {
-  if (kind === "intro") return "Your introductory chat is free, so there is no charge for cancelling.";
-  const outcome = cancellationOutcome({ startsAt, status: "scheduled", kind, now });
-  if (outcome.allowed && outcome.late) {
-    return `This appointment is less than ${NOTICE_PERIOD} away, so if you cancel now the session counts as used. If this is an emergency, please message us first — we will be fair.`;
-  }
-  return hasPackage
-    ? `With ${NOTICE_PERIOD}' notice or more there is no charge — the session goes back to your account to use again.`
-    : `With ${NOTICE_PERIOD}' notice or more there is no charge.`;
-}
 
 export default async function AppointmentsPage() {
   const { clientId } = await requirePortalClient();
   await requireClientAccess(clientId, { entity: "appointments", action: "view" });
 
-  const db = getDb();
-  const [rows, ownedRows, ratingRows] = await Promise.all([
-    db
-      .select({
-        id: appointments.id,
-        startsAt: appointments.startsAt,
-        endsAt: appointments.endsAt,
-        status: appointments.status,
-        attendedAt: appointments.attendedAt,
-        kind: appointments.kind,
-        cancellationReason: appointments.cancellationReason,
-        packageId: appointments.packageId,
-        provider: appointments.provider,
-        meetingLinkEncrypted: appointments.meetingLinkEncrypted,
-        practitioner: users.displayName,
-      })
-      .from(appointments)
-      .leftJoin(users, eq(users.id, appointments.practitionerId))
-      // A time still being paid for is not an appointment yet.
-      .where(and(eq(appointments.clientId, clientId), ne(appointments.status, "pending_payment"))),
-    db
-      .select({ pkg: packages, complimentary: orders.complimentary })
-      .from(packages)
-      .leftJoin(orders, eq(orders.id, packages.orderId))
-      .where(eq(packages.clientId, clientId)),
-    db
-      .select({ appointmentId: sessionRatings.appointmentId, stars: sessionRatings.stars, status: sessionRatings.status })
-      .from(sessionRatings)
-      .where(eq(sessionRatings.clientId, clientId)),
-  ]);
-  const ratings = new Map(ratingRows.map((r) => [r.appointmentId, r]));
-  const owned = ownedRows.map((r) => ({ ...r.pkg, complimentary: r.complimentary === true }));
-
   const now = new Date();
-  const upcoming = rows
-    .filter((a) => a.status === "scheduled" && a.endsAt > now)
-    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
-  const links = new Map(await Promise.all(upcoming.map(async (a) => [a.id, await joinHref(a)] as const)));
-  const past = rows
-    .filter((a) => !upcoming.includes(a))
-    .sort((a, b) => b.startsAt.getTime() - a.startsAt.getTime());
-  const remaining = sessionsRemaining(owned, now);
-  const livePackages = owned.filter((p) => (p.sessionsTotal > 1 || p.complimentary) && p.status === "active");
+  const { upcoming, past, remaining, packages } = await getPortalAppointments(clientId, now);
 
   return (
     <div style={{ maxWidth: 860, margin: "0 auto", padding: "40px 24px 72px" }}>
@@ -118,9 +47,7 @@ export default async function AppointmentsPage() {
         ) : (
           <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 14 }}>
             {upcoming.map((a) => {
-              const link = links.get(a.id);
-              const movable = canReschedule({ startsAt: a.startsAt, status: a.status, kind: a.kind, now });
-              const started = a.startsAt <= now;
+              const { link, movable, started } = a;
               return (
                 <li key={a.id} style={{ padding: 16, borderRadius: 12, border: "1px solid rgba(31,58,95,0.12)", background: "#fff" }}>
                   <div style={{ fontSize: 15.5, fontWeight: 800, color: "var(--navy)" }}>{formatAppointment(a.startsAt)}</div>
@@ -129,9 +56,7 @@ export default async function AppointmentsPage() {
                   </div>
                   {movable && (
                     <div style={{ marginTop: 3, fontSize: 13, color: "var(--navy-soft)" }}>
-                      {a.kind === "intro"
-                        ? "Free, and you can cancel or move it until it starts"
-                        : `Free to cancel or move until ${formatAppointment(noticeDeadline(a.startsAt))}`}
+                      {freeUntil(a)}
                     </div>
                   )}
 
@@ -175,21 +100,16 @@ export default async function AppointmentsPage() {
       <section className="card" style={{ padding: 24, marginBottom: 18 }}>
         <h2 style={{ margin: "0 0 6px", fontSize: 17, color: "var(--navy)" }}>Sessions remaining</h2>
         <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.6, color: "var(--ink)" }}>
-          {remaining > 0
-            ? `You have ${remaining} prepaid session${remaining === 1 ? "" : "s"} to book.`
-            : "You have no prepaid sessions."}{" "}
+          {remainingWords(remaining)}{" "}
           <Link href="/portal/purchase" style={{ color: "var(--teal-deep)", fontWeight: 700 }}>
             Buy sessions
           </Link>
         </p>
-        {livePackages.length > 0 && (
+        {packages.length > 0 && (
           <ul style={{ margin: "12px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
-            {livePackages.map((p) => (
+            {packages.map((p) => (
               <li key={p.id} style={{ fontSize: 13.5, color: "var(--navy-soft)" }}>
-                {p.complimentary
-                  ? `Complimentary: ${p.sessionsTotal - p.sessionsUsed} of ${p.sessionsTotal} session${p.sessionsTotal === 1 ? "" : "s"} left`
-                  : `${p.sessionsTotal}-session package: ${p.sessionsTotal - p.sessionsUsed} of ${p.sessionsTotal} left`}
-                {p.expiresAt ? `, use by ${p.expiresAt.toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "long", year: "numeric" })}` : ""}
+                {packageWords(p)}
               </li>
             ))}
           </ul>
@@ -203,12 +123,8 @@ export default async function AppointmentsPage() {
             {past.map((a) => (
               <li key={a.id} style={{ fontSize: 14, color: "var(--ink)" }}>
                 <strong style={{ color: "var(--navy)" }}>{formatAppointment(a.startsAt)}</strong> —{" "}
-                {a.cancellationReason === RESCHEDULED_REASON
-                  ? "moved to a new time"
-                  : a.status.startsWith("cancelled")
-                    ? STATUS_LABEL[a.status]
-                    : `${kindLabel(a.kind)}, ${STATUS_LABEL[a.status]?.toLowerCase() ?? a.status}`}
-                <RateLink id={a.id} rating={ratings.get(a.id)} open={canRate(a, now).ok} />
+                {pastWords(a)}
+                <RateLink id={a.id} rating={a.rating} open={a.rateable} />
               </li>
             ))}
           </ul>
@@ -220,14 +136,8 @@ export default async function AppointmentsPage() {
   );
 }
 
-const REVIEW_WORD: Partial<Record<ReviewStatus, string>> = {
-  pending: "waiting to be read",
-  published: "on our website",
-  declined: "not published",
-};
-
 /** "Rate this session" while the window is open; afterwards, the rating they gave. */
-function RateLink({ id, rating, open }: { id: string; rating?: { stars: number; status: string }; open: boolean }) {
+function RateLink({ id, rating, open }: { id: string; rating: { stars: number; status: string } | null; open: boolean }) {
   const link = { marginLeft: 8, fontSize: 13.5, fontWeight: 700, color: "var(--teal-deep)" } as const;
   if (rating) {
     const word = REVIEW_WORD[rating.status as ReviewStatus];

@@ -8,12 +8,14 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as React from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { forgetFiles } from "@/lib/files";
 import { MeProvider, useMe } from "@/lib/me";
 import { SessionProvider, useSession } from "@/lib/session";
 import { colour } from "@/lib/theme";
 import { Lock } from "@/ui/Lock";
 
 registerGlobals();
+forgetFiles();
 void SplashScreen.preventAutoHideAsync();
 
 export default function Root() {
@@ -54,14 +56,17 @@ function Screens() {
   const side = signedIn ? me?.side : undefined;
   // Straight to where they belong. Going by way of index loses the second step: a
   // redirect made while the guards are changing is dropped, and the screen stays empty.
-  const place = !signedIn ? "(out)" : side ? `(${side})` : "index";
+  const place = !signedIn ? "(out)" : side === "client" && me?.step !== "complete" ? "register" : side ? `(${side})` : "index";
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colour.warmWhite } }}>
       <Stack.Screen name="index" options={{ animation: "none" }} />
       <Stack.Protected guard={!signedIn} redirectTo={place}>
         <Stack.Screen name="(out)" options={{ animation: "none" }} />
       </Stack.Protected>
-      <Stack.Protected guard={side === "client"} redirectTo={place}>
+      <Stack.Protected guard={place === "register"} redirectTo={place}>
+        <Stack.Screen name="register" options={{ animation: "none" }} />
+      </Stack.Protected>
+      <Stack.Protected guard={place === "(client)"} redirectTo={place}>
         <Stack.Screen name="(client)" options={{ animation: "none" }} />
       </Stack.Protected>
       <Stack.Protected guard={side === "staff"} redirectTo={place}>

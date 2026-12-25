@@ -74,3 +74,60 @@ export function placeOf(href: string | null): Place {
   const meeting = /^\/meet\/([A-Za-z0-9_-]{24})$/.exec(href)?.[1];
   return meeting ? { meeting } : { url: href };
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export type WithId = { params: Promise<{ id: string }> };
+
+export const notFound = (what: string) => new Problem(404, "not_found", `We couldn't find that ${what}.`);
+
+export async function idFrom(context: WithId, what: string): Promise<string> {
+  const { id } = await context.params;
+  if (!UUID.test(id)) throw notFound(what);
+  return id;
+}
+
+const MAX_BODY = 200_000;
+
+/** What the app sent: a plain JSON object, and not a huge one. */
+export async function sent(request: Request): Promise<Record<string, unknown>> {
+  const text = await request.text();
+  if (text.length > MAX_BODY) throw new Problem(413, "invalid", "That's too much to send at once.");
+  try {
+    const v: unknown = JSON.parse(text);
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch {
+    // Said below.
+  }
+  throw new Problem(400, "invalid", "Something went wrong. Please try again.");
+}
+
+export type Outcome<S> = S | { status: "go"; to: string };
+
+/**
+ * Do what one of the website's own forms does, by calling the same action.
+ *
+ * `true` is a ticked box, and a list is several ticked boxes with one name.
+ * An action that ends by sending the browser somewhere says where in `to`.
+ */
+export async function submit<S extends { status: string; message: string }>(
+  action: (prev: S, form: FormData) => Promise<S>,
+  values: Record<string, unknown>
+): Promise<Outcome<S>> {
+  const form = new FormData();
+  for (const [name, v] of Object.entries(values))
+    for (const one of Array.isArray(v) ? v : [v]) {
+      if (typeof one === "string") form.append(name, one);
+      else if (typeof one === "number") form.append(name, String(one));
+      else if (one === true) form.append(name, "on");
+    }
+  try {
+    return await action({ status: "idle", message: "" } as S, form);
+  } catch (err) {
+    // How next/navigation's redirect() leaves an action: "NEXT_REDIRECT;replace;<url>;307;".
+    const digest = (err as { digest?: unknown } | null)?.digest;
+    if (typeof digest !== "string" || !digest.startsWith("NEXT_REDIRECT;")) throw err;
+    const to = digest.split(";").slice(2, -2).join(";");
+    if (to === "/sign-in") throw signedOut();
+    return { status: "go", to };
+  }
+}

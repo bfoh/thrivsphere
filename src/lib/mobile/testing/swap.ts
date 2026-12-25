@@ -7,13 +7,17 @@ import { pathToFileURL } from "node:url";
  * scripts/mobile-stand-in.ts. Import this first.
  *
  * Only the edges are replaced: who Clerk says is signed in, the request's
- * headers, and the database, which is an empty one in memory. Every check, rule
+ * headers, Stripe, the file store, and the database, which is an empty one in
+ * memory. Every check, rule
  * and query between them is the real thing. Nothing here can reach production.
  */
 const here = (f: string) => pathToFileURL(join(process.cwd(), "src/lib/mobile/testing", f)).href;
 const SWAPS: Record<string, string> = {
   "server-only": pathToFileURL(join(process.cwd(), "node_modules/server-only/empty.js")).href,
   "next/headers": here("next-headers.ts"),
+  "next/cache": here("next-cache.ts"),
+  "@vercel/blob": here("blob.ts"),
+  "@/lib/stripe": here("stripe.ts"),
   "@clerk/nextjs/server": here("clerk.ts"),
   "@/db": here("db.ts"),
 };

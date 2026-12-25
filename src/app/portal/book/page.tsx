@@ -1,17 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requirePortalClient } from "@/lib/portal-guard";
-import { getBookablePractitioners, getPooledSlots } from "@/lib/queries/availability";
-import { INTRO_CHAT, INTRO_MINUTES, NOTICE_PERIOD, REVIEW_PLAN_SLUG, SESSION_MINUTES, bookingRoute, sessionsRemaining } from "@/lib/allocation";
-import { bookingRequiresPayment, canBookIntroChat, getClientCredits, getSessionGate, nextBookingKind } from "@/lib/booking-engine";
-import { getInitialConsultationPrice } from "@/lib/queries/catalogue";
-import { getOffer } from "@/lib/queries/discounts";
-import { penceLabel } from "@/lib/discounts";
-import { groupSlotsByDay } from "@/lib/slot-groups";
+import { INTRO_MINUTES, NOTICE_PERIOD } from "@/lib/allocation";
+import { getPortalBooking } from "@/lib/queries/portal-booking";
 import { SlotPicker } from "@/components/portal/SlotPicker";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
-import { brand } from "@/data/site";
-import { getEmergencyContact } from "@/lib/queries/emergency-contact";
 import { EmergencyContactForm } from "@/components/portal/EmergencyContactForm";
 
 export const metadata: Metadata = { title: "Book a session", robots: { index: false, follow: false } };
@@ -37,52 +30,16 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
   const { clientId } = await requirePortalClient();
   const { with: withId, chat } = await searchParams;
 
-  const now = new Date();
-  const [slots, owned, booking, bookable, price, gate, emergency, introOpen] = await Promise.all([
-    getPooledSlots({ clientId, now }),
-    getClientCredits(clientId),
-    nextBookingKind(clientId),
-    getBookablePractitioners(),
-    getInitialConsultationPrice(),
-    getSessionGate(clientId),
-    getEmergencyContact(clientId),
-    canBookIntroChat(clientId),
-  ]);
-  // The free chat, when they asked for it and may still have it.
-  const introChat = introOpen && chat === "1";
-
-  // Only credit that can pay for this booking: review credit is for the review.
-  const remaining = sessionsRemaining(owned, now, booking);
-  const route = bookingRoute(booking, remaining);
-  const firstBooking = booking === "review";
-  // Ongoing sessions open only after the practitioner records Suitable.
-  const sessionsClosed = !firstBooking && !gate.open ? gate.message : null;
-  // Their own price for the consultation: lower with a concession.
-  const offer =
-    route === "checkout" ? await getOffer({ clientId, planSlug: REVIEW_PLAN_SLUG, listPence: price.pence, now }) : null;
-  const priceText = offer?.discount
-    ? `${offer.pricePence === 0 ? "with nothing to pay" : penceLabel(offer.pricePence)} (${offer.discount.label}; usually ${price.label})`
-    : price.label;
-  const mustPayFirst = route === "credit" && !firstBooking && bookingRequiresPayment() && remaining === 0;
-  // Emergency Contact / Next of Kin is asked once, before booking (IT handover
-  // §15.2–15.4). "Unable" or "prefer not" is an answer, so nobody is blocked.
-  const askEmergencyContact = !emergency?.status;
-  // Clients see practitioners by name only; one without a name is still
-  // offered through "first available".
-  const practitioners = bookable.filter((p) => p.displayName).map((p) => ({ id: p.id, name: p.displayName! }));
-  const groups = groupSlotsByDay(slots);
+  const { introChat, introOpen, firstBooking, title, about, note, sessionsClosed, askEmergencyContact, emergency, mustPayFirst, groups, practitioners, intro, checkout } =
+    await getPortalBooking(clientId, chat === "1");
 
   return (
     <div style={{ maxWidth: 760, margin: "0 auto", padding: "40px 24px 72px" }}>
       <h1 style={{ margin: "0 0 8px", fontSize: "clamp(24px,4.6vw,30px)", fontWeight: 800, color: "var(--navy)" }}>
-        {introChat ? `Book your ${INTRO_CHAT.toLowerCase()}` : firstBooking ? `Book your ${CONSULTATION}` : "Book a session"}
+        {title}
       </h1>
       <p style={{ margin: "0 0 10px", fontSize: 15, lineHeight: 1.6, color: "var(--ink)" }}>
-        {introChat
-          ? `A free ${INTRO_MINUTES}-minute online chat to connect with a practitioner, ask questions and learn more about our services before committing to a paid session. `
-          : firstBooking
-            ? `A ${SESSION_MINUTES}-minute online consultation, ${priceText}. Your practitioner carries out your Wellbeing Needs Review with you in it, so there is nothing to complete beforehand. `
-            : `Sessions are ${SESSION_MINUTES} minutes, online. `}
+        {about}{" "}
         Times are shown in UK time. You join from your account, under Appointments, or from the button in
         your emails, which asks you to sign in first.
       </p>
@@ -110,11 +67,7 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
       )}
       {!introChat && (
       <p style={{ margin: "0 0 26px", fontSize: 14, lineHeight: 1.6, color: "var(--navy-soft)" }}>
-        {route === "checkout"
-          ? `Choose a practitioner and a time, then ${offer?.pricePence === 0 ? "confirm" : "pay securely"}. To cancel or move free of charge, please give at least ${NOTICE_PERIOD}' notice.`
-          : remaining > 0
-            ? `You have ${remaining} prepaid session${remaining === 1 ? "" : "s"}; booking uses one.`
-            : brand.availabilityLine}
+        {note}
       </p>
       )}
 
@@ -175,19 +128,8 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
           practitioners={practitioners}
           defaultPractitionerId={withId}
           noticePeriod={NOTICE_PERIOD}
-          intro={introChat ? { name: INTRO_CHAT, minutes: INTRO_MINUTES } : undefined}
-          checkout={
-            !introChat && route === "checkout" && offer
-              ? {
-                  name: CONSULTATION,
-                  planSlug: REVIEW_PLAN_SLUG,
-                  listPence: offer.listPence,
-                  pricePence: offer.pricePence,
-                  discountLabel: offer.discount?.label ?? null,
-                  minutes: SESSION_MINUTES,
-                }
-              : undefined
-          }
+          intro={intro ?? undefined}
+          checkout={checkout ?? undefined}
         />
       )}
 

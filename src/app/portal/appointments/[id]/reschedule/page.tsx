@@ -1,14 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
 import { requirePortalClient } from "@/lib/portal-guard";
 import { requireClientAccess } from "@/lib/guard";
-import { getDb } from "@/db";
-import { appointments } from "@/db/schema";
-import { NOTICE_PERIOD, canReschedule } from "@/lib/allocation";
-import { getPooledSlots } from "@/lib/queries/availability";
-import { formatAppointment, groupSlotsByDay } from "@/lib/slot-groups";
+import { NOTICE_PERIOD } from "@/lib/allocation";
+import { getAppointmentToMove } from "@/lib/queries/portal-appointments";
+import { formatAppointment } from "@/lib/slot-groups";
 import { SlotPicker } from "@/components/portal/SlotPicker";
 import { NotCrisisNotice } from "@/components/NotCrisisNotice";
 
@@ -22,16 +19,11 @@ export default async function ReschedulePage({ params }: { params: Promise<{ id:
   if (!UUID.test(id)) notFound();
 
   // Scoped to the signed-in client, so another client's id is simply not found.
-  const [appt] = await getDb()
-    .select({ id: appointments.id, startsAt: appointments.startsAt, status: appointments.status, kind: appointments.kind })
-    .from(appointments)
-    .where(and(eq(appointments.id, id), eq(appointments.clientId, clientId)))
-    .limit(1);
+  const appt = await getAppointmentToMove(clientId, id);
   if (!appt) notFound();
   await requireClientAccess(clientId, { entity: "appointments", entityId: id, action: "view" });
 
-  const movable = canReschedule({ startsAt: appt.startsAt, status: appt.status, kind: appt.kind });
-  const groups = movable ? groupSlotsByDay(await getPooledSlots({ clientId, excludeAppointmentId: id })) : [];
+  const { movable, groups } = appt;
 
   return (
     <div style={{ maxWidth: 760, margin: "0 auto", padding: "40px 24px 72px" }}>

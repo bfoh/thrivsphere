@@ -7,7 +7,7 @@ type Handler = (request: Request, context: { params: Promise<Record<string, stri
 
 const API = join(process.cwd(), "src/app/api");
 /** The only parts of the API the app uses. */
-const OPEN = ["mobile", "meet"];
+const OPEN = ["mobile", "meet", "documents", "portal"];
 
 /** Next's own matching, as far as these routes need it: a named folder first, then a [slot]. */
 function find(parts: string[]): { file: string; params: Record<string, string> } | null {

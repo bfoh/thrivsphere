@@ -50,3 +50,30 @@ describe("noticing a call the phone can't open", () => {
     assert.equal(arrived([{ type: "outbound-rtp", kind: "video" }]), null);
   });
 });
+
+describe("worksheets in the app", () => {
+  it("can show every question the website's client worksheets ask", async () => {
+    const { WORKSHEET_LIBRARY } = await import("../forms/library");
+    const { getTemplate } = await import("../forms/registry");
+    const { KINDS } = await import("../../../mobile/src/lib/worksheet");
+    for (const { key } of WORKSHEET_LIBRARY)
+      for (let v = 1, t = getTemplate(key, v); t; t = getTemplate(key, ++v))
+        for (const item of t.sections.flatMap((s) => s.items)) assert.ok(KINDS.includes(item.kind), `${key} v${v}: ${item.kind}`);
+  });
+  it("shows and hides a question exactly when the website does", async () => {
+    const { conditionHolds } = await import("../forms/answers");
+    const { shows } = await import("../../../mobile/src/lib/worksheet");
+    const conditions = [undefined, { field: "a" }, { field: "a", equals: "yes" }, { field: "a", includesAny: ["yes", "maybe"] }];
+    const one = [["yes"], ["no"], [" "], []].map((v) => ({ raw: { a: v }, answers: v[0]?.trim() ? { a: v[0] } : {} }));
+    const many = [["yes", "no"], ["no", "never"]].map((v) => ({ raw: { a: v }, answers: { a: v } }));
+    for (const c of conditions) for (const { raw, answers } of [...one, ...many]) assert.equal(shows(c, raw), conditionHolds(c, answers as never), JSON.stringify([c, raw]));
+  });
+  it("keeps to an answer that can't go with any other, and finds the groups already filled in", async () => {
+    const { tick, groupsIn } = await import("../../../mobile/src/lib/worksheet");
+    assert.deepEqual(tick(["a", "b"], "none", "none"), ["none"]);
+    assert.deepEqual(tick(["none"], "a", "none"), ["a"]);
+    assert.deepEqual(tick(["a"], "a"), []);
+    assert.equal(groupsIn({}, "p"), 1);
+    assert.equal(groupsIn({ "p.0.x": ["1"], "p.2.x": ["1"], "p.3.x": [""], "pq.9.x": ["1"] }, "p"), 3);
+  });
+});

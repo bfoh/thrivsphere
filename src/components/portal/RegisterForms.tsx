@@ -11,6 +11,7 @@ import {
   submitIntake,
 } from "@/app/actions/onboarding";
 import { initialOnboardingState } from "@/lib/onboarding-state";
+import { CONSENT_ITEMS, SUPPORT_AREAS } from "@/lib/registration-words";
 
 const label: React.CSSProperties = { fontSize: 13, fontWeight: 700, color: "var(--navy)" };
 const input: React.CSSProperties = {
@@ -135,17 +136,6 @@ export function AgeGateForm() {
 
 /* ---------------------------------------------------------------- step 2 */
 
-const SUPPORT_AREAS = [
-  "Relationship or marital difficulties",
-  "Emotional distress",
-  "Stress and anxiety",
-  "Low mood",
-  "Domestic abuse or an unhealthy relationship",
-  "A life change",
-  "Confidence and resilience",
-  "I'm not sure yet",
-];
-
 export function IntakeForm() {
   const [state, action, pending] = useActionState(submitIntake, initialOnboardingState);
   const fe = state.fieldErrors ?? {};
@@ -254,34 +244,6 @@ export function IntakeForm() {
 }
 
 /* ---------------------------------------------------------------- step 3 */
-
-const CONSENT_ITEMS = [
-  {
-    name: "terms",
-    title: "Terms & Conditions",
-    href: "/terms",
-    text: "I have read and accept the Terms & Conditions and Client Agreement.",
-  },
-  {
-    name: "privacy",
-    title: "Privacy",
-    href: "/privacy",
-    text: "I have read the Privacy Policy and agree to ThriveSphere handling my information as described (UK GDPR).",
-  },
-  {
-    name: "confidentiality_limits",
-    title: "Confidentiality and its limits",
-    href: "/confidentiality",
-    text: "I understand what I share is confidential, and that if there is a serious risk of harm to me or someone else, ThriveSphere may need to share information to keep people safe.",
-  },
-  {
-    name: "consent_to_support",
-    title: "Client Consent Policy",
-    href: "/consent",
-    // The participation acknowledgement, word for word (IT handover §15.1).
-    text: "I have read and understood the ThriveSphere Wellbeing service information and Client Consent Policy. I understand that sessions are interactive, educational and non-clinical, and I agree to participate.",
-  },
-];
 
 export function ConsentForm() {
   const [state, action, pending] = useActionState(recordConsents, initialOnboardingState);

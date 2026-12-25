@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import { requirePortalClient } from "@/lib/portal-guard";
-import { and, desc, eq } from "drizzle-orm";
 import { requireClientAccess } from "@/lib/guard";
-import { getDb } from "@/db";
-import { documents } from "@/db/schema";
+import { listSharedDocuments } from "@/lib/queries/portal-documents";
 import { Icon } from "@/components/icons";
 
 export const metadata: Metadata = { title: "Your documents", robots: { index: false, follow: false } };
@@ -13,13 +11,7 @@ export default async function PortalDocumentsPage() {
 
   await requireClientAccess(state.clientId, { entity: "documents", action: "view" });
 
-  // Only what a practitioner deliberately shared — internal paperwork about
-  // someone is not theirs to browse by default.
-  const rows = await getDb()
-    .select()
-    .from(documents)
-    .where(and(eq(documents.clientId, state.clientId), eq(documents.visibleToClient, true)))
-    .orderBy(desc(documents.uploadedAt));
+  const rows = await listSharedDocuments(state.clientId);
 
   return (
     <div style={{ maxWidth: 720, margin: "0 auto", padding: "40px 24px 72px" }}>

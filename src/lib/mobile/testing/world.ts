@@ -1,5 +1,6 @@
 import * as schema from "@/db/schema";
 import type { Role } from "@/lib/authz";
+import { WORKSHEET_5_KEY } from "@/lib/forms/library";
 import { REQUIRED_CONSENTS } from "@/lib/onboarding";
 import { freshDb } from "./db";
 
@@ -44,4 +45,34 @@ export async function appWorld(now = new Date()) {
   const nia = await client("Nia", false);
   await person("Sol", "practitioner", "suspended");
   return { db, schema, now, hazel, rowan, cara, dan, nia, book };
+}
+
+export type World = Awaited<ReturnType<typeof appWorld>>;
+
+/**
+ * Something on every client screen. Cara is part way through: past her first
+ * consultation, with three sessions paid for. Dan is new, and has yet to book.
+ */
+export async function stock(w: World) {
+  const { db, schema: t, hazel, rowan, cara, dan } = w;
+  for (const p of [hazel, rowan])
+    await db.insert(t.availabilityRules).values([0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({ practitionerId: p.id, dayOfWeek, startTime: "09:00", endTime: "17:00" })));
+  await db.delete(t.pricePlans);
+  await db.insert(t.pricePlans).values([
+    { slug: "initial-consultation", name: "Initial Wellbeing Consultation", amountPence: 3000, sortOrder: 1 },
+    { slug: "individual-session", name: "Individual session", blurb: "One 50-minute session.", amountPence: 3500, sortOrder: 2 },
+    { slug: "four-sessions", name: "Four sessions", blurb: "A month of weekly sessions.", amountPence: 12000, sessions: 4, validityDays: 180, featured: true, sortOrder: 3 },
+  ]);
+
+  const attended = await w.book(hazel.id, cara.id, -3 * 24 * 60, { kind: "initial", status: "completed", attendedAt: w.now });
+  await db.insert(t.suitabilityDecisions).values({ clientId: cara.id, appointmentId: attended.id, outcome: "suitable", rationale: "Made up", decidedBy: hazel.id });
+  await db.insert(t.packages).values({ clientId: cara.id, sessionsTotal: 4, sessionsUsed: 1, status: "active" });
+  const [worksheet] = await db.insert(t.worksheetAssignments).values({ clientId: cara.id, templateKey: WORKSHEET_5_KEY, templateVersion: 1, note: "Try this before we next speak.", assignedBy: hazel.id }).returning();
+  const [shared] = await db.insert(t.documents).values({ clientId: cara.id, filename: "Breathing exercise.txt", contentType: "text/plain", blobPath: "made-up/1", uploadedBy: hazel.id, visibleToClient: true }).returning();
+  const [internal] = await db.insert(t.documents).values({ clientId: cara.id, filename: "Internal note.txt", contentType: "text/plain", blobPath: "made-up/2", uploadedBy: hazel.id }).returning();
+  await db.insert(t.secureMessages).values([
+    { clientId: cara.id, senderId: hazel.id, body: "Hello Cara, how did the breathing exercise go?" },
+    { clientId: dan.id, senderId: dan.user.id, body: "Dan's private words" },
+  ]);
+  return { attended, worksheet, shared, internal };
 }

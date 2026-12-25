@@ -1,12 +1,10 @@
-import { openBrowserAsync } from "expo-web-browser";
+import { router } from "expo-router";
 import { View } from "react-native";
-import { SITE } from "@/lib/config";
 import { useLoad } from "@/lib/load";
-import { useMe } from "@/lib/me";
 import { colour, font } from "@/lib/theme";
-import { Icon } from "@/ui/Icon";
+import { Row } from "@/ui/forms";
 import { Join, type Place } from "@/ui/Join";
-import { Button, Card, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { Button, Card, Notice, Page, Waiting, Words } from "@/ui/kit";
 
 type Home = {
   now: string;
@@ -20,29 +18,13 @@ type Home = {
 const SOON_MS = 60 * 60_000;
 
 export default function ClientHome() {
-  const { me } = useMe();
-  return me?.step === "complete" ? <Ready /> : <Unfinished />;
-}
-
-function Unfinished() {
-  const { me, again } = useMe();
-  return (
-    <Page tabs>
-      <Words kind="title">Welcome{me?.name ? `, ${me.name}` : ""}</Words>
-      <Words>Before your first session, please finish registering. You'll confirm you're 18 or over, tell us a little about what brings you here, and read our policies.</Words>
-      <Button label="Finish on thrivsphere.org" onPress={() => void openBrowserAsync(`${SITE}/portal/register`).then(again, again)} />
-      <TextButton label="I've finished" onPress={again} />
-    </Page>
-  );
-}
-
-function Ready() {
   const { data, error, refresh, refreshing } = useLoad<Home>("/api/mobile/v1/home");
   const reload = { on: refreshing, go: () => void refresh() };
   if (!data) return <Page tabs refresh={reload}><Waiting error={error} again={() => void refresh()} /></Page>;
 
   const [next, ...later] = data.upcoming;
   const soon = next && Date.parse(next.startsAt) - Date.parse(data.now) < SOON_MS;
+  const waiting = data.openWorksheets;
   return (
     <Page tabs refresh={reload}>
       <Words kind="title">Welcome back{data.name ? `, ${data.name}` : ""}</Words>
@@ -61,7 +43,13 @@ function Ready() {
         <Card>
           <Words kind="heading">No sessions booked</Words>
           <Words>Choose a time whenever you're ready.</Words>
-          <TextButton label="Book on thrivsphere.org" onPress={() => void openBrowserAsync(`${SITE}/portal/book`)} />
+          <Button label="Book a session" tone="gold" onPress={() => router.push("/book")} />
+        </Card>
+      )}
+
+      {data.toRate && (
+        <Card>
+          <Row icon="heart" label="How was your session?" note={`${data.toRate.what}, ${data.toRate.when}`} press={() => router.push({ pathname: "/rate/[id]", params: { id: data.toRate!.id } })} />
         </Card>
       )}
 
@@ -77,22 +65,12 @@ function Ready() {
         </Card>
       )}
 
-      {data.remaining > 0 && (
-        <Card style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-          <Words style={{ fontFamily: font.title, fontSize: 34, lineHeight: 42, color: colour.link }}>{data.remaining}</Words>
-          <Words style={{ flex: 1 }}>{data.remaining === 1 ? "prepaid session left to book" : "prepaid sessions left to book"}</Words>
-        </Card>
-      )}
-
-      {data.openWorksheets > 0 && (
-        <Card style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-          <Icon name="book" color={colour.link} />
-          <View style={{ flex: 1 }}>
-            <Words kind="label">{data.openWorksheets === 1 ? "A worksheet is waiting for you" : `${data.openWorksheets} worksheets are waiting for you`}</Words>
-            <TextButton label="Open on thrivsphere.org" onPress={() => void openBrowserAsync(`${SITE}/portal/worksheets`)} />
-          </View>
-        </Card>
-      )}
+      <Card style={{ gap: 0, paddingVertical: 8 }}>
+        {next && <Row icon="calendar" label="Book a session" note={data.remaining > 0 ? `${data.remaining} prepaid ${data.remaining === 1 ? "session" : "sessions"} left` : undefined} press={() => router.push("/book")} />}
+        <Row icon="book" label="Worksheets" note={waiting === 0 ? undefined : waiting === 1 ? "One is waiting for you" : `${waiting} are waiting for you`} press={() => router.push("/worksheets")} />
+        <Row icon="file" label="Documents" press={() => router.push("/documents")} />
+        <Row icon="card" label="Buy sessions" press={() => router.push("/buy")} />
+      </Card>
     </Page>
   );
 }
