@@ -58,11 +58,12 @@ function Screens() {
   const side = signedIn ? me?.side : undefined;
   // Straight to where they belong. Going by way of index loses the second step: a
   // redirect made while the guards are changing is dropped, and the screen stays empty.
-  const place = !signedIn ? "(out)" : side === "client" && me?.step !== "complete" ? "register" : side ? `(${side})` : "index";
+  const out = ready && !signedIn;
+  const place = out ? "(out)" : !signedIn ? "index" : side === "client" && me?.step !== "complete" ? "register" : side ? `(${side})` : "index";
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colour.warmWhite } }}>
       <Stack.Screen name="index" options={{ animation: "none" }} />
-      <Stack.Protected guard={!signedIn} redirectTo={place}>
+      <Stack.Protected guard={out} redirectTo={place}>
         <Stack.Screen name="(out)" options={{ animation: "none" }} />
       </Stack.Protected>
       <Stack.Protected guard={place === "register"} redirectTo={place}>

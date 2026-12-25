@@ -1,4 +1,5 @@
 import { ClerkProvider, useAuth } from "@clerk/expo";
+import { resourceCache } from "@clerk/expo/resource-cache";
 import { tokenCache } from "@clerk/expo/token-cache";
 import * as React from "react";
 import { CLERK_KEY, STAND_IN } from "./config";
@@ -48,7 +49,10 @@ function Pretend({ children }: { children: React.ReactNode }) {
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   if (STAND_IN) return <Pretend>{children}</Pretend>;
   return (
-    <ClerkProvider publishableKey={CLERK_KEY} tokenCache={tokenCache} telemetry={false}>
+    // With the resource cache, opening the app with no internet still knows who is
+    // signed in, and Clerk goes on trying. Without it, it gives up for good.
+    // It is kept where the pass is, in the phone's own encrypted store.
+    <ClerkProvider publishableKey={CLERK_KEY} tokenCache={tokenCache} __experimental_resourceCache={resourceCache} telemetry={false}>
       <Real>{children}</Real>
     </ClerkProvider>
   );

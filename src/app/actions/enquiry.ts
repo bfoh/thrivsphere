@@ -12,6 +12,7 @@ import { callbackAcknowledgement, enquiryAcknowledgement, enquiryStaffNotice } f
 import { makeReference, parseEnquiry, type EnquiryForm } from "@/lib/enquiry-rules";
 import { recordAudit } from "@/lib/audit";
 import { recordAttribution } from "@/lib/lead-attribution";
+import { errorName } from "@/lib/error-name";
 
 /**
  * Very small in-memory rate limit.
@@ -134,7 +135,7 @@ async function receive(form: EnquiryForm, formData: FormData): Promise<EnquirySt
       detail: `${form === "callback" ? "Callback request" : "Enquiry"} from the website${client ? "; matched to an existing client by email" : ""}`,
     });
   } catch (err) {
-    console.error("[enquiry] not stored", err);
+    console.error("[enquiry] not stored", errorName(err));
     return failed;
   }
 

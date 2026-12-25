@@ -22,6 +22,9 @@ export type InCall = {
 
 const NOBODY: InCall = { state: "joining", mic: false, camera: false, mine: null, others: [] };
 
+/** The phone has one sound session for every call. Whichever began last is the one using it. */
+let latest: Room | null = null;
+
 /** Seconds between looks at whether what arrives can be opened. */
 const EVERY = 6;
 
@@ -30,7 +33,8 @@ export type Stopped = "elsewhere" | "removed" | "lost" | "scrambled";
 
 export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { camera: boolean }, onStopped: (why: Stopped) => void) {
   const [view, setView] = React.useState<InCall>(NOBODY);
-  const [problem, setProblem] = React.useState<string | null>(null);
+  /** Kept apart, so that trouble with a camera never hides that nobody can hear them. */
+  const [problem, setProblem] = React.useState<{ mic?: string; camera?: string }>({});
   const live = React.useRef<Room | null>(null);
   const stopped = React.useRef(onStopped);
   React.useEffect(() => void (stopped.current = onStopped), [onStopped]);
@@ -46,6 +50,7 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
       ...(keys ? { encryption: { e2eeManager: new SealedManager(keys) } } : {}),
     });
     live.current = room;
+    latest = room;
 
     /** On an encrypted call, a picture that arrives without encryption isn't shown. */
     const seen = (p: Participant, source: Track.Source): Seen | null => {
@@ -110,8 +115,8 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
       }
       look();
       // Sound first, so nobody waits in silence for a camera.
-      await room.localParticipant.setMicrophoneEnabled(true).catch(() => here && setProblem("Your microphone is off for this app. Turn it on in your phone's settings so you can be heard."));
-      if (start.camera) await room.localParticipant.setCameraEnabled(true).catch(() => here && setProblem("Your camera is off for this app. You can turn it on in your phone's settings."));
+      await room.localParticipant.setMicrophoneEnabled(true).catch(() => here && setProblem((p) => ({ ...p, mic: "Your microphone is off for this app. Turn it on in your phone's settings so you can be heard." })));
+      if (start.camera) await room.localParticipant.setCameraEnabled(true).catch(() => here && setProblem((p) => ({ ...p, camera: "Your camera is off for this app. You can turn it on in your phone's settings." })));
       look();
     };
     const joining = join().catch(() => void (here && stopped.current("lost")));
@@ -123,7 +128,7 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
       // In order, and only once joining has let go: the key must outlive everything that uses it.
       void joining
         .then(() => room.disconnect())
-        .then(() => AudioSession.stopAudioSession())
+        .then(() => (latest === room ? AudioSession.stopAudioSession() : undefined))
         .catch(() => {})
         .finally(() => keys?.dispose());
     };
@@ -131,9 +136,9 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
 
   const turn = (what: "mic" | "camera", on: boolean) => {
     const me = live.current?.localParticipant;
-    setProblem(null);
+    setProblem((p) => ({ ...p, [what]: undefined }));
     void (what === "mic" ? me?.setMicrophoneEnabled(on) : me?.setCameraEnabled(on))?.catch(() =>
-      setProblem(what === "mic" ? "We couldn't turn your microphone on. Check it is allowed in your phone's settings." : "We couldn't turn your camera on. Check it is allowed in your phone's settings.")
+      setProblem((p) => ({ ...p, [what]: `We couldn't turn your ${what === "mic" ? "microphone" : "camera"} on. Check it is allowed in your phone's settings.` }))
     );
   };
   const flip = () => {
@@ -141,5 +146,5 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
     const facing = track?.mediaStreamTrack.getSettings().facingMode === "environment" ? "user" : "environment";
     void (track as { restartTrack?: (o: object) => Promise<void> } | undefined)?.restartTrack?.({ facingMode: facing }).catch(() => {});
   };
-  return { view, problem, turn, flip };
+  return { view, problems: [problem.mic, problem.camera].filter((p) => p !== undefined), turn, flip };
 }

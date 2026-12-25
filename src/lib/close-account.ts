@@ -1,8 +1,8 @@
 import "server-only";
 
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db";
-import { appointments, clients, packages, sessionRatings, users } from "@/db/schema";
+import { appointments, clients, orders, packages, sessionRatings, users } from "@/db/schema";
 import { cancellationOutcome, sessionsRemaining } from "@/lib/allocation";
 import { recordAudit } from "@/lib/audit";
 import { notifyPractitioner, releaseClientHolds, releaseSession } from "@/lib/booking-engine";
@@ -14,6 +14,7 @@ import { endMailAccess } from "@/lib/mail/server";
 import { endMeetingAccess, meetingFollowsAppointment } from "@/lib/meet/server";
 import { forgetPhones } from "@/lib/push";
 import { brand } from "@/data/site";
+import { expireCheckoutSession } from "@/lib/stripe";
 
 const toCome = (clientId: string, now: Date) =>
   getDb()
@@ -77,6 +78,7 @@ export async function closeAccount(userId: string, now = new Date()): Promise<bo
   let prepaid = 0;
   if (client) {
     await attempt("A time they were part way through paying for may still be held.", () => releaseClientHolds(client.id));
+    await attempt("A payment page they left open may still take a payment.", () => shutCheckouts(client.id));
     await attempt("Their booked sessions were not all cancelled. Please cancel them under Appointments.", async () => {
       for (const a of await toCome(client.id, now)) await cancel(a, userId, now);
     });
@@ -104,6 +106,27 @@ export async function closeAccount(userId: string, now = new Date()): Promise<bo
     if (!sent.ok) console.error("[close-account] team not told:", sent.reason);
   }
   return true;
+}
+
+/**
+ * No payment page they left open may take money for an account that has gone.
+ * One Stripe won't close has expired or been paid, and a payment that still
+ * comes through is reported to the team by payment-events.
+ */
+async function shutCheckouts(clientId: string) {
+  const db = getDb();
+  const open = await db
+    .select({ id: orders.id, checkout: orders.checkoutSessionId })
+    .from(orders)
+    .where(and(eq(orders.clientId, clientId), eq(orders.status, "pending"), isNotNull(orders.checkoutSessionId)));
+  for (const o of open) {
+    try {
+      await expireCheckoutSession(o.checkout!);
+    } catch {
+      continue;
+    }
+    await db.update(orders).set({ status: "cancelled" }).where(and(eq(orders.id, o.id), eq(orders.status, "pending")));
+  }
 }
 
 /** As when a client cancels one themselves: the same rule, and the practitioner is told. */

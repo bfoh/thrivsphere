@@ -6,8 +6,8 @@ import { users } from "./identity";
  * Phones that asked for notifications from the app.
  *
  * The address is Expo's, and only lets us send to that one phone. It belongs
- * to whoever signed in on it last, and goes when they sign out, turn
- * notifications off or close their account.
+ * to whoever signed in on it last, and goes when that sign-in ends, there or
+ * from elsewhere, or when they turn notifications off or close their account.
  */
 export const appDevices = pgTable(
   "app_devices",
@@ -17,6 +17,8 @@ export const appDevices = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     token: text("token").notNull().unique(),
+    /** Clerk's name for the sign-in it was turned on under, so that ending one from elsewhere ends this too. */
+    sessionId: text("session_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
   },

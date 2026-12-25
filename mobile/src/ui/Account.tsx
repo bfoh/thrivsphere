@@ -1,14 +1,11 @@
 import * as Application from "expo-application";
 import { router } from "expo-router";
 import * as React from "react";
-import { useApi } from "@/lib/api";
-import { forgetFiles } from "@/lib/files";
+import { useLeave } from "@/lib/leave";
 import { useMe } from "@/lib/me";
-import { leavePhone } from "@/lib/notices";
-import { useSession } from "@/lib/session";
 import { Row, openPage } from "./forms";
 import { NoticeSwitch } from "./Notices";
-import { Button, Card, Page, TextButton, Words } from "./kit";
+import { Button, Card, Notice, Page, TextButton, Words } from "./kit";
 
 const PAGES = [
   ["Privacy policy", "/privacy"],
@@ -43,20 +40,11 @@ export function CloseAccount() {
 }
 
 export function SignOut() {
-  const { signOut } = useSession();
-  const api = useApi();
-  const [busy, setBusy] = React.useState(false);
+  const { leave, busy, failed } = useLeave();
   return (
-    <Button
-      label="Sign out"
-      tone="plain"
-      busy={busy}
-      onPress={() => {
-        forgetFiles();
-        setBusy(true);
-        // While there is still a pass to tell the website with.
-        void leavePhone(api).then(signOut).finally(() => setBusy(false));
-      }}
-    />
+    <>
+      {failed && <Notice>{failed}</Notice>}
+      <Button label="Sign out" tone="plain" busy={busy} onPress={() => void leave()} />
+    </>
   );
 }

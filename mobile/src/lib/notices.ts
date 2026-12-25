@@ -9,6 +9,7 @@ import { useApi, type Api } from "./api";
 import { STAND_IN } from "./config";
 import { inCall } from "./in-call";
 import { useMe } from "./me";
+import { useSession } from "./session";
 
 /**
  * Notifications on this phone. Off until someone turns them on here.
@@ -35,16 +36,26 @@ async function address(device?: Notifications.DevicePushToken): Promise<string> 
   return data;
 }
 
+/** One change at a time, or a slow "on" could land after someone's "off". */
+let line: Promise<unknown> = Promise.resolve();
+function inTurn<T>(go: () => Promise<T>): Promise<T> {
+  const mine = line.then(go);
+  line = mine.catch(() => {}).then(() => watching.forEach((look) => look()));
+  return mine;
+}
+/** Every switch on show, so that they always agree. */
+const watching = new Set<() => void>();
+
 async function keep(api: Api, device?: Notifications.DevicePushToken) {
   const token = await address(device);
-  await api.post(PATH, { token, on: true });
+  await api.post(PATH, { token, on: true }, 8000);
   await SecureStore.setItemAsync(TOKEN, token);
 }
 
 export type Turned = "on" | "refused" | "failed";
 
 /** Ask the phone, then tell the website. */
-export async function turnOn(api: Api): Promise<Turned> {
+export const turnOn = (api: Api): Promise<Turned> => inTurn(async () => {
   try {
     await SecureStore.setItemAsync(ASKED, "yes");
     // Android asks nothing until there is a channel to ask about.
@@ -63,10 +74,10 @@ export async function turnOn(api: Api): Promise<Turned> {
   } catch {
     return "failed";
   }
-}
+});
 
 /** Off for this phone. Before signing out, while there is still a pass to say so with. */
-export async function turnOff(api: Api): Promise<boolean> {
+export const turnOff = (api: Api): Promise<boolean> => inTurn(async () => {
   const token = await SecureStore.getItemAsync(TOKEN).catch(() => null);
   if (!token) return true;
   try {
@@ -76,16 +87,20 @@ export async function turnOff(api: Api): Promise<boolean> {
   } catch {
     return false;
   }
-}
+});
 
-/** Leaving this phone: whoever picks it up next gets nothing of theirs, even with no internet to say so. */
-export async function leavePhone(api: Api): Promise<void> {
-  const told = await turnOff(api);
+/**
+ * Nobody is signed in here now, whether they left or were signed out from
+ * somewhere else. Whoever picks the phone up next gets nothing of theirs, and
+ * is asked afresh. Usually the website has been told by now; if not, the phone
+ * itself stops listening.
+ */
+const phoneLeft = () => inTurn(async () => {
   await Notifications.dismissAllNotificationsAsync().catch(() => {});
-  if (told) return;
+  if (!(await SecureStore.getItemAsync(TOKEN).catch(() => null))) return;
   await Notifications.unregisterForNotificationsAsync().catch(() => {});
   await SecureStore.deleteItemAsync(TOKEN).catch(() => {});
-}
+});
 
 export type State = "asking" | "off" | "on" | "blocked";
 
@@ -111,8 +126,10 @@ export function useNotices() {
     look();
     // They may have just changed it in the phone's own settings.
     const sub = AppState.addEventListener("change", (s) => void (s === "active" && look()));
+    watching.add(look);
     return () => {
       here = false;
+      watching.delete(look);
       sub.remove();
     };
   }, []);
@@ -147,6 +164,7 @@ export function useOnMessage(go: () => void) {
 /** Keeps the website's address for this phone right, and opens the right screen after a tap. */
 export function useNoticeTaps() {
   const { me } = useMe();
+  const { ready, signedIn } = useSession();
   const api = useApi();
   const tapped = Notifications.useLastNotificationResponse();
   const side = me?.side;
@@ -155,13 +173,17 @@ export function useNoticeTaps() {
   const open = !!at && at !== "(out)" && at !== "register";
 
   React.useEffect(() => {
+    if (ready && !signedIn) void phoneLeft();
+  }, [ready, signedIn]);
+
+  React.useEffect(() => {
     if (!side) return;
     let here = true;
     const again = async () => {
       if (!(await SecureStore.getItemAsync(TOKEN)) || !allowed(await Notifications.getPermissionsAsync()) || !here) return;
       await keep(api);
     };
-    void again().catch(() => {});
+    void inTurn(again).catch(() => {});
     // The phone can be given a new address at any time, and the old one stops
     // working. Asking for the address also calls this, so it passes on what it
     // was given rather than asking again, which would never end.
@@ -170,7 +192,7 @@ export function useNoticeTaps() {
         const had = await SecureStore.getItemAsync(TOKEN);
         if (had && (await address(device)) !== had && here) await keep(api, device);
       };
-      void moved().catch(() => {});
+      void inTurn(moved).catch(() => {});
     });
     return () => {
       here = false;

@@ -29,7 +29,7 @@ import {
   parseCheckoutMetadata,
   shouldFulfil,
 } from "./fulfilment";
-import { emailClient } from "@/lib/client-account";
+import { accountClosed, emailClient } from "@/lib/client-account";
 
 /**
  * What each Stripe event does to orders and sessions.
@@ -149,6 +149,22 @@ export async function fulfilCheckout(eventId: string, eventType: string, session
       subjectClientId: order.clientId,
       detail: `payment settled: ${parsed.value.planName}, ${parsed.value.sessions} session(s)`,
     });
+  }
+
+  // Paid on a page left open after deleting their account. Nothing is booked
+  // for them, and only a person can decide on giving the money back.
+  if (await accountClosed(order.clientId)) {
+    await releaseHold(orderId);
+    if (created)
+      await alertOwner(
+        "A payment arrived for a closed account",
+        [
+          `A client who has deleted their account then paid ${displayPrice(order.amountPence)} for ${parsed.value.planName}, on a payment page they still had open.`,
+          "They can't sign in to use it, and nothing has been booked. The website has not refunded it. Please refund it in Stripe, or contact them.",
+        ],
+        order.clientId
+      );
+    return new Response("Fulfilled", { status: 200 });
   }
 
   // The booking this payment was for, if any.

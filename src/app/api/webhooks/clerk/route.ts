@@ -6,6 +6,7 @@ import { users } from "@/db/schema";
 import { verifySvixSignature } from "@/lib/svix-signature";
 import { interpretClerkEvent } from "@/lib/clerk-events";
 import { recordAudit } from "@/lib/audit";
+import { forgetPhones, forgetPhonesOf } from "@/lib/push";
 
 /**
  * Clerk account and session webhook.
@@ -156,6 +157,7 @@ export async function POST(request: Request) {
   }
 
   if (action.kind === "logout") {
+    await forgetPhonesOf(user.id, action.sessionId);
     await recordAudit({
       actorId: user.id,
       action: "logout",
@@ -178,6 +180,7 @@ export async function POST(request: Request) {
     .update(users)
     .set({ status: "deleted", updatedAt: new Date() })
     .where(eq(users.id, user.id));
+  await forgetPhones(user.id);
   await endMailAccess(user.id);
   await endMeetingAccess(user.id);
 

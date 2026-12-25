@@ -20,6 +20,12 @@ export const colour = {
   /** Links on white: the website's teals are too pale for small text. */
   link: "#27706f",
   line: "rgba(31,58,95,0.12)",
+  /** Round a box to type in: 3 to 1 against white. */
+  edge: "rgba(31,58,95,0.6)",
+  /** Words in an empty box, 4.5 to 1. */
+  faint: "#5f6f85",
+  /** The thinnest gold that can still be made out on white. */
+  star: "#9a7b1c",
   tealWash: "#e6f1ef",
   goldWash: "#f8f0d6",
   danger: "#a3282d",

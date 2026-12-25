@@ -19,6 +19,8 @@ export default function Move() {
     const r = await send(path, { startsAt: chosen?.startsAt ?? "" });
     if (r.status === "error") void refresh();
   };
+  // A time that has gone since it was chosen can't be moved to.
+  const still = chosen && data.groups.some((g) => g.slots.some((s) => s.iso === chosen.startsAt)) ? chosen : null;
   return (
     <Page back>
       <Words kind="title">Move your appointment</Words>
@@ -30,11 +32,11 @@ export default function Move() {
         </Card>
       ) : (
         <>
-          <TimePicker groups={data.groups} chosen={chosen} choose={setChosen} />
+          <TimePicker groups={data.groups} chosen={still} choose={setChosen} />
           <Card>
-            <Words kind="label">{chosen ? `${chosen.when} (UK time)` : "Choose a time above."}</Words>
+            <Words kind="label">{still ? `${still.when} (UK time)` : "Choose a time above."}</Words>
             {message && <Notice>{message}</Notice>}
-            <Button label="Move to this time" tone="gold" busy={busy} disabled={!chosen} onPress={() => void go()} />
+            <Button label="Move to this time" tone="gold" busy={busy} disabled={!still} onPress={() => void go()} />
           </Card>
         </>
       )}

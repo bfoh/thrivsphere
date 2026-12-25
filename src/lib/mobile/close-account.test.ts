@@ -126,6 +126,34 @@ describe("deleting an account", () => {
     assert.equal((await ask(`/api/mobile/v1/staff/clients/${w.dan.id}`, "hazel")).body.closed, false);
   });
 
+  it("closes any payment page left open, and reports a payment that still comes through", async () => {
+    const { expired, paid } = await import("./testing/stripe");
+    const { fulfilCheckout } = await import("../payment-events");
+    expired.length = 0;
+    const order = async (checkoutSessionId: string) => (await w.db.insert(w.schema.orders).values({ clientId: w.cara.id, planNameAtPurchase: "Four sessions", amountPence: 12000, checkoutSessionId }).returning())[0];
+    const [open, going] = [await order("cs_open"), await order("cs_going")];
+    paid.add("cs_going");
+    await close();
+    paid.clear();
+    assert.deepEqual(expired, ["cs_open"]);
+    const status = async (id: string) => (await w.db.select().from(w.schema.orders).where(eq(w.schema.orders.id, id)))[0].status;
+    assert.deepEqual([await status(open.id), await status(going.id)], ["cancelled", "pending"]);
+
+    mail.length = 0;
+    const pay = () =>
+      fulfilCheckout("evt_1", "checkout.session.completed", {
+        id: "cs_going",
+        payment_status: "paid",
+        amount_total: 12000,
+        metadata: { orderId: going.id, clientId: w.cara.id, planSlug: "four-sessions", planName: "Four sessions", sessions: "4", validityDays: "180" },
+      });
+    for (let i = 0; i < 2; i++) assert.equal((await pay()).status, 200);
+    assert.equal(await status(going.id), "paid");
+    // Told once, and not to the client.
+    assert.deepEqual(mail.map((m) => m.to), ["team@elsewhere.test"]);
+    assert.match(mail[0].text, /£120[^]*has not refunded it/);
+  });
+
   it("still closes when Clerk can't be reached, and asks the team to finish", async () => {
     clerk.down = true;
     assert.equal((await close("dan")).body.status, "ok");

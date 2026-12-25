@@ -6,6 +6,7 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { rateLimited } from "@/lib/rate-limit";
 import { fromOurApp } from "@/lib/route-guard";
 import { getCurrentActor } from "@/lib/session";
+import { errorName } from "@/lib/error-name";
 
 /**
  * The phone app's door to the website.
@@ -42,7 +43,7 @@ export function mobileRoute<C>(handler: (request: Request, context: C) => Promis
       if (err instanceof UnauthenticatedError) return refuse(signedOut());
       if (err instanceof ForbiddenError) return refuse(new Problem(403, "no_access", err.message));
       // The error's own words could hold someone's details, so only its name is kept.
-      console.error("[mobile] request failed", err instanceof Error ? `${err.name} ${(err as { code?: string }).code ?? ""}` : "error");
+      console.error("[mobile] request failed", errorName(err));
       return refuse(new Problem(500, "failed", "Something went wrong. Please try again."));
     }
   };
@@ -88,8 +89,11 @@ export type WithId = { params: Promise<{ id: string }> };
 export const notFound = (what: string) => new Problem(404, "not_found", `We couldn't find that ${what}.`);
 
 export async function idFrom(context: WithId, what: string): Promise<string> {
-  const { id } = await context.params;
-  if (!UUID.test(id)) throw notFound(what);
+  return idIn((await context.params).id, what);
+}
+
+export function idIn(id: unknown, what: string): string {
+  if (typeof id !== "string" || !UUID.test(id)) throw notFound(what);
   return id;
 }
 

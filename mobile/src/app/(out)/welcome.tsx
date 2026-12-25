@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { Image, View } from "react-native";
 import { SITE, STAND_IN } from "@/lib/config";
+import { setProved } from "@/lib/proof";
 import { useSession } from "@/lib/session";
 import { Button, Page, TextButton, Words } from "@/ui/kit";
 
@@ -23,7 +24,10 @@ export default function Welcome() {
       {STAND_IN && (
         <View style={{ gap: 8, marginTop: 20 }}>
           <Words kind="small" style={{ textAlign: "center" }}>Development: made-up people</Words>
-          {["cara", "nia", "hazel", "rowan", "sol"].map((n) => <Button key={n} tone="plain" label={`Be ${n}`} onPress={() => pretend?.(n)} />)}
+          {["cara", "nia", "hazel", "rowan", "sol"].map((n) => <Button key={n} tone="plain" label={`Be ${n}`} onPress={() => {
+            setProved(true);
+            pretend?.(n);
+          }} />)}
         </View>
       )}
     </Page>

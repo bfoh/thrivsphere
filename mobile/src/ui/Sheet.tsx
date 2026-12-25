@@ -3,8 +3,8 @@ import { View } from "react-native";
 import type { InputField, Item, ScalarField } from "../../../src/lib/forms/types";
 import { colour } from "@/lib/theme";
 import { groupsIn, shows, tick, type Raw, type Template } from "@/lib/worksheet";
-import { Check, Choice, Chip, Chips, ErrorLine, Rating, openPage } from "./forms";
-import { Card, Field, TextButton, Words } from "./kit";
+import { Check, Choice, Chip, Chips, Rating, openPage } from "./forms";
+import { Card, ErrorLine, Field, TextButton, Words } from "./kit";
 
 type Set = (name: string, values: string[]) => void;
 type Props = { raw: Raw; set?: Set; errors: Record<string, string> };

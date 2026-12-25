@@ -37,7 +37,7 @@ export default function StaffToday() {
         <Words kind="title">{me?.name ? `Hello, ${me.name}` : "Today"}</Words>
         <Words kind="small">{data.date}. UK time.</Words>
       </View>
-      {error && <Notice>{error.message} This may be out of date.</Notice>}
+      {error && <Notice still>{error.message} This may be out of date.</Notice>}
 
       {sessions.length === 0 && (
         <Card>
@@ -55,11 +55,11 @@ export default function StaffToday() {
             </View>
             <Words>{s.client ?? "A client"}</Words>
             <Words kind="small">{s.what}{s.mine ? "" : `, with ${s.withWhom}`}</Words>
-            {s.mine && s.place && <Join place={s.place} label="Open the session" />}
+            {s.mine && s.place && <Join place={s.place} label="Open the session" which={`${s.from}, ${s.client ?? "a client"}`} />}
             {s.mine && !s.hasRoom && <Words kind="small" style={{ color: colour.danger }}>There is no meeting room for this session yet.</Words>}
             <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 22 }}>
-              <TextButton label={s.phase === "to-close" ? "Say what happened" : "Session details"} onPress={() => router.push({ pathname: "/session/[id]", params: { id: s.id } })} />
-              {s.clientId && <TextButton label="Client summary" onPress={() => router.push({ pathname: "/person/[id]", params: { id: s.clientId! } })} />}
+              <TextButton label={s.phase === "to-close" ? "Say what happened" : "Session details"} name={`${s.phase === "to-close" ? "Say what happened" : "Session details"}, ${s.from}, ${s.client ?? "a client"}`} onPress={() => router.push({ pathname: "/session/[id]", params: { id: s.id } })} />
+              {s.clientId && <TextButton label="Client summary" name={`Client summary, ${s.client ?? "a client"}`} onPress={() => router.push({ pathname: "/person/[id]", params: { id: s.clientId! } })} />}
             </View>
           </Card>
         );

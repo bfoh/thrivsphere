@@ -11,7 +11,7 @@ export default function Worksheets() {
     <Page back refresh={{ on: refreshing, go: () => void refresh() }}>
       <Words kind="title">Your worksheets</Words>
       <Words>Your practitioner may set a worksheet to try between sessions. Take your time; there are no right or wrong answers.</Words>
-      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice>{error.message} This may be out of date.</Notice>}
+      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice still>{error.message} This may be out of date.</Notice>}
       {data?.worksheets.length === 0 && <Card><Words>You have no worksheets at the moment.</Words></Card>}
       {data?.worksheets.map((w) => (
         <Card key={w.id}>

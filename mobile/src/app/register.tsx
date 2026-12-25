@@ -76,7 +76,7 @@ function Intake({ areas, go, busy, message, errors }: Props & { areas: string[] 
   const text = (name: string) => ({ value: v[name] ?? "", onChangeText: (t: string) => setV((now) => ({ ...now, [name]: t })), error: errors[name] });
   return (
     <Card style={{ gap: 18 }}>
-      <Notice tone="calm">Share only what feels comfortable. You can leave anything blank and tell us in your own time. Nothing here is a test, and there are no wrong answers.</Notice>
+      <Notice still tone="calm">Share only what feels comfortable. You can leave anything blank and tell us in your own time. Nothing here is a test, and there are no wrong answers.</Notice>
       <Field label="What brings you to ThriveSphere? (optional)" hint="You can talk about it in your consultation instead." multiline {...text("presentingConcern")} />
       <View style={{ gap: 8 }}>
         <Words kind="label">Which of these feel relevant right now? (tick any)</Words>

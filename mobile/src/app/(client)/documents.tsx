@@ -12,7 +12,7 @@ export default function Documents() {
     <Page back refresh={{ on: refreshing, go: () => void refresh() }}>
       <Words kind="title">Your documents</Words>
       <Words>Anything your practitioner has shared with you.</Words>
-      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice>{error.message} This may be out of date.</Notice>}
+      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice still>{error.message} This may be out of date.</Notice>}
       {files.error && <Notice>{files.error}</Notice>}
       {data?.documents.length === 0 && <Card><Words>Nothing has been shared with you yet.</Words></Card>}
       {data && data.documents.length > 0 && (

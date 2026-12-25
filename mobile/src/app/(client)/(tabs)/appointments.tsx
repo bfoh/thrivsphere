@@ -6,7 +6,7 @@ import { useLoad } from "@/lib/load";
 import { useSend } from "@/lib/send";
 import { colour } from "@/lib/theme";
 import { Join, type Place } from "@/ui/Join";
-import { Button, Card, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { Button, Card, Next, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
 type Upcoming = { id: string; when: string; what: string; withWhom: string | null; place: Place; movable: boolean; started: boolean; change: string | null; cancelling: string | null };
 type Data = {
@@ -25,8 +25,11 @@ export default function Appointments() {
 
   return (
     <Page tabs refresh={reload}>
-      <Words kind="title">Your appointments</Words>
-      {error && <Notice>{error.message} This may be out of date.</Notice>}
+      <View>
+        <Words kind="title">Your appointments</Words>
+        <Words kind="small">Times are UK time.</Words>
+      </View>
+      {error && <Notice still>{error.message} This may be out of date.</Notice>}
       {done && <Notice tone="calm">{done}</Notice>}
       {files.error && <Notice>{files.error}</Notice>}
 
@@ -36,7 +39,7 @@ export default function Appointments() {
             <Words kind="heading">{a.when}</Words>
             <Words>{a.what}{a.withWhom ? `, with ${a.withWhom}` : ""}</Words>
           </View>
-          <Join place={a.place} />
+          <Join place={a.place} which={a.when} />
           {a.change && <Words kind="small">{a.change}</Words>}
           {!a.started && (
             <Cancel
@@ -46,8 +49,8 @@ export default function Appointments() {
                 void refresh();
               }}
             >
-              {a.movable && <TextButton label="Move" onPress={() => router.push({ pathname: "/move/[id]", params: { id: a.id } })} />}
-              <TextButton label="Add to calendar" disabled={!!files.opening} onPress={() => void files.open(`/api/portal/appointments/${a.id}/calendar`, "appointment.ics", "text/calendar")} />
+              {a.movable && <TextButton label="Move" name={`Move, ${a.when}`} onPress={() => router.push({ pathname: "/move/[id]", params: { id: a.id } })} />}
+              <TextButton label="Add to calendar" name={`Add to calendar, ${a.when}`} disabled={!!files.opening} onPress={() => void files.open(`/api/portal/appointments/${a.id}/calendar`, "appointment.ics", "text/calendar")} />
             </Cancel>
           )}
         </Card>
@@ -72,6 +75,7 @@ export default function Appointments() {
               <Words kind="small">{p.what}</Words>
               {(p.rating || p.rateable) && (
                 <TextButton
+                  name={p.rating ? undefined : `Rate this session, ${p.when}`}
                   label={p.rating ? `Your rating: ${p.rating.stars} out of 5${p.rating.note ? `, ${p.rating.note}` : ""}` : "Rate this session"}
                   onPress={() => router.push({ pathname: "/rate/[id]", params: { id: p.id } })}
                 />
@@ -96,12 +100,12 @@ function Cancel({ appointment, cancelled, children }: { appointment: Upcoming; c
     return (
       <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 22 }}>
         {children}
-        <TextButton label="Cancel" onPress={() => setAsking(true)} />
+        <TextButton label="Cancel" name={`Cancel, ${appointment.when}`} onPress={() => setAsking(true)} />
       </View>
     );
   return (
     <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: colour.line, paddingTop: 12 }}>
-      <Words>{appointment.cancelling}</Words>
+      <Next>{appointment.cancelling ?? "Cancel this session?"}</Next>
       {message && <Notice>{message}</Notice>}
       <Button label="Yes, cancel it" tone="danger" busy={busy} onPress={() => void go()} />
       <Button label="Keep it" tone="plain" disabled={busy} onPress={() => setAsking(false)} />

@@ -4,7 +4,7 @@ import { useLoad } from "@/lib/load";
 import { useSend } from "@/lib/send";
 import { Ask } from "@/ui/Ask";
 import { Check, Chip, Chips, DateBoxes, TimeOfDay } from "@/ui/forms";
-import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words, useBigText } from "@/ui/kit";
 import { RoomForm, type Room } from "@/ui/RoomForm";
 
 type Dated = { id: string; when: string; reason: string | null };
@@ -23,6 +23,7 @@ const PATH = "/api/mobile/v1/staff/availability";
 
 export default function StaffHours() {
   const [who, setWho] = React.useState("");
+  const big = useBigText();
   const { data, error, refresh, refreshing } = useLoad<Hours>(`${PATH}${who ? `?who=${who}` : ""}`);
   const [part, setPart] = React.useState<Part | null>(null);
   const [done, setDone] = React.useState<{ at: Part; words: string } | null>(null);
@@ -46,7 +47,7 @@ export default function StaffHours() {
         <Words kind="title">{data.whose} hours</Words>
         <Words kind="small">UK time, and it follows the clocks: 6pm stays 6pm. Clients are offered every practitioner&apos;s free times together.</Words>
       </View>
-      {error && <Notice>{error.message} This may be out of date.</Notice>}
+      {error && <Notice still>{error.message} This may be out of date.</Notice>}
       {data.staff.length > 1 && (
         <Chips>
           {data.staff.map((s) => <Chip key={s.id} label={s.name} on={s.id === data.who} press={() => {
@@ -60,9 +61,9 @@ export default function StaffHours() {
       <Card>
         <Words kind="heading">Every week</Words>
         {data.week.map((d) => (
-          <View key={d.day} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
-            <Words kind="label" style={{ width: 96, paddingVertical: 12 }}>{d.name}</Words>
-            <View style={{ flex: 1 }}>
+          <View key={d.day} style={big ? undefined : { flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
+            <Words kind="label" style={big ? { paddingTop: 12 } : { width: 96, paddingVertical: 12 }}>{d.name}</Words>
+            <View style={!big && { flex: 1 }}>
               {d.hours.length === 0 && <Words kind="small" style={{ paddingVertical: 12 }}>Closed</Words>}
               {d.hours.map((h) => <Entry key={h.id} words={h.words} name={`${d.name}, ${h.words}`} body={{ what: "remove", ruleId: h.id }} done={finish("add")} />)}
             </View>
@@ -126,7 +127,7 @@ function Entry({ words, note, name, body, done }: { words: string; note?: string
           <Words>{words}</Words>
           {note && <Words kind="small">{note}</Words>}
         </View>
-        {!asking && <TextButton label="Remove" onPress={() => setAsking(true)} />}
+        {!asking && <TextButton label="Remove" name={`Remove ${name}`} onPress={() => setAsking(true)} />}
       </View>
       {asking && <Ask path={PATH} question={{ ask: `Remove ${name}? Sessions already booked stay booked.`, yes: "Remove", no: "Keep", danger: true, body }} done={done} stop={() => setAsking(false)} />}
     </View>

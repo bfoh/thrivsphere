@@ -60,7 +60,7 @@ export default function StaffSession() {
   return (
     <Page back>
       <Words kind="title">{data.client ?? "A client"}</Words>
-      {error && <Notice>{error.message} This may be out of date.</Notice>}
+      {error && <Notice still>{error.message} This may be out of date.</Notice>}
       {done && <Notice tone="calm">{done}</Notice>}
       <Card>
         <Fact label="When">{data.when}</Fact>

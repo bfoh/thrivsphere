@@ -159,7 +159,16 @@ describe("messages, for staff", () => {
   it("is no longer waiting once it is opened in the app, or answered anywhere", async () => {
     await w.db.insert(w.schema.secureMessages).values({ clientId: w.cara.id, senderId: w.cara.user.id, body: "It went well", sentAt: new Date(Date.now() + 1000) });
     assert.deepEqual(await list(), { Dan: true, Cara: true });
-    await get(`/messages/${w.dan.id}`);
+    // Fetched behind the lock is not read. Nor is one that came after what was on screen.
+    const seen = (await get(`/messages/${w.dan.id}`)).messages.at(-1).id;
+    assert.deepEqual(await list(), { Dan: true, Cara: true });
+    await w.db.insert(w.schema.secureMessages).values({ clientId: w.dan.id, senderId: w.dan.user.id, body: "And another", sentAt: new Date(Date.now() + 1000) });
+    await post(`/messages/${w.dan.id}/read`, { upTo: seen });
+    assert.deepEqual(await list(), { Dan: true, Cara: true });
+    // A message from someone else's conversation settles nothing here.
+    await post(`/messages/${w.cara.id}/read`, { upTo: seen });
+    assert.deepEqual(await list(), { Dan: true, Cara: true });
+    await post(`/messages/${w.dan.id}/read`, { upTo: (await get(`/messages/${w.dan.id}`)).messages.at(-1).id });
     assert.deepEqual(await list(), { Cara: true, Dan: false });
     await w.db.insert(w.schema.secureMessages).values({ clientId: w.cara.id, senderId: w.rowan.id, body: "Good", sentAt: new Date(Date.now() + 2000) });
     assert.deepEqual(await list(), { Cara: false, Dan: false });

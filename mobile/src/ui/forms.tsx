@@ -4,14 +4,10 @@ import { openBrowserAsync } from "expo-web-browser";
 import { SITE } from "@/lib/config";
 import { colour, font, round } from "@/lib/theme";
 import { Icon, type IconName } from "./Icon";
-import { Words } from "./kit";
+import { ErrorLine, Words, useBigText } from "./kit";
 import { Tag } from "./Tag";
 
 export const openPage = (path: string) => void openBrowserAsync(`${SITE}${path}`);
-
-export function ErrorLine({ children }: { children?: string | null }) {
-  return children ? <Words kind="small" accessibilityLiveRegion="polite" style={{ color: colour.danger }}>{children}</Words> : null;
-}
 
 /** A tick box and its words, all of it one target. */
 export function Check({ label, on, set, error, children }: { label: string; on: boolean; set: (on: boolean) => void; error?: string; children?: React.ReactNode }) {
@@ -96,7 +92,7 @@ export function DateBoxes({ label, set, error }: { label: string; set: (iso: str
               onChangeText={(v) => change(i, v)}
               keyboardType="number-pad"
               maxLength={i === 2 ? 4 : 2}
-              maxFontSizeMultiplier={1.8}
+              maxFontSizeMultiplier={2}
               style={[form.date, error ? { borderColor: colour.danger } : null]}
             />
           </View>
@@ -152,10 +148,11 @@ export function Row({ icon, label, note, press, outside = false, tag, look = "lo
 
 /** A label and a value side by side, read out as one. */
 export function Fact({ label, children }: { label: string; children: string }) {
+  const big = useBigText();
   return (
-    <View accessible style={{ flexDirection: "row", gap: 12 }}>
-      <Words kind="small" style={{ width: 74 }}>{label}</Words>
-      <Words kind="label" style={{ flex: 1 }}>{children}</Words>
+    <View accessible style={big ? undefined : { flexDirection: "row", gap: 12 }}>
+      <Words kind="small" style={!big && { width: 74 }}>{label}</Words>
+      <Words kind="label" style={!big && { flex: 1 }}>{children}</Words>
     </View>
   );
 }
@@ -230,6 +227,6 @@ const form = StyleSheet.create({
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colour.link },
   chip: { minHeight: 46, minWidth: 48, paddingHorizontal: 15, paddingVertical: 8, borderRadius: 14, borderWidth: 1, borderColor: "rgba(31,58,95,0.3)", backgroundColor: colour.white, alignItems: "center", justifyContent: "center" },
   chipOn: { backgroundColor: colour.navy, borderColor: colour.navy },
-  date: { minHeight: 52, borderRadius: round.field, borderWidth: 1, borderColor: "rgba(31,58,95,0.45)", backgroundColor: colour.white, paddingHorizontal: 14, fontFamily: font.body, fontSize: 17, color: colour.ink },
+  date: { minHeight: 52, borderRadius: round.field, borderWidth: 1, borderColor: colour.edge, backgroundColor: colour.white, paddingHorizontal: 14, fontFamily: font.body, fontSize: 17, color: colour.ink },
   link: { minHeight: 52, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 14 },
 });

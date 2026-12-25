@@ -2,6 +2,7 @@ import { useSignUp } from "@clerk/expo";
 import * as React from "react";
 import { clerkWords } from "@/lib/clerk-words";
 import { STAND_IN } from "@/lib/config";
+import { finish as prove } from "@/lib/proof";
 import { Button, Field, Notice, Page, TextButton, Words } from "@/ui/kit";
 
 export default function SignUp() {
@@ -44,7 +45,7 @@ function Form() {
     attempt(async () => {
       await must(signUp.verifications.verifyEmailCode({ code: code.trim() }));
       if (signUp.status !== "complete") throw new Error("unfinished");
-      await must(signUp.finalize());
+      await must(prove(() => signUp.finalize()));
     });
 
   if (sent)

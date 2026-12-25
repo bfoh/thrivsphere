@@ -36,3 +36,9 @@ export function groupsIn(raw: Raw, id: string): number {
 }
 
 export type Template = FormTemplate;
+
+/** Whether what the website holds is what was sent. It trims answers and leaves out those to questions that no longer show. */
+export function holds(there: Raw, was: Raw): boolean {
+  const tidy = (v: string[] | undefined) => given(v).map((x) => x.replace(/\r\n/g, "\n").trim()).sort().join("\0");
+  return Object.keys(there).every((k) => tidy(there[k]) === tidy(was[k]));
+}

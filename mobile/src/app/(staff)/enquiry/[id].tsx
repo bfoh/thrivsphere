@@ -56,7 +56,7 @@ export default function StaffEnquiry() {
         <Words kind="title">{e.name}</Words>
         <Words kind="small">{e.reference}. {e.about}. Received {e.received}</Words>
       </View>
-      {error && <Notice>{error.message} This may be out of date.</Notice>}
+      {error && <Notice still>{error.message} This may be out of date.</Notice>}
       <Card>
         {e.message && (
           <View>

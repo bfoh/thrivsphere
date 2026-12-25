@@ -2,20 +2,17 @@ import * as React from "react";
 import { View } from "react-native";
 import { forgetFiles } from "@/lib/files";
 import { useLoad } from "@/lib/load";
-import { useApi } from "@/lib/api";
-import { leavePhone } from "@/lib/notices";
+import { useLeave } from "@/lib/leave";
 import { useSend } from "@/lib/send";
-import { useSession } from "@/lib/session";
 import { Check } from "@/ui/forms";
-import { Button, Card, Notice, Page, Waiting, Words } from "@/ui/kit";
+import { Button, Card, Live, Notice, Page, Waiting, Words } from "@/ui/kit";
 
 type Closing = { title: string; agree: string; warnings: string[]; facts: { heading: string; text: string }[] };
 const PATH = "/api/mobile/v1/account";
 
 /** Deleting an account. The website says what it means for this person, and does it. */
 export default function Close() {
-  const { signOut } = useSession();
-  const api = useApi();
+  const { leave, busy: leaving, failed } = useLeave();
   const { data, error, refresh } = useLoad<Closing>(PATH);
   const { send, busy, message } = useSend();
   const [on, setOn] = React.useState(false);
@@ -25,23 +22,23 @@ export default function Close() {
     const r = await send(PATH, { agree: on });
     if (r.status !== "ok") return;
     forgetFiles();
-    void leavePhone(api);
     setDone(r.message ?? "Your account is closed.");
   };
 
   if (done)
     return (
       <Page>
-        <Words kind="title" accessibilityLiveRegion="polite">Your account is closed</Words>
+        <Live kind="title">Your account is closed</Live>
         <Words>{done}</Words>
-        <Button label="Finish" onPress={() => void signOut()} />
+        {failed && <Notice>{failed}</Notice>}
+        <Button label="Finish" busy={leaving} onPress={() => void leave()} />
       </Page>
     );
   if (!data) return <Page back><Waiting error={error} again={() => void refresh()} /></Page>;
   return (
     <Page back>
       <Words kind="title">{data.title}</Words>
-      {data.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
+      {data.warnings.map((w) => <Notice still key={w}>{w}</Notice>)}
       <Card style={{ gap: 16 }}>
         {data.facts.map((f) => (
           <View key={f.heading} style={{ gap: 4 }}>

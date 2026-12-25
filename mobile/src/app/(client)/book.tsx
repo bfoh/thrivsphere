@@ -4,10 +4,10 @@ import { View } from "react-native";
 import { useLoad } from "@/lib/load";
 import { pay } from "@/lib/pay";
 import { useSend, type Answer } from "@/lib/send";
-import { Check, Choice, ErrorLine, Fact, TimePicker, openPage, type Chosen, type Groups } from "@/ui/forms";
+import { Check, Choice, Fact, TimePicker, openPage, type Chosen, type Groups } from "@/ui/forms";
 import { Booked } from "@/ui/Booked";
 import { ContactForm } from "@/ui/ContactForm";
-import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { Button, Card, ErrorLine, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
 type Checkout = { name: string; planSlug: string; listPence: number; pricePence: number; discountLabel: string | null; minutes: number; noticePeriod: string; heardVia: [string, string][] };
 type Data = {

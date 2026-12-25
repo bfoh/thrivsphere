@@ -1,19 +1,24 @@
 import * as LocalAuthentication from "expo-local-authentication";
 import * as ScreenCapture from "expo-screen-capture";
 import * as React from "react";
-import { AppState, BackHandler, Image, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { AppState, BackHandler, Image, Keyboard, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FullWindowOverlay } from "react-native-screens";
 import { STAND_IN } from "@/lib/config";
-import { callStarted, inCall } from "@/lib/in-call";
-import { leavePhone } from "@/lib/notices";
-import { useApi } from "@/lib/api";
+import { callStarted, inCall, onCallEnd } from "@/lib/in-call";
+import { useLeave } from "@/lib/leave";
+import { proved, setProved } from "@/lib/proof";
 import { useSession } from "@/lib/session";
 import { colour } from "@/lib/theme";
 import { HelpLines } from "./HelpLines";
-import { Button, TextButton, Words } from "./kit";
+import { Button, Notice, TextButton, Words } from "./kit";
 
 /** Long enough to answer a text and come back, not to leave the phone on a table. */
 const AWAY_MS = 60_000;
+
+const Unlocked = React.createContext(true);
+/** Whether what is on screen can be seen. Behind the cover nothing is read, and no call begins. */
+export const useUnlocked = () => React.useContext(Unlocked);
 
 /** A session on screen is never covered: locking it would cut people off mid-sentence. */
 export function useKeepsOpen(active: boolean) {
@@ -30,8 +35,7 @@ export function useKeepsOpen(active: boolean) {
  * A phone with no lock of its own has nothing to ask with, so it isn't asked.
  */
 export function Lock({ children }: { children: React.ReactNode }) {
-  const { ready, signedIn, signOut } = useSession();
-  const api = useApi();
+  const { ready, signedIn } = useSession();
   const [covered, setCovered] = React.useState(true);
   const [asking, setAsking] = React.useState(false);
   const busy = React.useRef(false);
@@ -59,29 +63,44 @@ export function Lock({ children }: { children: React.ReactNode }) {
     void (Platform.OS === "ios" ? ScreenCapture.enableAppSwitcherProtectionAsync(0.9) : ScreenCapture.preventScreenCaptureAsync()).catch(() => {});
   }, []);
 
-  // Nothing to cover until someone is signed in.
-  if (ready && !signedIn && covered) setCovered(false);
-
-  // Asked when the app opens already signed in. Someone who has just typed their password has only now proved who they are.
-  const opened = React.useRef(true);
+  // Covered from the moment someone is known to be signed in, unless they have only now typed their password.
+  const [was, setWas] = React.useState(false);
+  if (signedIn !== was) {
+    setWas(signedIn);
+    setCovered(!proved());
+  }
   React.useEffect(() => {
     if (!ready) return;
-    if (signedIn && opened.current) void ask();
-    opened.current = false;
+    if (!signedIn) setProved(false);
+    else if (!proved()) void Promise.resolve().then(ask);
   }, [ready, signedIn, ask]);
 
   React.useEffect(() => {
     let left: number | null = null;
+    // Away for too long with a call on screen: covered as soon as that call is over.
+    let owed = false;
+    const cover = () => {
+      owed = false;
+      Keyboard.dismiss();
+      setCovered(true);
+      void ask();
+    };
     const sub = AppState.addEventListener("change", (s) => {
-      if (s === "background") left = inCall() ? null : Date.now();
+      if (s === "background") left = Date.now();
       if (s !== "active" || left === null) return;
       const away = Date.now() - left;
       left = null;
       if (!signedIn || away < AWAY_MS) return;
-      setCovered(true);
-      void ask();
+      if (inCall()) owed = true;
+      else cover();
     });
-    return () => sub.remove();
+    const ended = onCallEnd(() => {
+      if (owed && signedIn) cover();
+    });
+    return () => {
+      sub.remove();
+      ended();
+    };
   }, [signedIn, ask]);
 
   const shut = signedIn && covered;
@@ -94,17 +113,20 @@ export function Lock({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [shut]);
 
+  // On an iPhone a document or web page is shown above the app's own screen, so the cover has to be above that.
+  const cover = <Cover asking={asking} open={() => void ask()} />;
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }} accessibilityElementsHidden={shut} importantForAccessibility={shut ? "no-hide-descendants" : "auto"}>
-        {children}
+        <Unlocked.Provider value={!shut}>{children}</Unlocked.Provider>
       </View>
-      {shut && <Cover asking={asking} open={() => void ask()} leave={() => void leavePhone(api).then(signOut)} />}
+      {shut && (Platform.OS === "ios" ? <FullWindowOverlay unstable_accessibilityContainerViewIsModal>{cover}</FullWindowOverlay> : cover)}
     </View>
   );
 }
 
-function Cover({ asking, open, leave }: { asking: boolean; open: () => void; leave: () => void }) {
+function Cover({ asking, open }: { asking: boolean; open: () => void }) {
+  const { leave, busy, failed } = useLeave();
   // Who to call must never be behind a lock.
   const [help, setHelp] = React.useState(false);
   const inset = useSafeAreaInsets();
@@ -121,7 +143,8 @@ function Cover({ asking, open, leave }: { asking: boolean; open: () => void; lea
           <Words kind="title" style={{ textAlign: "center" }}>ThriveSphere is locked</Words>
           <Words style={{ textAlign: "center" }}>Use your face, fingerprint or phone code to open it.</Words>
           <Button label="Unlock" icon="lock" busy={asking} onPress={open} style={{ alignSelf: "stretch" }} />
-          <TextButton label="Sign out" onPress={leave} style={{ alignSelf: "center" }} />
+          {failed && <Notice>{failed}</Notice>}
+          <TextButton label="Sign out" disabled={busy} onPress={() => void leave()} style={{ alignSelf: "center" }} />
           <TextButton label="Urgent help" onPress={() => setHelp(true)} style={{ alignSelf: "center" }} />
         </>
       )}

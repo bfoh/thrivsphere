@@ -2,6 +2,7 @@ import { useSignIn } from "@clerk/expo";
 import * as React from "react";
 import { clerkWords } from "@/lib/clerk-words";
 import { STAND_IN } from "@/lib/config";
+import { finish } from "@/lib/proof";
 import { Button, Field, Notice, Page, TextButton, Words } from "@/ui/kit";
 
 /** What the emailed code is for. "device": a phone Clerk hasn't seen before. */
@@ -45,7 +46,7 @@ function Form() {
   };
   /** Signed in, or on to whatever Clerk still asks for. */
   const carryOn = async () => {
-    if (signIn.status === "complete") return must(signIn.finalize());
+    if (signIn.status === "complete") return must(finish(() => signIn.finalize()));
     if (signIn.status === "needs_client_trust" || signIn.status === "needs_second_factor") {
       if (!signIn.supportedSecondFactors.some((f) => f.strategy === "email_code")) throw { code: "other", message: "This account needs a step the app doesn't have yet. Please sign in on thrivsphere.org." };
       await must(signIn.mfa.sendEmailCode());

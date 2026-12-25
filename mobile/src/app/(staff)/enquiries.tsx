@@ -16,7 +16,7 @@ export default function StaffEnquiries() {
         <Chip label="Open" on={!all} press={() => setAll(false)} />
         <Chip label="All" on={all} press={() => setAll(true)} />
       </Chips>
-      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice>{error.message} This may be out of date.</Notice>}
+      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice still>{error.message} This may be out of date.</Notice>}
       {data?.enquiries.length === 0 && <Card><Words>{all ? "No enquiries yet." : "Nothing open."}</Words></Card>}
       {data && data.enquiries.length > 0 && (
         <Card style={{ paddingVertical: 8, gap: 4 }}>

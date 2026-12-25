@@ -5,8 +5,8 @@ import Svg, { Path } from "react-native-svg";
 import { useLoad } from "@/lib/load";
 import { useSend, type Answer } from "@/lib/send";
 import { colour } from "@/lib/theme";
-import { Check, Choice, ErrorLine, openPage } from "@/ui/forms";
-import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { Check, Choice, openPage } from "@/ui/forms";
+import { Button, Card, ErrorLine, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
 type NameStyle = "initials" | "first_initial" | "anonymous";
 type Rating = { stars: number; comment: string | null; status: string; nameStyle: NameStyle | null; line: string; help: string | null };
@@ -35,7 +35,7 @@ export default function Rate() {
           <Words kind="label">{rating.stars} out of 5, {STARS[rating.stars].toLowerCase()}</Words>
           {rating.comment && <Words>{rating.comment}</Words>}
           <Words kind="small">{rating.line}</Words>
-          {rating.help && !thanks && <Notice tone="calm">{rating.help}</Notice>}
+          {rating.help && !thanks && <Notice still tone="calm">{rating.help}</Notice>}
           {onSite && <Withdraw path={path} published={rating.status === "published"} done={(m) => {
             setThanks(m);
             void refresh();
@@ -71,7 +71,7 @@ function Stars({ path, data, done }: { path: string; data: Data; done: (message:
           {[1, 2, 3, 4, 5].map((n) => (
             <Pressable key={n} accessibilityRole="radio" accessibilityState={{ checked: stars === n }} accessibilityLabel={`${n} star${n === 1 ? "" : "s"}, ${STARS[n].toLowerCase()}`} onPress={() => setStars(n)} style={({ pressed }) => ({ padding: 6, transform: [{ scale: pressed ? 0.9 : 1 }] })}>
               <Svg width={40} height={40} viewBox="0 0 24 24">
-                <Path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1.03 6-5.38-2.83-5.38 2.83 1.03-6L3.3 9.6l6-.9z" fill={n <= stars ? "#bd951f" : "none"} stroke={n <= stars ? "#bd951f" : "#6d7d92"} strokeWidth={1.5} strokeLinejoin="round" />
+                <Path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1.03 6-5.38-2.83-5.38 2.83 1.03-6L3.3 9.6l6-.9z" fill={n <= stars ? colour.star : "none"} stroke={n <= stars ? colour.star : "#6d7d92"} strokeWidth={1.5} strokeLinejoin="round" />
               </Svg>
             </Pressable>
           ))}

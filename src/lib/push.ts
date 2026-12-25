@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gt, inArray, lt, lte, ne } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import { appDevices, appPushTickets, appSessionNotices, appointments, clients, users } from "@/db/schema";
 
@@ -94,9 +94,9 @@ export async function notifyPhones(userIds: string[], notice: Notice): Promise<n
 }
 
 /** Remember a phone for whoever is signed in on it, and nobody else. */
-export async function rememberPhone(userId: string, token: string, now = new Date()): Promise<void> {
+export async function rememberPhone(userId: string, token: string, sessionId: string | null = null, now = new Date()): Promise<void> {
   const db = getDb();
-  await db.insert(appDevices).values({ userId, token, seenAt: now }).onConflictDoUpdate({ target: appDevices.token, set: { userId, seenAt: now } });
+  await db.insert(appDevices).values({ userId, token, sessionId, seenAt: now }).onConflictDoUpdate({ target: appDevices.token, set: { userId, sessionId, seenAt: now } });
   const old = await db.select({ id: appDevices.id }).from(appDevices).where(eq(appDevices.userId, userId)).orderBy(desc(appDevices.seenAt)).offset(PHONES_EACH);
   if (old.length) await db.delete(appDevices).where(inArray(appDevices.id, old.map((o) => o.id)));
 }
@@ -107,6 +107,18 @@ export async function forgetPhone(userId: string, token: string): Promise<void> 
 
 export async function forgetPhones(userId: string): Promise<void> {
   await getDb().delete(appDevices).where(eq(appDevices.userId, userId));
+}
+
+/**
+ * One sign-in has ended, perhaps from another device: a changed password signs
+ * out a phone that is no longer in its owner's hands. Their other phones keep
+ * theirs. One whose sign-in was never recorded is forgotten to be safe, and
+ * adds itself back when the app is next opened on it.
+ */
+export async function forgetPhonesOf(userId: string, sessionId: string | null): Promise<void> {
+  await getDb()
+    .delete(appDevices)
+    .where(and(eq(appDevices.userId, userId), sessionId ? or(eq(appDevices.sessionId, sessionId), isNull(appDevices.sessionId)) : undefined));
 }
 
 /** A client's message: to the practitioners they see, or the people who run the service if they see nobody yet. */

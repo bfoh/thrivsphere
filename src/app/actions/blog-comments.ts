@@ -16,6 +16,7 @@ import { publishedPostId } from "@/lib/queries/blog";
 import { rateLimited } from "@/lib/rate-limit";
 import type { CommentFormState } from "@/lib/blog-comment-state";
 import type { BlogFormState } from "@/lib/blog-state";
+import { errorName } from "@/lib/error-name";
 
 /**
  * Readers' comments on blog posts.
@@ -59,7 +60,7 @@ export async function submitBlogComment(_prev: CommentFormState, fd: FormData): 
       flags,
     });
   } catch (err) {
-    console.error("[blog] comment not saved", err);
+    console.error("[blog] comment not saved", errorName(err));
     return { status: "error", message: "We couldn't save your comment just now. Please try again.", values };
   }
 

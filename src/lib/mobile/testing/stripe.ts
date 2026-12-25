@@ -9,9 +9,14 @@ export async function createCheckoutSession(params: Asked): Promise<real.Checkou
   return { id: `cs_stand_in_${asked.length}`, url: `${process.env.STAND_IN_CHECKOUT ?? "https://checkout.stripe.test/"}${asked.length}` };
 }
 
-export const expireCheckoutSession = async () => {
-  throw new Error("Not in the stand-in.");
-};
+/** Payment pages closed. Any in `paid` is refused, as Stripe does. */
+export const expired: string[] = [];
+export const paid = new Set<string>();
+export async function expireCheckoutSession(id: string): Promise<real.CheckoutSession> {
+  if (paid.has(id)) throw new Error("Already complete.");
+  expired.push(id);
+  return { id, url: null, status: "expired" };
+}
 export const retrieveCheckoutSession = async () => {
   throw new Error("Not in the stand-in.");
 };

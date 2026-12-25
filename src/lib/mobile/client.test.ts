@@ -176,7 +176,29 @@ describe("everything else a client does", () => {
     assert.equal((await ask(`${V1}/messages`, "cara", { body: { body: "It helped", clientId: w.dan.id } })).body.status, "ok");
     const rows = await w.db.select().from(w.schema.secureMessages).where(eq(w.schema.secureMessages.body, "It helped"));
     assert.equal(rows[0].clientId, w.cara.id);
+    const { hazel } = w;
+    const theirs = async () => (await w.db.select().from(w.schema.secureMessages).where(eq(w.schema.secureMessages.senderId, hazel.id)))[0].readAt;
+    assert.equal(await theirs(), null);
+    assert.equal((await ask(`${V1}/messages/read`, "dan", { body: { upTo: messages[0].id } })).status, 200);
+    assert.equal(await theirs(), null);
+    assert.equal((await ask(`${V1}/messages/read`, "cara", { body: { upTo: "nonsense" } })).status, 404);
+    await ask(`${V1}/messages/read`, "cara", { body: { upTo: messages[0].id } });
     assert.ok((await w.db.select().from(w.schema.secureMessages).where(eq(w.schema.secureMessages.senderId, w.hazel.id)))[0].readAt);
+  });
+  it("gives back a saved worksheet in a form the app knows as its own", async () => {
+    const { holds } = await import("../../../mobile/src/lib/worksheet");
+    const path = `${V1}/worksheets/${s.worksheet.id}`;
+    const first = (await ask(path, "cara")).body;
+    const texts: string[] = first.template.sections.flatMap((x: { items: { id: string; kind: string }[] }) => x.items).filter((i: { kind: string }) => i.kind === "textarea" || i.kind === "text").map((i: { id: string }) => i.id);
+    assert.ok(texts.length > 0);
+    // As typed: untidy ends, two kinds of new line, and a question that was cleared again.
+    const typed = { [texts[0]]: ["  One\r\ntwo \n"], ...(texts[1] ? { [texts[1]]: [""] } : {}) };
+    assert.equal((await ask(path, "cara", { body: { intent: "save", revision: String(first.revision), answers: typed } })).body.status, "ok");
+    const now = (await ask(path, "cara")).body;
+    assert.equal(now.revision, first.revision + 1);
+    assert.ok(Object.keys(now.answers).length > 0);
+    assert.ok(holds(now.answers, typed));
+    assert.ok(!holds(now.answers, { [texts[0]]: ["Three"] }));
   });
   it("saves a worksheet, refuses an old copy, and closes it once sent", async () => {
     const path = `${V1}/worksheets/${s.worksheet.id}`;

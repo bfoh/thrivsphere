@@ -26,6 +26,7 @@ import {
   type ReviewStatus,
 } from "@/lib/rating-rules";
 import type { RatingFormState } from "@/lib/rating-state";
+import { errorName } from "@/lib/error-name";
 
 /**
  * Session ratings (owner's decision, 23 December 2026).
@@ -135,7 +136,7 @@ export async function submitRating(_prev: RatingFormState, fd: FormData): Promis
         .onConflictDoNothing({ target: sessionRatings.appointmentId });
     }
   } catch (err) {
-    console.error("[ratings] not saved", err);
+    console.error("[ratings] not saved", errorName(err));
     return { status: "error", message: "We couldn't save your rating just now. Please try again." };
   }
 

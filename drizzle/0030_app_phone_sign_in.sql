@@ -1,0 +1,1 @@
+ALTER TABLE "app_devices" ADD COLUMN "session_id" text;

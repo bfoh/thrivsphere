@@ -44,7 +44,7 @@ export default function StaffPerson() {
         <Words kind="title">{c.name}</Words>
         <Words kind="small">{[c.status, c.pronouns].filter(Boolean).join(" · ")}</Words>
       </View>
-      {error && <Notice>{error.message} This may be out of date.</Notice>}
+      {error && <Notice still>{error.message} This may be out of date.</Notice>}
       <Card>
         <Fact label="Next">{c.next}</Fact>
         <Fact label="Outcome">{c.outcome}</Fact>

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull, lte, ne } from "drizzle-orm";
 import { getDb } from "@/db";
 import { clients, secureMessages, users } from "@/db/schema";
 import { getCurrentActor } from "@/lib/session";
@@ -13,6 +13,7 @@ import { brand } from "@/data/site";
 import type { MessageState } from "@/lib/message-state";
 import { notifyPhones, phonesForClientMessage } from "@/lib/push";
 import { accountClosed, emailClient } from "@/lib/client-account";
+import { errorName } from "@/lib/error-name";
 
 const MAX_LENGTH = 5000;
 
@@ -58,11 +59,16 @@ export async function sendSecureMessage(
 
   const db = getDb();
 
-  await db.insert(secureMessages).values({
-    clientId,
-    senderId: actor.userId,
-    body,
-  });
+  try {
+    await db.insert(secureMessages).values({
+      clientId,
+      senderId: actor.userId,
+      body,
+    });
+  } catch (err) {
+    console.error("[messages] not saved", errorName(err));
+    return { status: "error", message: "We couldn't send your message just now. Please try again." };
+  }
 
   // Tell the other party a message is waiting. Without this the thread is only
   // discovered by chance, which defeats the point of having it.
@@ -131,8 +137,11 @@ const clientSide = async (clientId: string) =>
 /**
  * Mark the other party's messages in a conversation as read. For staff that is
  * the client's only: a colleague's message is unread until the client reads it.
+ *
+ * `upTo` is the newest message that was on their screen. Anything that arrived
+ * after it has not been seen.
  */
-export async function markMessagesRead(clientId: string): Promise<void> {
+export async function markMessagesRead(clientId: string, upTo?: string): Promise<void> {
   const actor = await getCurrentActor();
   if (!actor || !canAccessClient(actor, clientId)) return;
   const theirs = isStaff(actor) ? await clientSide(clientId) : null;
@@ -145,7 +154,10 @@ export async function markMessagesRead(clientId: string): Promise<void> {
       and(
         eq(secureMessages.clientId, clientId),
         theirs ? eq(secureMessages.senderId, theirs) : ne(secureMessages.senderId, actor.userId),
-        isNull(secureMessages.readAt)
+        isNull(secureMessages.readAt),
+        upTo === undefined
+          ? undefined
+          : lte(secureMessages.sentAt, getDb().select({ at: secureMessages.sentAt }).from(secureMessages).where(and(eq(secureMessages.id, upTo), eq(secureMessages.clientId, clientId))))
       )
     );
 }

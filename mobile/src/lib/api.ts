@@ -15,6 +15,15 @@ export class ApiError extends Error {
 
 const UNREACHED = "We can't reach ThriveSphere. Check your internet connection.";
 
+/** Gives up waiting after `ms`. Clerk goes on trying for minutes when there is no internet. */
+export function within<T>(going: Promise<T>, ms: number): Promise<T> {
+  return new Promise((ok, no) => {
+    const t = setTimeout(() => no(new Error("Too slow")), ms);
+    going.then(ok, no).finally(() => clearTimeout(t));
+  });
+}
+const PASS_MS = 15_000;
+
 async function once(path: string, token: string | null, body: unknown, ms: number): Promise<unknown> {
   // A request can hang for minutes when a phone changes networks.
   const stop = new AbortController();
@@ -52,9 +61,10 @@ export function useApi(): Api {
       // Clerk throws when it can't be reached for a new pass.
       const pass = async (fresh?: boolean) => {
         try {
-          return await token(fresh);
+          return await within(token(fresh), Math.min(ms, PASS_MS));
         } catch {
-          throw new ApiError(0, "unreached", UNREACHED);
+          // Without a pass nothing left the phone, so there is no doubt about it.
+          throw new ApiError(0, "unsent", UNREACHED);
         }
       };
       try {

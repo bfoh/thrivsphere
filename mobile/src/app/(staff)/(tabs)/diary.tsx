@@ -27,7 +27,7 @@ export default function StaffDiary() {
         <Chip label="Everyone" on={!mine} press={() => setMine(false)} />
         <Chip label="Mine" on={mine} press={() => setMine(true)} />
       </Chips>
-      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice>{error.message} This may be out of date.</Notice>}
+      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice still>{error.message} This may be out of date.</Notice>}
       {data && (
         <>
           {data.toMark.length > 0 && (

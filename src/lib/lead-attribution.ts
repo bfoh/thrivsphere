@@ -2,6 +2,7 @@ import "server-only";
 import { getDb } from "@/db";
 import { leadAttributions } from "@/db/schema";
 import { parseAttribution } from "./attribution";
+import { errorName } from "@/lib/error-name";
 
 /**
  * Keep how an enquiry or booking found us, if the form said. Never fails the
@@ -20,6 +21,6 @@ export async function recordAttribution(
   try {
     await getDb().insert(leadAttributions).values({ ...subject, ...a });
   } catch (err) {
-    console.error("[attribution] not saved", err);
+    console.error("[attribution] not saved", errorName(err));
   }
 }

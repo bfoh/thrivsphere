@@ -13,7 +13,7 @@ export function NoticeSwitch() {
     <Card>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
         <Words kind="heading" style={{ flex: 1 }}>Notifications on this phone</Words>
-        <Switch accessibilityLabel="Notifications on this phone" value={state === "on"} disabled={busy || state === "blocked"} onValueChange={(v) => void set(v)} trackColor={{ true: colour.tealDeep, false: "#c3cbd6" }} thumbColor={colour.white} />
+        <Switch accessibilityLabel="Notifications on this phone" value={state === "on"} disabled={busy || state === "blocked"} onValueChange={(v) => void set(v)} trackColor={{ true: colour.tealDeep, false: "#7c8a9c" }} thumbColor={colour.white} />
       </View>
       {failed && <Notice>{failed}</Notice>}
       <Words kind="small">{PLAIN}</Words>

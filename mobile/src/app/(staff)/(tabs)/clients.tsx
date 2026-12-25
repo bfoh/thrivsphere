@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { useLoad } from "@/lib/load";
 import { useSend } from "@/lib/send";
 import { Row } from "@/ui/forms";
-import { Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { Card, Field, Live, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
 type Client = { id: string; name: string; status: string; flagged: boolean; concerns: number };
 type List = { status: string; message?: string; clients: Client[] };
@@ -22,7 +22,7 @@ export default function StaffClients() {
       <Field label="Find a client" placeholder="Name or email" value={text} onChangeText={setText} autoCapitalize="none" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => void (text.trim() ? send(PATH, { search: text }) : clear())} />
       {found && (
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-          <Words kind="small" accessibilityLiveRegion="polite">{found.length} found</Words>
+          <Live kind="small">{found.length} found</Live>
           <TextButton label="Show everyone" onPress={() => {
             setText("");
             clear();
@@ -30,7 +30,7 @@ export default function StaffClients() {
         </View>
       )}
       {message && <Notice>{message}</Notice>}
-      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice>{error.message} This may be out of date.</Notice>}
+      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice still>{error.message} This may be out of date.</Notice>}
       {shown?.length === 0 && !busy && <Card><Words>{found ? "No clients match that search." : "No clients yet."}</Words></Card>}
       {shown && shown.length > 0 && (
         <Card style={{ paddingVertical: 8, gap: 4 }}>

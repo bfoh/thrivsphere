@@ -29,7 +29,7 @@ export default function ClientHome() {
   return (
     <Page tabs refresh={reload}>
       <Words kind="title">Welcome back{data.name ? `, ${data.name}` : ""}</Words>
-      {error && <Notice>{error.message} This may be out of date.</Notice>}
+      {error && <Notice still>{error.message} This may be out of date.</Notice>}
 
       {next ? (
         <View style={{ backgroundColor: colour.navy, borderRadius: 22, padding: 22, gap: 6 }}>
@@ -59,6 +59,7 @@ export default function ClientHome() {
       {later.length > 0 && (
         <Card>
           <Words kind="heading">After that</Words>
+          <Words kind="small">Times are UK time.</Words>
           {later.map((a) => (
             <View key={a.id}>
               <Words kind="label">{a.when}</Words>

@@ -5,7 +5,7 @@ import { useLoad } from "@/lib/load";
 import { pay } from "@/lib/pay";
 import { useSend, type Answer } from "@/lib/send";
 import { colour, font } from "@/lib/theme";
-import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { Button, Card, Field, Live, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
 type Plan = { slug: string; name: string; blurb: string | null; sessions: number; months: number | null; featured: boolean; price: string; was: string | null; because: string | null; free: boolean; code: string | null };
 type Data = { closed: string | null; codeMessage: { ok: boolean; text: string } | null; plans: Plan[] };
@@ -54,14 +54,14 @@ export default function Buy() {
                 {p.was && <Words kind="small">{p.because ? `${p.because}, usually ` : "usually "}{p.was}</Words>}
               </View>
               <Words kind="small">{p.sessions === 1 ? "One session" : `${p.sessions} sessions`}{p.months ? `, to use within ${p.months} months` : ""}</Words>
-              <Button label={p.free ? "Add to my account" : "Buy"} hint={p.name} tone={p.featured ? "gold" : "navy"} busy={busy && buying === p.slug} disabled={busy && buying !== p.slug} onPress={() => void buy(p)} />
+              <Button label={p.free ? "Add to my account" : "Buy"} name={p.free ? `Add to my account, ${p.name}` : `Buy ${p.name}`} tone={p.featured ? "gold" : "navy"} busy={busy && buying === p.slug} disabled={busy && buying !== p.slug} onPress={() => void buy(p)} />
             </Card>
           ))}
           {open || applied ? (
             <Card>
               <Field label="Discount code" value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} maxLength={24} />
               <Button label="Apply" tone="plain" disabled={!code.trim()} onPress={() => setApplied(code.trim())} />
-              {data.codeMessage && <Words kind="small" accessibilityLiveRegion="polite" style={!data.codeMessage.ok && { color: colour.danger }}>{data.codeMessage.text}</Words>}
+              {data.codeMessage && <Live kind="small" style={!data.codeMessage.ok && { color: colour.danger }}>{data.codeMessage.text}</Live>}
             </Card>
           ) : (
             <TextButton label="Have a discount code?" onPress={() => setOpen(true)} />

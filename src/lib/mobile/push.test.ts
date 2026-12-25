@@ -46,6 +46,28 @@ describe("notifications on phones", () => {
     assert.equal((await phones()).length, 1);
   });
 
+  it("stop when that sign-in is ended from elsewhere, and only that one", async () => {
+    const { POST } = await import("../../app/api/webhooks/clerk/route");
+    const { createHmac } = await import("node:crypto");
+    const key = Buffer.alloc(24, 5);
+    process.env.CLERK_WEBHOOK_SECRET = `whsec_${key.toString("base64")}`;
+    const clerk = (type: string, data: object) => {
+      const [id, at, payload] = ["msg_1", String(Math.floor(Date.now() / 1000)), JSON.stringify({ type, data })];
+      const signature = `v1,${createHmac("sha256", key).update(`${id}.${at}.${payload}`).digest("base64")}`;
+      return POST(new Request("http://app.test/api/webhooks/clerk", { method: "POST", headers: { "svix-id": id, "svix-timestamp": at, "svix-signature": signature }, body: payload }));
+    };
+    await on("cara", phone("lost"));
+    await rememberPhone(w.cara.user.id, phone("hers"), "sess-other");
+    await on("dan");
+    assert.equal((await clerk("session.revoked", { id: "sess-laptop", user_id: "auth-cara" })).status, 200);
+    assert.equal((await phones()).length, 3);
+    assert.equal((await clerk("session.revoked", { id: "sess-cara", user_id: "auth-cara" })).status, 200);
+    assert.deepEqual((await phones()).map((p) => p.token).sort(), [phone("dan"), phone("hers")]);
+    await clerk("user.deleted", { id: "auth-cara" });
+    assert.deepEqual((await phones()).map((p) => p.token), [phone("dan")]);
+    delete process.env.CLERK_WEBHOOK_SECRET;
+  });
+
   it("belong to whoever signed in on that phone last", async () => {
     await on("cara", phone("shared"));
     await on("dan", phone("shared"));
@@ -120,7 +142,7 @@ describe("notifications on phones", () => {
   });
 
   it("keep only someone's ten newest phones", async () => {
-    for (let i = 0; i < 12; i++) await rememberPhone(w.dan.user.id, phone(`number-${i}`), new Date(w.now.getTime() + i * 1000));
+    for (let i = 0; i < 12; i++) await rememberPhone(w.dan.user.id, phone(`number-${i}`), null, new Date(w.now.getTime() + i * 1000));
     const left = (await phones()).map((p) => p.token);
     assert.equal(left.length, 10);
     assert.ok(!left.includes(phone("number-0")) && left.includes(phone("number-11")));

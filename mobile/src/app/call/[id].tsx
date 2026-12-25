@@ -1,10 +1,10 @@
 import { VideoTrack } from "@livekit/react-native";
 import { useKeepAwake } from "expo-keep-awake";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { openBrowserAsync } from "expo-web-browser";
 import * as React from "react";
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRoom, type Seen, type Stopped } from "@/call/room";
 import type { Open, Pass, Snapshot } from "@/call/types";
@@ -12,8 +12,8 @@ import { ApiError, useApi } from "@/lib/api";
 import { SITE } from "@/lib/config";
 import { colour } from "@/lib/theme";
 import { Icon, type IconName } from "@/ui/Icon";
-import { Button, Card, HelpButton, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
-import { useKeepsOpen } from "@/ui/Lock";
+import { Button, Card, HelpButton, Live, Next, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { useKeepsOpen, useUnlocked } from "@/ui/Lock";
 
 const POLL_MS = 4000;
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
@@ -28,7 +28,10 @@ const STOPPED: Record<Stopped, string> = {
 
 /** One meeting, from the wait before it to the end. The server decides each step; this shows it. */
 export default function Call() {
+  // While waiting too: a phone that goes to sleep stops asking, and they drop off the practitioner's list.
+  useKeepAwake();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const unlocked = useUnlocked();
   const api = useApi();
   const [snap, setSnap] = React.useState<Snapshot | null>(null);
   const [lost, setLost] = React.useState<ApiError | null>(null);
@@ -67,8 +70,9 @@ export default function Call() {
   const admitted = !!ok && ok.phase === "open" && ok.admission === "admitted";
 
   // Let in: fetch the pass, which is good for a minute and only for this person.
+  // Never behind the lock, where a microphone and camera would come on unseen.
   React.useEffect(() => {
-    if (!asked || !admitted || pass) return;
+    if (!asked || !admitted || pass || !unlocked) return;
     let here = true;
     api.post<Pass>(`${path}/pass`, {}).then(
       (p) => {
@@ -84,7 +88,7 @@ export default function Call() {
       }
     );
     return () => void (here = false);
-  }, [api, path, asked, admitted, pass]);
+  }, [api, path, asked, admitted, pass, unlocked]);
 
   const ask = async (camera: boolean) => {
     setBusy(true);
@@ -171,8 +175,8 @@ function Before({ snap, asked, busy, onAsk, onLeave }: { snap: Open; asked: bool
         {title}
         <Card style={{ alignItems: "center", paddingVertical: 34, gap: 14 }}>
           <ActivityIndicator size="large" color={colour.tealDeep} />
-          <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
-            <Words kind="heading" style={{ textAlign: "center" }}>{snap.admission === "admitted" ? "Taking you in" : "You're in the waiting room"}</Words>
+          <View style={{ gap: 6 }}>
+            <Live kind="heading" style={{ textAlign: "center" }}>{snap.admission === "admitted" ? "Taking you in" : "You're in the waiting room"}</Live>
             {snap.admission !== "admitted" && <Words style={{ textAlign: "center" }}>{who === "your practitioner" ? "Your practitioner" : who} will let you in. Nobody can see or hear you yet.</Words>}
           </View>
         </Card>
@@ -212,21 +216,23 @@ function InCall({ pass, camera, snap, trouble, onStopped, onLeave, onHost }: {
   onLeave: () => void;
   onHost: (body: object) => Promise<boolean>;
 }) {
-  useKeepAwake();
   useKeepsOpen(true);
+  const inFront = useIsFocused();
   const inset = useSafeAreaInsets();
-  const { view, problem, turn, flip } = useRoom(pass, React.useMemo(() => ({ camera }), [camera]), onStopped);
+  const { view, problems, turn, flip } = useRoom(pass, React.useMemo(() => ({ camera }), [camera]), onStopped);
   const [ending, setEnding] = React.useState(false);
   const [closing, setClosing] = React.useState(false);
 
   // The back button asks first. One stray press must not end a session.
   React.useEffect(() => {
+    // Urgent help may be open over the call, and Back is for that first.
+    if (!inFront) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       setEnding((e) => !e);
       return true;
     });
     return () => sub.remove();
-  }, []);
+  }, [inFront]);
 
   const end = async () => {
     setClosing(true);
@@ -246,7 +252,7 @@ function InCall({ pass, camera, snap, trouble, onStopped, onLeave, onHost }: {
       <StatusBar style="light" />
       <View style={StyleSheet.absoluteFill}>
         {shared?.screen ? (
-          <Picture seen={shared.screen} fit="contain" />
+          <View style={{ flex: 1 }} accessible accessibilityLabel={`${names.get(shared.id) ?? "Someone"} is sharing their screen`}><Picture seen={shared.screen} fit="contain" /></View>
         ) : (
           view.others.map((o) => (
             <View key={o.id} style={{ flex: 1, alignItems: "stretch", justifyContent: "center" }} accessible accessibilityLabel={`${names.get(o.id) ?? "Someone"}, camera ${o.camera ? "on" : "off"}, microphone ${o.mic ? "on" : "off"}`}>
@@ -256,40 +262,48 @@ function InCall({ pass, camera, snap, trouble, onStopped, onLeave, onHost }: {
         )}
       </View>
 
-      <View style={{ paddingTop: inset.top + 8, paddingHorizontal: 16, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+      <View style={{ paddingTop: inset.top + 8, paddingLeft: inset.left + 16, paddingRight: inset.right + 16, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
         {pass.e2eeKey ? <View style={call.chip}><Icon name="lock" size={15} color={colour.white} /><Words kind="small" style={{ color: colour.white }}>Encrypted</Words></View> : <View />}
         <View style={call.chip}><HelpButton light /></View>
       </View>
 
-      <View style={{ flex: 1, justifyContent: "center", padding: 20, gap: 12 }} pointerEvents="box-none">
-        {status && <Words accessibilityLiveRegion="polite" kind="heading" style={{ color: colour.white, textAlign: "center" }}>{status}</Words>}
+      <View style={{ flexGrow: 1, flexShrink: 0, alignItems: "center", justifyContent: "center", paddingHorizontal: 20, paddingVertical: 8, gap: 8 }} pointerEvents="none">
+        {status && <View style={call.chip}><Live kind="heading" style={{ color: colour.white, textAlign: "center" }}>{status}</Live></View>}
+        {shared && view.others.map((o) => (
+          <View key={o.id} style={call.chip}>
+            {!o.mic && <Icon name="micOff" size={15} color={colour.white} />}
+            <Words kind="small" style={{ color: colour.white }}>{names.get(o.id) ?? "Someone"}{o.mic ? "" : ", microphone off"}</Words>
+          </View>
+        ))}
       </View>
 
-      <View style={{ paddingHorizontal: 16, gap: 10 }} pointerEvents="box-none">
-        {view.mine && (
+      {/* Gives way before the buttons do, on a small phone or with large text. */}
+      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingLeft: inset.left + 16, paddingRight: inset.right + 16, gap: 10, width: "100%", maxWidth: 640, alignSelf: "center" }}>
+        {view.mine && !ending && waiting.length === 0 && (
           <View style={call.me} accessible accessibilityLabel="Your own picture">
             <Picture seen={view.mine} mirror over />
           </View>
         )}
-        {(trouble ?? problem) && <Notice>{trouble ?? problem}</Notice>}
+        {trouble && <Notice>{trouble}</Notice>}
+        {problems.map((p) => <Notice key={p}>{p}</Notice>)}
         {waiting.map((w) => (
           <Card key={w.id}>
-            <Words kind="heading" accessibilityLiveRegion="polite">{w.name} is waiting</Words>
+            <Live kind="heading">{w.name} is waiting</Live>
             <View style={{ flexDirection: "row", gap: 10 }}>
-              <Button label="Let in" tone="gold" onPress={() => void onHost({ do: "admit", id: w.id })} style={{ flex: 1 }} />
-              <Button label="Not now" tone="plain" onPress={() => void onHost({ do: "reject", id: w.id })} style={{ flex: 1 }} />
+              <Button label="Let in" name={`Let in ${w.name}`} tone="gold" onPress={() => void onHost({ do: "admit", id: w.id })} style={{ flex: 1 }} />
+              <Button label="Not now" name={`Not now, ${w.name}`} tone="plain" onPress={() => void onHost({ do: "reject", id: w.id })} style={{ flex: 1 }} />
             </View>
           </Card>
         ))}
         {ending && (
           <Card>
-            <Words kind="heading">Leave the session?</Words>
+            <Next kind="heading">Leave the session?</Next>
             <Button label="Leave" tone={isHost ? "navy" : "danger"} disabled={closing} onPress={onLeave} />
             {isHost && <Button label="End it for everyone" tone="danger" busy={closing} onPress={end} />}
             <Button label="Stay" tone="plain" disabled={closing} onPress={() => setEnding(false)} />
           </Card>
         )}
-      </View>
+      </ScrollView>
 
       <View style={[call.bar, { paddingBottom: inset.bottom + 16 }]}>
         <Round icon={view.mic ? "mic" : "micOff"} label={view.mic ? "Turn microphone off" : "Turn microphone on"} off={!view.mic} onPress={() => turn("mic", !view.mic)} />
@@ -309,7 +323,7 @@ function Round({ icon, label, off, danger, disabled, onPress }: { icon: IconName
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [call.round, { backgroundColor: danger ? colour.danger : off ? colour.white : "rgba(255,255,255,0.18)", opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [call.round, { backgroundColor: danger ? colour.danger : off ? colour.white : "rgba(15,29,48,0.72)", opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}
     >
       <Icon name={icon} size={26} color={off ? colour.navy : colour.white} />
     </Pressable>
@@ -320,5 +334,5 @@ const call = StyleSheet.create({
   chip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, minHeight: 36, borderRadius: 18, backgroundColor: "rgba(15,29,48,0.6)" },
   me: { alignSelf: "flex-end", width: 108, height: 150, borderRadius: 16, overflow: "hidden", backgroundColor: "#000", borderWidth: 1, borderColor: "rgba(255,255,255,0.35)" },
   bar: { flexDirection: "row", justifyContent: "center", gap: 18, paddingTop: 14 },
-  round: { width: 60, height: 60, borderRadius: 30, alignItems: "center", justifyContent: "center" },
+  round: { width: 60, height: 60, borderRadius: 30, borderWidth: 1, borderColor: "rgba(255,255,255,0.45)", alignItems: "center", justifyContent: "center" },
 });

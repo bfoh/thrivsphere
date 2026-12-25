@@ -11,7 +11,7 @@ export default function StaffInbox() {
     <Page tabs refresh={{ on: refreshing, go: () => void refresh() }}>
       <Words kind="title">Messages</Words>
       <Words kind="small">To write to someone new, open them under Clients.</Words>
-      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice>{error.message} This may be out of date.</Notice>}
+      {!data ? <Waiting error={error} again={() => void refresh()} /> : error && <Notice still>{error.message} This may be out of date.</Notice>}
       {data?.conversations.length === 0 && <Card><Words>No conversations yet.</Words></Card>}
       {data && data.conversations.length > 0 && (
         <Card style={{ paddingVertical: 8, gap: 4 }}>
