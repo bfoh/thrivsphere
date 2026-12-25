@@ -1,0 +1,20 @@
+# What Expo's build service is sent: the phone app and nothing else in this
+# repository. This is read INSTEAD of every .gitignore, so secrets are named here.
+/*
+!/mobile
+.env*
+*.pem
+*.p8
+*.p12
+*.key
+*.jks
+*.keystore
+*.mobileprovision
+*firebase-adminsdk*
+node_modules
+/mobile/.expo
+/mobile/android
+/mobile/ios
+/mobile/dist
+/mobile/.claude
+.DS_Store
