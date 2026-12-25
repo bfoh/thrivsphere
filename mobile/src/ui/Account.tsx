@@ -1,10 +1,11 @@
 import * as Application from "expo-application";
+import { router } from "expo-router";
 import * as React from "react";
 import { forgetFiles } from "@/lib/files";
 import { useMe } from "@/lib/me";
 import { useSession } from "@/lib/session";
 import { Row, openPage } from "./forms";
-import { Button, Card, Page, Words } from "./kit";
+import { Button, Card, Page, TextButton, Words } from "./kit";
 
 const PAGES = [
   ["Privacy policy", "/privacy"],
@@ -26,9 +27,15 @@ export function Account({ children }: { children: React.ReactNode }) {
         {PAGES.map(([label, path]) => <Row key={path} label={label} outside press={() => openPage(path)} />)}
       </Card>
       <SignOut />
+      {me?.side === "client" && <CloseAccount />}
       <Words kind="small" style={{ textAlign: "center" }}>Version {Application.nativeApplicationVersion}</Words>
     </Page>
   );
+}
+
+/** Apple and Google both ask for this to be easy to find. */
+export function CloseAccount() {
+  return <TextButton label="Delete your account" onPress={() => router.push("/close")} style={{ alignSelf: "center" }} />;
 }
 
 export function SignOut() {

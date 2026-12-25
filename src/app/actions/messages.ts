@@ -11,6 +11,7 @@ import { sendEmail } from "@/lib/email";
 import { secureMessageNotice } from "@/lib/email-templates";
 import { brand } from "@/data/site";
 import type { MessageState } from "@/lib/message-state";
+import { accountClosed, emailClient } from "@/lib/client-account";
 
 const MAX_LENGTH = 5000;
 
@@ -49,6 +50,11 @@ export async function sendSecureMessage(
     return { status: "error", message: "You do not have permission to do that." };
   }
 
+  // They could never read it, and would not be told it was there.
+  if (isStaff(actor) && (await accountClosed(clientId))) {
+    return { status: "error", message: "This client has closed their account, so they can't read messages here." };
+  }
+
   const db = getDb();
 
   await db.insert(secureMessages).values({
@@ -75,12 +81,7 @@ export async function sendSecureMessage(
       // messages either — their reasons are the same reasons.
       if (client?.email && client.notify) {
         const notice = secureMessageNotice();
-        const sent = await sendEmail({
-          to: client.email,
-          subject: notice.subject,
-          text: notice.text,
-          html: notice.html,
-        });
+        const sent = await emailClient(clientId, notice);
         if (!sent.ok) console.error("[messages] client notification not sent:", sent.reason);
       }
     } else {

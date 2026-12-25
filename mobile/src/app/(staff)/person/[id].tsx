@@ -9,6 +9,7 @@ import { Button, Card, Notice, Page, Waiting, Words } from "@/ui/kit";
 type Person = {
   name: string;
   status: string;
+  closed: boolean;
   flagged: string | null;
   concerns: number;
   outcome: string;
@@ -49,7 +50,8 @@ export default function StaffPerson() {
         <Fact label="Outcome">{c.outcome}</Fact>
         <Fact label="Sessions">{`${c.sessionsLeft} left in active packages`}</Fact>
       </Card>
-      <Button label="Message them" icon="message" onPress={() => router.push({ pathname: "/talk/[id]", params: { id } })} />
+      {c.closed && <Notice>They have closed their account. Their record is kept, but we no longer email them and they can&apos;t read messages here.</Notice>}
+      {!c.closed && <Button label="Message them" icon="message" onPress={() => router.push({ pathname: "/talk/[id]", params: { id } })} />}
       <Card>
         <Words kind="heading">How to reach them</Words>
         {!c.safeByPhone && <Notice>Not safe to call or leave a voicemail.</Notice>}

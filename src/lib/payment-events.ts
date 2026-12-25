@@ -29,6 +29,7 @@ import {
   parseCheckoutMetadata,
   shouldFulfil,
 } from "./fulfilment";
+import { emailClient } from "@/lib/client-account";
 
 /**
  * What each Stripe event does to orders and sessions.
@@ -191,7 +192,7 @@ export async function fulfilCheckout(eventId: string, eventType: string, session
             ? { listPence: order.listPricePence, discountPence: order.discountPence, label: order.discountLabel ?? "Discount" }
             : undefined,
       });
-      const sent = await sendEmail({ to: client.email, subject: receipt.subject, text: receipt.text, html: receipt.html });
+      const sent = await emailClient(order.clientId, receipt);
       if (!sent.ok) console.error("[stripe] receipt not sent:", sent.reason, orderId);
     }
 
@@ -213,7 +214,7 @@ export async function fulfilCheckout(eventId: string, eventType: string, session
     if (timeLost && booking) {
       if (client?.email) {
         const notice = paidTimeUnavailable();
-        const sent = await sendEmail({ to: client.email, subject: notice.subject, text: notice.text, html: notice.html });
+        const sent = await emailClient(order.clientId, notice);
         if (!sent.ok) console.error("[stripe] time-lost notice not sent:", sent.reason, orderId);
       }
       await alertOwner(

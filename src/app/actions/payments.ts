@@ -33,13 +33,13 @@ import {
 } from "@/lib/booking-engine";
 import { getOffer, type PriceOffer } from "@/lib/queries/discounts";
 import { penceLabel } from "@/lib/discounts";
-import { sendEmail } from "@/lib/email";
 import { bookingConfirmation, sessionsAdded } from "@/lib/email-templates";
 import { getOnboardingState } from "@/lib/onboarding";
 import { fromOurApp } from "@/lib/route-guard";
 import { formatAppointment } from "@/lib/slot-groups";
 import { policies } from "@/data/policies";
 import type { PaymentState } from "@/lib/payment-state";
+import { emailClient } from "@/lib/client-account";
 
 /** What an order records about the discount it was bought with. */
 function discountFields(offer: PriceOffer) {
@@ -173,7 +173,7 @@ export async function startCheckout(
     });
     if (client?.email) {
       const email = sessionsAdded({ sessions: plan.sessions, consultation: false });
-      const sent = await sendEmail({ to: client.email, subject: email.subject, text: email.text, html: email.html });
+      const sent = await emailClient(actor.clientId, email);
       if (!sent.ok) console.error("[payments] sessions-added email not sent:", sent.reason);
     }
     redirect("/portal/payment/success?free=1");

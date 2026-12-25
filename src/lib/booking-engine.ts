@@ -32,6 +32,7 @@ import { roomForBooking } from "./meet/rules";
 import { prepareMeeting, thrivMeetForNewBooking } from "./meet/server";
 import { sendEmail } from "./email";
 import { staffAppointmentNotice, type Email } from "./email-templates";
+import { emailClient } from "@/lib/client-account";
 
 /**
  * Placing, paying for and announcing bookings.
@@ -456,7 +457,7 @@ export async function notifyClient(
     .limit(1);
   if (!client?.emailRemindersEnabled) return;
 
-  const result = await sendEmail({ to: client.email, subject: email.subject, text: email.text, html: email.html });
+  const result = await emailClient(clientId, email);
   if (!result.ok) {
     console.error("[booking] client email failed", kind ?? "notice", result.reason);
     return;

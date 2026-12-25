@@ -18,10 +18,10 @@ import {
   type DiscountKind,
 } from "@/lib/discounts";
 import { getOffer, planPrices } from "@/lib/queries/discounts";
-import { sendEmail } from "@/lib/email";
 import { sessionsAdded } from "@/lib/email-templates";
 import { getCurrentActor } from "@/lib/session";
 import type { CodeCheckState, DiscountAdminState } from "@/lib/discount-state";
+import { emailClient } from "@/lib/client-account";
 
 /**
  * Concessions, discount codes and free sessions, given by the founder or an
@@ -251,7 +251,7 @@ export async function addFreeSessions(_prev: DiscountAdminState, fd: FormData): 
 
   if (client.email) {
     const email = sessionsAdded({ sessions: v.count, consultation });
-    const sent = await sendEmail({ to: client.email, subject: email.subject, text: email.text, html: email.html });
+    const sent = await emailClient(clientId, email);
     if (!sent.ok) console.error("[discounts] sessions-added email not sent:", sent.reason);
   }
 

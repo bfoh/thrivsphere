@@ -31,6 +31,8 @@ export async function requirePortalClient(): Promise<
 > {
   const actor = await getCurrentActor();
   if (!actor) redirect("/sign-in");
+  // A browser can stay signed in for a moment after its account is closed.
+  if (actor.status !== "active") redirect("/account-closed");
 
   const state = await getOnboardingState(actor.userId);
 

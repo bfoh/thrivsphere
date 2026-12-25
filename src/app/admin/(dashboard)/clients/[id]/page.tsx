@@ -35,6 +35,7 @@ import { describeDiscount, penceLabel, reasonLabel } from "@/lib/discounts";
 import { maySeeEmergencyContact } from "@/lib/queries/emergency-contact";
 import { STAFF_LIMITS, answerLabel, contactLines, methodLabel } from "@/lib/emergency-contact";
 import { recordAudit } from "@/lib/audit";
+import { accountClosed } from "@/lib/client-account";
 import { Badge, CLIENT_STATUS_TONE, statusText, type Tone } from "@/components/admin/ui";
 import { RecordNav } from "@/components/admin/RecordNav";
 import { clock, LDN } from "@/lib/dashboard";
@@ -84,10 +85,11 @@ export default async function ClientRecordPage({
   const record = await getClientRecord(id);
   if (!record) notFound();
 
-  const [conversation, sessionsForWorksheet, actor] = await Promise.all([
+  const [conversation, sessionsForWorksheet, actor, closed] = await Promise.all([
     getConversation(id),
     listSessionsForSheet(id),
     getCurrentActor(),
+    accountClosed(id),
   ]);
 
   const {
@@ -188,6 +190,12 @@ export default async function ClientRecordPage({
         </span>
         All clients
       </Link>
+
+      {closed && (
+        <p role="status" style={{ margin: "16px 0 0", padding: "12px 16px", borderRadius: 12, border: "1px solid var(--a-danger-line)", fontSize: 14, lineHeight: 1.55, color: "var(--ink)" }}>
+          This client has closed their account. Their record is kept, but we no longer email them and they can&apos;t read messages here.
+        </p>
+      )}
 
       {/*
         Risk comes first, above the name and everything else. A practitioner

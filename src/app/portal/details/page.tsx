@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { requirePortalClient } from "@/lib/portal-guard";
 import { getEmergencyContact } from "@/lib/queries/emergency-contact";
 import { EmergencyContactForm } from "@/components/portal/EmergencyContactForm";
@@ -44,6 +45,9 @@ export default async function DetailsPage() {
           }}
         />
       </div>
+      <p style={{ margin: "26px 0 0", fontSize: 14.5 }}>
+        <Link href="/portal/close" style={{ color: "var(--teal-deep)", fontWeight: 700 }}>Delete your account</Link>
+      </p>
       <NotCrisisNotice style={{ marginTop: 30 }} />
     </div>
   );

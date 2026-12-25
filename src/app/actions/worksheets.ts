@@ -15,6 +15,7 @@ import { sendEmail } from "@/lib/email";
 import { worksheetAssigned, worksheetSubmitted } from "@/lib/email-templates";
 import { brand } from "@/data/site";
 import type { ResourceFormState } from "@/lib/resources-state";
+import { emailClient } from "@/lib/client-account";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOTE_MAX = 500;
@@ -110,7 +111,7 @@ export async function assignWorksheet(
       .limit(1);
     if (client?.email && client.notify) {
       const e = worksheetAssigned();
-      const sent = await sendEmail({ to: client.email, subject: e.subject, text: e.text, html: e.html });
+      const sent = await emailClient(clientId, e);
       if (!sent.ok) console.error("[worksheets] client notification not sent:", sent.reason);
     }
   } catch (err) {

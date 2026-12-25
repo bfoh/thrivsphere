@@ -18,6 +18,7 @@ export const GET = mobileRoute<WithId>(async (_, context) => {
   return {
     name: c.preferredName,
     status: statusWords(c.status),
+    closed: s.closed,
     flagged: s.flaggedAt && shortDate(ukDate(s.flaggedAt)),
     concerns: s.openConcerns,
     outcome: s.outcome ? outcomeLabel(s.outcome) : "Not recorded yet",

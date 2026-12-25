@@ -22,6 +22,7 @@ export const metadata: Metadata = {
 export default async function RegisterPage() {
   const actor = await getCurrentActor();
   if (!actor) redirect("/sign-in");
+  if (actor.status !== "active") redirect("/account-closed");
 
   const state = await getOnboardingState(actor.userId);
   if (state.step === "complete") redirect("/portal");

@@ -5,7 +5,7 @@ import { useMe } from "@/lib/me";
 import { useSend, type Answer } from "@/lib/send";
 import { colour } from "@/lib/theme";
 import { NOT_CRISIS } from "@/lib/help";
-import { SignOut } from "@/ui/Account";
+import { CloseAccount, SignOut } from "@/ui/Account";
 import { Check, DateBoxes, openPage } from "@/ui/forms";
 import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
@@ -46,6 +46,7 @@ export default function Register() {
       <Words>{data.steps[at].about}</Words>
       {data.step === "age" ? <Age {...props} /> : data.step === "intake" ? <Intake areas={data.supportAreas ?? []} {...props} /> : <Consents items={data.consents ?? []} {...props} />}
       <SignOut />
+      <CloseAccount />
     </Page>
   );
 }
@@ -133,6 +134,7 @@ function TooYoung({ title, words, options }: Refused) {
         );
       })}
       <SignOut />
+      <CloseAccount />
     </Page>
   );
 }

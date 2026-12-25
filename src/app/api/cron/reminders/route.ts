@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, ne } from "drizzle-orm";
 import { getDb } from "@/db";
-import { appointments, clients, remindersSent } from "@/db/schema";
+import { appointments, clients, remindersSent, users } from "@/db/schema";
 import { dueReminders, type ReminderKind } from "@/lib/reminders";
 import { bookingConfirmation, reminder1h, reminder24h } from "@/lib/email-templates";
 import { sendEmail } from "@/lib/email";
@@ -76,6 +76,8 @@ export async function GET(request: Request) {
     })
     .from(appointments)
     .innerJoin(clients, eq(clients.id, appointments.clientId))
+    // Someone who has closed their account is never emailed.
+    .innerJoin(users, and(eq(users.id, clients.userId), ne(users.status, "deleted")))
     .where(
       and(eq(appointments.status, "scheduled"), gt(appointments.startsAt, now))
     );

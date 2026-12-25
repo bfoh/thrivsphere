@@ -12,6 +12,7 @@ import { latestSuitability } from "@/lib/booking-engine";
 import { outcomeLabel, parseDecision } from "@/lib/suitability-rules";
 import { brand } from "@/data/site";
 import type { SuitabilityState } from "@/lib/suitability-state";
+import { emailClient } from "@/lib/client-account";
 
 function str(fd: FormData, name: string) {
   const v = fd.get(name);
@@ -112,7 +113,7 @@ export async function recordSuitability(_prev: SuitabilityState, fd: FormData): 
   try {
     if (outcome === "suitable" && previous !== "suitable") {
       const email = sessionsOpen();
-      const sent = await sendEmail({ to: client.email, subject: email.subject, text: email.text, html: email.html });
+      const sent = await emailClient(clientId, email);
       if (!sent.ok) console.error("[suitability] client email not sent:", sent.reason);
     }
     if (outcome === "not_suitable") {

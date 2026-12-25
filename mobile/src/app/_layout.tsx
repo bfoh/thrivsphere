@@ -75,6 +75,9 @@ function Screens() {
       <Stack.Protected guard={signedIn} redirectTo={place}>
         <Stack.Screen name="call/[id]" options={{ gestureEnabled: false, animation: "fade" }} />
       </Stack.Protected>
+      <Stack.Protected guard={side === "client"} redirectTo={place}>
+        <Stack.Screen name="close" />
+      </Stack.Protected>
       <Stack.Screen name="help" options={{ presentation: "modal" }} />
     </Stack>
   );

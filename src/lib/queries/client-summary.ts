@@ -4,6 +4,7 @@ import { and, asc, count, desc, eq, gte, ne } from "drizzle-orm";
 import { getDb } from "@/db";
 import { appointments, clients, packages, riskFlags, safeguardingConcerns, suitabilityDecisions } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
+import { accountClosed } from "@/lib/client-account";
 import { requireClientAccess } from "@/lib/guard";
 import { maySeeEmergencyContact } from "@/lib/queries/emergency-contact";
 
@@ -17,7 +18,7 @@ import { maySeeEmergencyContact } from "@/lib/queries/emergency-contact";
 export async function getClientSummary(clientId: string, now: Date) {
   const actor = await requireClientAccess(clientId, { entity: "clients", entityId: clientId, action: "view", detail: "opened client summary in the phone app" });
   const db = getDb();
-  const [[client], [flag], [concerns], [decision], [next], held, seeContact] = await Promise.all([
+  const [[client], [flag], [concerns], [decision], [next], held, seeContact, closed] = await Promise.all([
     db.select().from(clients).where(eq(clients.id, clientId)).limit(1),
     db.select({ raisedAt: riskFlags.raisedAt }).from(riskFlags).where(and(eq(riskFlags.clientId, clientId), eq(riskFlags.active, true))).orderBy(desc(riskFlags.raisedAt)).limit(1),
     db.select({ n: count() }).from(safeguardingConcerns).where(and(eq(safeguardingConcerns.clientId, clientId), ne(safeguardingConcerns.status, "closed"))),
@@ -30,6 +31,7 @@ export async function getClientSummary(clientId: string, now: Date) {
       .limit(1),
     db.select({ total: packages.sessionsTotal, used: packages.sessionsUsed }).from(packages).where(and(eq(packages.clientId, clientId), eq(packages.status, "active"))),
     maySeeEmergencyContact(actor, clientId),
+    accountClosed(clientId),
   ]);
   if (!client) return null;
 
@@ -39,6 +41,7 @@ export async function getClientSummary(clientId: string, now: Date) {
   }
   return {
     client,
+    closed,
     flaggedAt: flag?.raisedAt ?? null,
     openConcerns: concerns.n,
     outcome: decision?.outcome ?? null,
