@@ -7,6 +7,8 @@ import { BriefFold, Said, Steps } from "@/components/admin/ai-team/parts";
 import { Notice } from "@/components/admin/ui";
 import { requireAiTeam } from "@/lib/ai-team/guard";
 import { inboxItem, stopState } from "@/lib/ai-team/queries";
+import { getDb } from "@/db";
+import { handedInBy } from "@/lib/ai-team/media/posts";
 import { TRAINING } from "@/lib/ai-team/config";
 import { OWN_ANSWER_MAX, answerMeans, answerWords } from "@/lib/ai-team/requests";
 import { TOOLS, toolWords } from "@/lib/ai-team/tools/registry";
@@ -34,6 +36,9 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_requests", entityId: id, detail: "opened an AI team inbox item" });
   const [stop, item] = await Promise.all([stopState(), inboxItem(id, { userId: actor.userId, mayManage: can(actor, "aiteam:manage") })]);
   if (!item) notFound();
+
+  // Whoever decides about more money should know what they already have.
+  const handedIn = item.taskId && item.state === "open" && item.trigger === "budget_reached" ? await handedInBy(getDb(), item.taskId) : null;
 
   const fromSystem = item.raisedBy === "system";
   const open = item.state === "open";
@@ -73,6 +78,15 @@ export default async function InboxItemPage({ params }: { params: Promise<{ id: 
       />
 
       {fromSystem || item.withheld ? <p style={{ margin: 0, fontSize: "var(--fs-md)", lineHeight: 1.5 }}>{item.ask}</p> : <Said by={item.employee}>{item.ask}</Said>}
+      {handedIn && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="info">
+            <span>
+              It has already handed in a video that passed the checks on the file. <Link href={`/admin/ai-team/videos/${handedIn.postId}`}>Watch it first</Link>. If you stop the task, that video is kept.
+            </span>
+          </Notice>
+        </div>
+      )}
       {item.forDeveloper && <p className="ait-facts">This is on the developer’s list.</p>}
 
       {!fromSystem && item.tried && (

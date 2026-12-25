@@ -46,7 +46,9 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_media_posts", entityId: id, detail: "opened an AI team video" });
   const [stop, video] = await Promise.all([stopState(), videoView(id, new Date())]);
   if (!video) notFound();
-  const { post, file, task, proposal } = video;
+  const { post, file, task, waitingOn, proposal } = video;
+  // What is shown came from the task that is waiting for an answer, not from an earlier attempt.
+  const soFar = post.state === "making" && !!file && !!task && file.taskId === task.id;
   const { script } = post;
   const mayAct = can(actor, "aiteam:assign");
   const badge = VIDEO_BADGE[post.state] ?? { label: post.state, tone: "neutral" as const };
@@ -109,7 +111,19 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
         </div>
       )}
 
-      {post.state === "making" && (
+      {post.state === "making" && waitingOn && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="warn">
+            <span>
+              {task?.stateReason === "budget_reached" ? "The task has reached its spending limit and is waiting for an answer." : "The task has a question and is waiting for an answer."} Nothing is spent while it waits.{" "}
+              {soFar && "It has already handed in a video that passed the checks on the file: watch it below. If the task is stopped, that video is kept. "}
+              <Link href={`/admin/ai-team/inbox/${waitingOn}`}>Answer it in the inbox</Link>
+            </span>
+          </Notice>
+        </div>
+      )}
+
+      {post.state === "making" && !waitingOn && (
         <div style={{ marginTop: 14 }}>
           <Notice tone="info">
             <span>
@@ -151,7 +165,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
       )}
 
       {file && ["ready", "making", "not_made"].includes(post.state) && (
-        <Card title={post.state === "ready" ? "The video" : "The video from the earlier attempt"} style={{ marginTop: 18 }}>
+        <Card title={post.state === "ready" ? "The video" : soFar ? "The video handed in so far" : "The video from the earlier attempt"} style={{ marginTop: 18 }}>
           {/* A file from our own storage, sent by this application to a signed-in person. */}
           <video key={version} controls playsInline preload="metadata" src={`${address}?v=${version}`} style={{ display: "block", width: "100%", maxWidth: 360, aspectRatio: "9 / 16", background: "#000", borderRadius: 12, margin: "0 auto" }} />
           <div className="ait-actions" style={{ justifyContent: "center" }}>
@@ -175,7 +189,9 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
                   : file.scorePath
                     ? file.checks.mixProblem
                       ? `This system's own sound mix could not be done: ${MIX_PROBLEM[file.checks.mixProblem] ?? "it failed"}. This is the video as the AI employee handed it in, with its own mix of the voice and the music.`
-                      : "This system's own sound mix has not been done yet. It is done within a few minutes. Until then this is the video as the AI employee handed it in."
+                      : soFar
+                        ? "This system's own sound mix is done once the task has ended. Until then this is the video as the AI employee handed it in."
+                        : "This system's own sound mix has not been done yet. It is done within a few minutes. Until then this is the video as the AI employee handed it in."
                     : "The AI employee handed the video in without its music as a separate file, so this is its own mix of the voice and the music. This system has not checked the voice in it against the approved take."}
               </dd>
             </div>
@@ -185,7 +201,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
             </div>
           </dl>
 
-          {mayAct && !file.finalPath && file.scorePath && (
+          {mayAct && !soFar && !file.finalPath && file.scorePath && (
             <div className="ait-actions">
               <ActionButton action={mixVideoAction} fields={{ id: post.id }} busy="Mixing…" className="pill pill-ghost">
                 {file.checks.mixProblem ? "Try the sound mix again" : "Mix the sound now"}

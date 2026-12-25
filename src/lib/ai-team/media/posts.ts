@@ -280,13 +280,24 @@ export async function latestFile(db: Db, postId: string): Promise<MediaFile | nu
   return file ?? null;
 }
 
+/** The video a task has handed in, if it is a video's task and has handed one in. */
+export async function handedInBy(db: Db, taskId: string): Promise<{ postId: string } | null> {
+  const [file] = await db.select({ postId: aiMediaFiles.postId }).from(aiMediaFiles).where(eq(aiMediaFiles.taskId, taskId)).limit(1);
+  return file ?? null;
+}
+
 /**
  * The file a person is shown for a video: the newest one. While a new attempt is being made it
  * is the newest from an earlier attempt, because what the task in hand has handed in so far may
- * be replaced, and its task has not ended with a checked result.
+ * be replaced, and its task has not ended with a checked result. A task that waits for a person
+ * is the exception: whoever answers needs to see what they already have.
  */
 export async function shownFile(db: Db, post: Pick<Post, "id" | "state" | "videoTaskId">): Promise<MediaFile | null> {
-  const making = post.state === "making" && post.videoTaskId ? post.videoTaskId : null;
+  let making = post.state === "making" && post.videoTaskId ? post.videoTaskId : null;
+  if (making) {
+    const [task] = await db.select({ state: aiTasks.state }).from(aiTasks).where(eq(aiTasks.id, making)).limit(1);
+    if (task?.state === "waiting") making = null;
+  }
   const [file] = await db
     .select()
     .from(aiMediaFiles)

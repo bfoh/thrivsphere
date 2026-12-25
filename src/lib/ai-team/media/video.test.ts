@@ -14,7 +14,7 @@ import { MOTION_GUIDES } from "../tools/submit-video";
 import { saveTaskAsTest } from "../training/cases";
 import { finishVideo, finishVideos } from "./mix";
 import { formatProblems, readMp4 } from "./mp4";
-import { approveScript, continueVideo, makeAgain, refuseScript, settleVideo, shownFile, writeScript, type PostDeps } from "./posts";
+import { approveScript, continueVideo, handedInBy, makeAgain, refuseScript, settleVideo, shownFile, writeScript, type PostDeps } from "./posts";
 import { scriptHash } from "./script";
 import { GIVEN, STUDIO } from "./studio";
 import { TEST_SCRIPT, testFilm, testScore } from "./testing";
@@ -463,6 +463,13 @@ describe("a video, from its script to a file a person can download", () => {
     assert.equal((await files(postId)).length, 2);
     assert.equal((await post(postId)).state, "making");
     assert.equal((await shownFile(w.db, await post(postId)))?.id, first.id, "what the task in hand has handed in so far is not shown yet");
+
+    // Someone asked whether it may spend more is shown what it has handed in.
+    const second = (await files(postId)).find((f) => f.taskId === again.id)!;
+    await w.db.update(w.schema.aiTasks).set({ state: "waiting" }).where(eq(w.schema.aiTasks.id, again.id));
+    assert.equal((await shownFile(w.db, await post(postId)))?.id, second.id);
+    assert.deepEqual(await handedInBy(w.db, again.id), { postId });
+    await w.db.update(w.schema.aiTasks).set({ state: "working" }).where(eq(w.schema.aiTasks.id, again.id));
 
     w.runtime.resume((await w.task(again.id)).sessionId!);
     assert.equal((await w.advance(again.id)).state, "done");
