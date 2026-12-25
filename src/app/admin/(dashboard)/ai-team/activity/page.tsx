@@ -110,8 +110,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                       <td data-label="Tasks given">{row.given}</td>
                       <td data-label="Finished and checked">{row.done}</td>
                       <td data-label="Spent this month">
-                        {spentOf(row.monthMicroUsd, row.monthlyBudgetCents)}
-                        <Meter microUsd={row.monthMicroUsd} limitCents={row.monthlyBudgetCents} of={`${row.name}'s spending limit for this month`} />
+                        <div style={{ minWidth: 110 }}>
+                          {spentOf(row.monthMicroUsd, row.monthlyBudgetCents)}
+                          <Meter microUsd={row.monthMicroUsd} limitCents={row.monthlyBudgetCents} of={`${row.name}'s spending limit for this month`} />
+                        </div>
                       </td>
                       <td data-label="Spent in all">{money(row.allMicroUsd)}</td>
                       <td data-label="Cost of a finished task">{row.eachMicroUsd === null ? "–" : `${money(row.eachMicroUsd)} on average`}</td>

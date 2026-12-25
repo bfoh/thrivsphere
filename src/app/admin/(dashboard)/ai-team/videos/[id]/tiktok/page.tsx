@@ -35,9 +35,11 @@ export default async function TikTokPage({ params }: { params: Promise<{ id: str
       ) : (
         <>
           <Card title="1. Save the video" subtitle="Do this on the phone that has TikTok.">
-            <a href={`/api/admin/ai-team/videos/${id}?download=1&post=${output.id}`} className="pill pill-teal">
-              Save the video
-            </a>
+            <div className="ait-actions" style={{ marginTop: 0 }}>
+              <a href={`/api/admin/ai-team/videos/${id}?download=1&post=${output.id}`} className="pill pill-teal">
+                Save the video
+              </a>
+            </div>
           </Card>
           <Card title="2. Copy the words" style={{ marginTop: 18 }}>
             <p style={{ margin: "0 0 12px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{output.caption}</p>
@@ -45,9 +47,11 @@ export default async function TikTokPage({ params }: { params: Promise<{ id: str
           </Card>
           <Card title="3. Post it in TikTok" style={{ marginTop: 18 }}>
             <p style={{ marginTop: 0 }}>Choose the saved video, paste the words, and switch on the label that says it was made with AI: the voice is an AI voice.</p>
-            <a href="https://www.tiktok.com/upload" target="_blank" rel="noopener noreferrer" className="pill pill-ghost">
-              Open TikTok
-            </a>
+            <div className="ait-actions">
+              <a href="https://www.tiktok.com/upload" target="_blank" rel="noopener noreferrer" className="pill pill-ghost">
+                Open TikTok
+              </a>
+            </div>
           </Card>
           <Card title="4. Say it is done" style={{ marginTop: 18 }}>
             <HandedOverForm id={output.id} />

@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useCurrentTabInView } from "../useCurrentTabInView";
 
 const BASE = "/admin/ai-team";
 
 /** The AI team's own pages, in the strip under the top bar. On a phone it scrolls sideways. */
 export function AiTeamTabs({ waiting, proposed, unread }: { waiting: number; proposed: number; unread: number }) {
   const path = usePathname() ?? "";
+  const strip = useCurrentTabInView(path);
   const under = (href: string) => path === href || path.startsWith(`${href}/`);
   const tabs = [
     { href: BASE, label: "Overview", current: !under(`${BASE}/inbox`) && !under(`${BASE}/tasks`) && !under(`${BASE}/reports`) && !under(`${BASE}/videos`) && !under(`${BASE}/training`) && !under(`${BASE}/activity`) },
@@ -19,7 +21,7 @@ export function AiTeamTabs({ waiting, proposed, unread }: { waiting: number; pro
     { href: `${BASE}/activity`, label: "Activity and cost", current: under(`${BASE}/activity`) },
   ];
   return (
-    <nav aria-label="AI team" className="adm-subnav">
+    <nav ref={strip} aria-label="AI team" className="adm-subnav">
       {tabs.map((t) => (
         <Link key={t.href} href={t.href} aria-current={t.current ? "page" : undefined}>
           {t.label}

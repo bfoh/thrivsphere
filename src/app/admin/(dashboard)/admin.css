@@ -1793,8 +1793,19 @@ a.adm-stat:hover {
   .adm-chart[data-dense] .adm-chart-col:nth-child(even) .adm-chart-xl {
     visibility: hidden;
   }
+  /* Every other label is hidden, so the rest may spread past their own narrow column. */
+  .adm-chart[data-dense] .adm-chart-xl {
+    display: flex;
+    justify-content: center;
+    overflow: visible;
+    font-size: 11px;
+  }
   .adm-chart[data-dense] .adm-chart-cap {
     display: none;
+  }
+  .adm-chart-table > summary {
+    align-items: center;
+    min-height: 44px;
   }
 }
 
@@ -2483,6 +2494,22 @@ a.adm-stat:hover {
 .ait-page .pill {
   padding: 0 18px;
 }
+/* The site's reset takes the underline from links and the bullets from lists. Neither can be told
+   from the words around it without them. */
+.ait-page :where(a:not([class], .adm-back a)) {
+  color: var(--a-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ait-page :where(a:not([class], .adm-back a)):hover {
+  color: var(--a-accent-hover);
+}
+.ait-page .adm-notice :where(a:not([class])) {
+  color: inherit;
+}
+.ait-page :where(ul:not([class])) {
+  list-style: disc;
+}
 .ait-facts {
   margin: 6px 0 0;
   font-size: var(--fs-sm);
@@ -2683,7 +2710,7 @@ a.adm-stat:hover {
   .ait-page .adm-tab {
     min-height: 40px;
   }
-  .ait-page :where(textarea, input[type="text"], input[type="number"], select) {
+  .ait-page :where(textarea, select, input:not([type="checkbox"], [type="radio"])) {
     font-size: 16px;
   }
 }

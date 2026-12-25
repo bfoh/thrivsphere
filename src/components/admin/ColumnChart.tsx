@@ -51,6 +51,8 @@ export function ColumnChart({
   const { top, ticks } = niceScale(max, { integer });
   const single = series.length === 1;
   const labelled = single ? labelledColumns(columns.map((c) => c.values[0])) : new Set<number>();
+  // How many columns at each side open their tooltip inwards. On a phone one centred over any of them would run off the page.
+  const nearEdge = Math.max(1, Math.floor(columns.length / 4));
   const pct = (v: number) => `${(v / top) * 100}%`;
   const describe = (c: ChartColumn) =>
     `${c.fullLabel}: ${[
@@ -88,7 +90,7 @@ export function ColumnChart({
               tabIndex={0}
               aria-label={describe(c)}
               data-current={c.current || undefined}
-              data-edge={ci === 0 ? "start" : ci === columns.length - 1 ? "end" : undefined}
+              data-edge={ci < nearEdge ? "start" : ci >= columns.length - nearEdge ? "end" : undefined}
             >
               <div className="adm-chart-bars" aria-hidden="true">
                 {c.values.map((v, si) => (

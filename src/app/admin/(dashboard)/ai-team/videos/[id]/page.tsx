@@ -70,6 +70,8 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
   // A voice that came out too long can never be made into a video, so the page does not offer to try.
   const voiceFits = !post.narration || !voiceProblem(post.narration);
   const voiceCost = Math.max(1, Math.ceil((scriptText(script).length * VIDEO.voiceMicroUsdPerCharacter) / 10_000));
+  const read = file?.checks.words;
+  const words = !read ? "unchecked" : read.extra.length || read.missing.length ? "differ" : "right";
   const address = `/api/admin/ai-team/videos/${post.id}`;
   // The address changes with the file, so a browser never shows an earlier attempt.
   const version = file ? (file.finalSha256 ?? file.sha256).slice(0, 12) : "";
@@ -253,17 +255,26 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
               <span>All AI employees are stopped, so nothing can be posted.</span>
             </Notice>
           ) : (
-            <PostForm
-              id={post.id}
-              file={file.finalSha256}
-              captions={post.captions}
-              days={{ first: dayAhead(0), last: dayAhead(POSTING.daysAhead - 1) }}
-              platforms={posting.on.map((key) => {
-                const held = video.outputs.find((o) => o.platform === key && (["approved", "sending", "unsure"].includes(o.state) || (["sent", "handed_over"].includes(o.state) && o.fileSha256 === file.finalSha256)));
-                const why = held ? "see above" : key !== "tiktok" && !posting.adapters[key] ? "not connected yet, tell the developer" : null;
-                return { key, why };
-              })}
-            />
+            <>
+              {words !== "right" && (
+                <div style={{ marginBottom: 16 }}>
+                  <Notice tone="warn">
+                    <span>{words === "unchecked" ? "The words on screen have not been checked against the script. You can check them above, for a few cents." : "The words on screen differ from the script. Look at each one listed above in the video before you approve it."}</span>
+                  </Notice>
+                </div>
+              )}
+              <PostForm
+                id={post.id}
+                file={file.finalSha256}
+                captions={post.captions}
+                days={{ first: dayAhead(0), last: dayAhead(POSTING.daysAhead - 1) }}
+                platforms={posting.on.map((key) => {
+                  const held = video.outputs.find((o) => o.platform === key && (["approved", "sending", "unsure"].includes(o.state) || (["sent", "handed_over"].includes(o.state) && o.fileSha256 === file.finalSha256)));
+                  const why = held ? "see above" : key !== "tiktok" && !posting.adapters[key] ? "not connected yet, tell the developer" : null;
+                  return { key, why };
+                })}
+              />
+            </>
           )}
         </Card>
       )}
