@@ -1,5 +1,6 @@
 import { isAddress } from "./recipients";
 import { z } from "zod";
+import { ASSISTANT } from "./assistant/config";
 import { MailError } from "./errors";
 import { MAIL_ACTIONS } from "./types";
 
@@ -55,6 +56,7 @@ export const modifyBody = z.object({
 });
 
 export const threadQuery = z.object({ message: larkId, folder: larkId.default("INBOX") });
+export const assistantReplyBody = z.object({ threadId: larkId, messageId: larkId, folder: larkId.default("INBOX"), instruction: z.string().trim().min(2).max(ASSISTANT.instruction) });
 export const claimBody = z.object({ claimed: z.boolean() });
 export const inlineQuery = z.object({ ids: z.string().max(7_000).transform((v) => v.split(",")).pipe(z.array(larkId).min(1).max(20)) });
 export const uploadBody = z.object({ filename: z.string().min(1).max(500), contentType: z.string().max(200).default(""), bytes: z.number().int().positive() });

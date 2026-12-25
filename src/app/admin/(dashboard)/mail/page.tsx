@@ -7,6 +7,7 @@ import { Page, PageHeader } from "@/components/admin/ui";
 import { getDb } from "@/db";
 import { PANES_COOKIE, readPanes } from "@/lib/admin-panes";
 import { requireCapability } from "@/lib/guard";
+import { assistantOn } from "@/lib/mail/assistant/server";
 import { readSignatures, signatureHtml } from "@/lib/mail/accounts";
 import { missingVariables } from "@/lib/mail/config";
 import { listMailboxes } from "@/lib/mail/mailboxes";
@@ -44,6 +45,7 @@ export default async function MailPage() {
   const [signatures, states] = await Promise.all([readSignatures(db, actor.userId, mailboxes), readStates(db, mailboxes.map((m) => m.address))]);
   return (
     <MailApp
+      assistant={assistantOn(actor)}
       panes={readPanes((await cookies()).get(PANES_COOKIE)?.value)}
       mailboxes={mailboxes}
       identities={mailboxes.map((m) => ({ key: m.key, address: m.address, name: m.name, signature: signatureHtml(signatures[m.key], m.address), signatureOnReplies: signatures[m.key].onReplies }))}

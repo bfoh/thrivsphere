@@ -62,6 +62,8 @@ export type Capability =
   | "brand:manage"
   // Their own Lark mailbox, and any shared one they have been given.
   | "mail:use"
+  // The email assistant, on their own mailbox. Founder only, and only where it is switched on.
+  | "mail:assistant"
   // Shared mailboxes and who may open them. Founder only.
   | "mail:manage"
   // ThrivMeet's usage, limits and everyone's meeting records.
@@ -186,6 +188,7 @@ const FOUNDER_CAPS: Capability[] = [
   "staff:manage",
   "role:assign",
   "mail:manage",
+  "mail:assistant",
   "revenue:read",
   "analytics:read",
   "hr:read",

@@ -135,6 +135,22 @@ export class MailService {
     return this.page(box, lark, items, pageToken, null);
   }
 
+  /** The newest emails in the inbox with their words, for the email assistant. Files and pictures are not opened. */
+  async newest(key: string): Promise<{ messages: (MessageSummary & { text: string; hidden: string })[]; more: boolean }> {
+    const { box, lark } = await this.box(key);
+    const { items, pageToken } = await lark.messageIds(box.larkId, { folder: "INBOX" });
+    const found = new Map((await lark.messages(box.larkId, items, "full")).map((m) => [m.message_id, m]));
+    const messages = items.flatMap((id) => {
+      const m = found.get(id);
+      if (!m) return [];
+      const plain = decodeBody(m.body_plain_text);
+      // An email can say one thing in its plain half and another in the half people see.
+      const seen = htmlToText(decodeBody(m.body_html).slice(0, BODY_LIMIT));
+      return [{ ...toSummary(m), text: (seen || plain).slice(0, 200_000), hidden: seen ? plain.slice(0, 200_000) : "" }];
+    });
+    return { messages, more: pageToken !== null };
+  }
+
   async search(key: string, q: SearchQuery): Promise<ListPage> {
     const { box, lark } = await this.box(key);
     if (q.person) return this.searchPerson(box, lark, { ...q, person: q.person });

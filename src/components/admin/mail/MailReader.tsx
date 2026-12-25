@@ -5,6 +5,8 @@ import { initials, longDate, shortDate } from "@/lib/mail/list-rules";
 import { formatPerson, type Person } from "@/lib/mail/recipients";
 import type { FolderView, MailAction, MailKind, MessageView, ThreadView } from "@/lib/mail/types";
 import { Notice } from "../ui";
+import type { DraftedReply } from "@/lib/mail/assistant/types";
+import { AskForReply } from "./Assistant";
 import { attachmentPath, boxPath, mailApi, problemText } from "./api";
 import { EmailFrame } from "./EmailFrame";
 import { MailIcon, type MailIconName } from "./MailIcon";
@@ -37,6 +39,7 @@ export function MailReader({
   onBack,
   onAction,
   onCompose,
+  assistant,
   onThread,
   onMessage,
 }: {
@@ -51,7 +54,8 @@ export function MailReader({
   now: Date;
   onBack: () => void;
   onAction: (action: MailAction, folder?: string) => void;
-  onCompose: (kind: Exclude<MailKind, "new">, message: MessageView) => void;
+  onCompose: (kind: Exclude<MailKind, "new">, message: MessageView, drafted?: DraftedReply) => void;
+  assistant: boolean;
   onThread: (thread: ThreadView) => void;
   onMessage: (text: string, tone?: "danger") => void;
 }) {
@@ -140,6 +144,7 @@ export function MailReader({
             <MailIcon name="forward" size={16} /> Forward
           </button>
         </div>
+        {assistant && <AskForReply box={box} message={last} folder={folder ?? last.folder} onDrafted={(drafted) => onCompose("reply", last, drafted)} />}
       </div>
     </article>
   );

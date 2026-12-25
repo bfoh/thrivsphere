@@ -905,6 +905,125 @@
   gap: 4px;
   margin-left: -8px;
 }
+/* The email assistant: a summary in the reading pane, and a box for what a reply should say. */
+.mail-summary-note {
+  margin: 0 0 14px;
+  max-width: 62ch;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--a-muted);
+}
+.mail-summary-group {
+  margin-top: 26px;
+}
+.mail-summary-group + .mail-summary-note {
+  margin-top: 18px;
+}
+.mail-list-assist {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--a-line);
+}
+.mail-summary-group h2 {
+  margin: 0 0 6px;
+  font-family: inherit;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--a-brand);
+}
+.mail-summary-group h2 span {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--a-muted);
+}
+.mail-summary-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--a-line);
+}
+.mail-summary-group li {
+  border-bottom: 1px solid var(--a-line);
+}
+.adm .mail-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 12px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--a-text);
+  font: inherit;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.adm .mail-summary-item:hover {
+  background: var(--a-subtle);
+}
+.mail-summary-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.mail-summary-head em {
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 600;
+  color: var(--a-accent-hover);
+}
+.mail-summary-head time {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  color: var(--a-muted);
+}
+.mail-summary-subject,
+.mail-summary-item small {
+  font-size: var(--fs-sm);
+  color: var(--a-muted);
+}
+.mail-summary-whole {
+  margin: 0 8px 14px;
+  padding: 12px 14px;
+  border-radius: var(--a-radius-sm);
+  background: var(--a-gold-soft);
+}
+.mail-ask {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+  max-width: 640px;
+}
+.mail-ask label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--a-brand);
+}
+.adm .mail-ask textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--a-line-strong);
+  border-radius: var(--a-radius-sm);
+  background: var(--a-surface);
+  color: var(--a-text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.mail-ask > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.mail-ask small {
+  font-size: var(--fs-xs);
+  color: var(--a-muted);
+}
 .mail-answer {
   display: flex;
   flex-wrap: wrap;

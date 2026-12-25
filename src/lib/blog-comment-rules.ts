@@ -70,6 +70,12 @@ export function commentFlags(body: string): { flags: string[]; needsAttention: b
   return { flags: hits.map((c) => c.flag), needsAttention: hits.some((c) => c.urgent) };
 }
 
+/** Whether words suggest that somebody may be at risk. Curly apostrophes are read as straight ones. */
+export const suggestsRisk = (text: string): boolean => {
+  const plain = text.replace(/[\u2018\u2019]/g, "'");
+  return CHECKS.some((c) => c.urgent && c.pattern.test(plain));
+};
+
 /** What a reader is told after sending. Help routes come first when the comment suggests risk. */
 export function thankYou(needsAttention: boolean): string {
   return needsAttention

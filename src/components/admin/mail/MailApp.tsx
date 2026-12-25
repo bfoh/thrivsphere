@@ -13,6 +13,8 @@ import { PaneHandle } from "../PaneHandle";
 import { Notice } from "../ui";
 import { MailProblem, boxPath, mailApi, needsReconnect, problemText, statusPath } from "./api";
 import { Composer, type Compose, type Identity } from "./Composer";
+import type { DraftedReply, InboxSummary } from "@/lib/mail/assistant/types";
+import { SummaryPane } from "./Assistant";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { MailIcon } from "./MailIcon";
 import { ListSkeleton, ListToolbar, MailRows, SORTS, rowKey } from "./MailList";
@@ -50,7 +52,7 @@ type Toast = { id: number; text: string; tone?: "danger"; undo?: () => void };
  * comes from our own endpoints, which decide again each time what this person
  * may see; the mailbox list here only decides what is offered.
  */
-export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailboxes: MailboxSummary[]; identities: Identity[]; initialUnread: Record<string, number>; panes: Panes }) {
+export function MailApp({ mailboxes, identities, initialUnread, panes, assistant }: { /** Whether the email assistant is switched on for this person. */ assistant: boolean; mailboxes: MailboxSummary[]; identities: Identity[]; initialUnread: Record<string, number>; panes: Panes }) {
   const params = useSearchParams();
   const box = mailboxes.find((m) => m.key === params.get("box"))?.key ?? mailboxes[0].key;
   const mailbox = mailboxes.find((m) => m.key === box)!;
@@ -80,6 +82,7 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
   const [asking, setAsking] = React.useState<{ text: string; title: string; confirm: string; act: () => void } | null>(null);
   const [lost, setLost] = React.useState(false);
   const [now, setNow] = React.useState(() => new Date());
+  const [summary, setSummary] = React.useState<{ open: boolean; busy: boolean; result: InboxSummary | null; at: Date | null; problem: string }>({ open: false, busy: false, result: null, at: null, problem: "" });
 
   const draftIds = React.useRef(new Map<string, string>());
   const lastPicked = React.useRef<string | null>(null);
@@ -369,10 +372,10 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
   const blank = (over: Partial<Compose>): Compose => ({
     id: crypto.randomUUID(), box, kind: "new", sourceMessageId: null, includeOriginal: false, to: "", cc: "", bcc: "", subject: "", html: "", uploads: [], draftId: null, notice: null, copyFrom: null, addSignature: true, ...over,
   });
-  const answer = (kind: Exclude<MailKind, "new">, m: MessageView) => {
+  const answer = (kind: Exclude<MailKind, "new">, m: MessageView, drafted?: DraftedReply) => {
     const people = kind === "forward" ? { to: [], cc: [] } : replyRecipients(m, [mailbox.address], kind === "reply_all");
     const list = (p: typeof people.to) => p.map(formatPerson).join(", ");
-    openWindow(blank({ kind, sourceMessageId: m.id, includeOriginal: true, to: list(people.to), cc: list(people.cc), subject: kind === "forward" ? forwardSubject(m.subject) : replySubject(m.subject), copyFrom: kind === "forward" && m.attachments.length > 0 ? m.id : null }));
+    openWindow(blank({ kind, sourceMessageId: m.id, includeOriginal: true, to: list(people.to), cc: list(people.cc), subject: kind === "forward" ? forwardSubject(m.subject) : replySubject(m.subject), copyFrom: kind === "forward" && m.attachments.length > 0 ? m.id : null, ...drafted }));
   };
   const openDraft = async (m: MessageSummary) => {
     if (!m.draftId) return;
@@ -403,6 +406,22 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
     if (where !== box) return;
     if (folder === "SENT" || folder === "DRAFT") refresh();
     if (compose.sourceMessageId && reading?.thread?.messages.some((m) => m.id === compose.sourceMessageId)) setRetry((n) => n + 1);
+  };
+
+  // ── The assistant ────────────────────────────────────────────────────────
+
+  const mayAssist = assistant && box === "personal";
+  const showSummary = mayAssist && summary.open;
+  const summarise = async () => {
+    setSummary((s) => ({ ...s, open: true, busy: true, problem: "" }));
+    if (openThread) go({}, true);
+    try {
+      const result = await mailApi<InboxSummary>(boxPath(box, "assistant/summary"), { method: "POST" });
+      setSummary((s) => ({ ...s, busy: false, result, at: new Date() }));
+    } catch (err) {
+      if (needsReconnect(err)) setLost(true);
+      setSummary((s) => ({ ...s, busy: false, problem: problemText(err) }));
+    }
   };
 
   const openRow = (row: Row) => {
@@ -442,7 +461,7 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
   const set = <K extends keyof Search>(k: K, v: Search[K]) => setDraftSearch((s) => ({ ...s, [k]: v }));
 
   return (
-    <div className="mail" data-view={threadKey ? "reader" : "list"} data-side={side} style={{ "--pane-folders": `${foldersWidth}px`, "--pane-list": `${listWidth}px` } as React.CSSProperties}>
+    <div className="mail" data-view={threadKey || showSummary ? "reader" : "list"} data-side={side} style={{ "--pane-folders": `${foldersWidth}px`, "--pane-list": `${listWidth}px` } as React.CSSProperties}>
       <button type="button" className="mail-side-scrim no-print" aria-hidden="true" tabIndex={-1} onClick={() => setSide(false)} />
       <div className="mail-side-wrap no-print" id="mail-folders" onKeyDown={(e) => e.key === "Escape" && setSide(false)}>
         <div className="mail-side-scroll">
@@ -567,6 +586,13 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
         </div>
 
         <div className="mail-list-scroll">
+          {mayAssist && folder === "INBOX" && !search && (
+            <div className="mail-list-assist">
+              <button type="button" className="mail-text-btn" onClick={() => (summary.result && !summary.open ? setSummary((s) => ({ ...s, open: true })) : void summarise())} disabled={summary.busy}>
+                {summary.busy ? "Reading your newest emails…" : "Sum up my inbox"}
+              </button>
+            </div>
+          )}
           {lost && (
             <div className="mail-list-notice">
               <Notice tone="warn">
@@ -610,7 +636,18 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
       </section>
 
       <section className="mail-pane" aria-label="Email">
-        {!threadKey ? (
+        {!threadKey && showSummary ? (
+          <SummaryPane
+            summary={summary.result}
+            at={summary.at}
+            busy={summary.busy}
+            problem={summary.problem}
+            now={now}
+            onOpen={(i) => go({ thread: i.threadId, message: i.messageId })}
+            onAgain={() => void summarise()}
+            onClose={() => setSummary((s) => ({ ...s, open: false }))}
+          />
+        ) : !threadKey ? (
           <div className="mail-empty mail-pane-empty">
             <NavIcon name="mail" size={30} />
             <p>Choose an email to read it here.</p>
@@ -630,6 +667,7 @@ export function MailApp({ mailboxes, identities, initialUnread, panes }: { mailb
             onBack={() => go({})}
             onAction={readerAction}
             onCompose={answer}
+            assistant={mayAssist}
             onThread={(thread) => {
               setOpened({ key: threadKey, thread, problem: null });
               const who = thread.handling?.claimedBy;
