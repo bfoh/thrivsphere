@@ -52,19 +52,22 @@ function Screens() {
   if (!show) return null;
 
   const side = signedIn ? me?.side : undefined;
+  // Straight to where they belong. Going by way of index loses the second step: a
+  // redirect made while the guards are changing is dropped, and the screen stays empty.
+  const place = !signedIn ? "(out)" : side ? `(${side})` : "index";
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colour.warmWhite } }}>
       <Stack.Screen name="index" options={{ animation: "none" }} />
-      <Stack.Protected guard={!signedIn} redirectTo="index">
+      <Stack.Protected guard={!signedIn} redirectTo={place}>
         <Stack.Screen name="(out)" options={{ animation: "none" }} />
       </Stack.Protected>
-      <Stack.Protected guard={side === "client"} redirectTo="index">
+      <Stack.Protected guard={side === "client"} redirectTo={place}>
         <Stack.Screen name="(client)" options={{ animation: "none" }} />
       </Stack.Protected>
-      <Stack.Protected guard={side === "staff"} redirectTo="index">
+      <Stack.Protected guard={side === "staff"} redirectTo={place}>
         <Stack.Screen name="(staff)" options={{ animation: "none" }} />
       </Stack.Protected>
-      <Stack.Protected guard={signedIn} redirectTo="index">
+      <Stack.Protected guard={signedIn} redirectTo={place}>
         <Stack.Screen name="call/[id]" options={{ gestureEnabled: false, animation: "fade" }} />
       </Stack.Protected>
       <Stack.Screen name="help" options={{ presentation: "modal" }} />

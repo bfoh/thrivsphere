@@ -77,10 +77,12 @@ function Ready() {
         </Card>
       )}
 
-      <Card style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-        <Words style={{ fontFamily: font.title, fontSize: 34, lineHeight: 42, color: colour.link }}>{data.remaining}</Words>
-        <Words style={{ flex: 1 }}>{data.remaining === 1 ? "prepaid session left to book" : "prepaid sessions left to book"}</Words>
-      </Card>
+      {data.remaining > 0 && (
+        <Card style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+          <Words style={{ fontFamily: font.title, fontSize: 34, lineHeight: 42, color: colour.link }}>{data.remaining}</Words>
+          <Words style={{ flex: 1 }}>{data.remaining === 1 ? "prepaid session left to book" : "prepaid sessions left to book"}</Words>
+        </Card>
+      )}
 
       {data.openWorksheets > 0 && (
         <Card style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>

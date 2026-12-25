@@ -26,7 +26,7 @@ export function HelpLines() {
               <Words style={{ fontFamily: "Montserrat_800ExtraBold", fontSize: 20, lineHeight: 28, color: strong ? colour.goldLight : colour.navy }}>{h.number}</Words>
               <Words kind="small" style={strong && { color: "#dbe5f2" }}>{h.note}</Words>
             </View>
-            <Icon name={h.dial.startsWith("sms") ? "inbox" : "phone"} color={strong ? colour.goldLight : colour.link} />
+            <Icon name={h.dial.startsWith("sms") ? "message" : "phone"} color={strong ? colour.goldLight : colour.link} />
           </Pressable>
         );
       })}
