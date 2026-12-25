@@ -6,7 +6,7 @@ import { Notice } from "@/components/admin/ui";
 import { EmployeeForm } from "@/components/admin/ai-team/EmployeeForm";
 import { lookAfterChoices, pendingVersion } from "@/lib/ai-team/employee-queries";
 import { ASK_FIRST_LATER, abilitiesOf, employeeWithVersion, inputOf } from "@/lib/ai-team/employees";
-import { requireAiTeam } from "@/lib/ai-team/guard";
+import { requireFounderPage } from "@/lib/ai-team/guard";
 import { FORM_LIMITS, formValues } from "@/lib/ai-team/hiring-form";
 import { stopState } from "@/lib/ai-team/queries";
 import { TOOLS, withEveryoneTools } from "@/lib/ai-team/tools/registry";
@@ -23,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function EditEmployeePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const actor = await requireAiTeam("aiteam:manage", { entity: "ai_employees", entityId: id, action: "view", detail: "opened the form to change an AI employee" });
+  const actor = await requireFounderPage("aiteam:manage", { entity: "ai_employees", entityId: id, action: "view", detail: "opened the form to change an AI employee" });
   const db = getDb();
   const [stop, row, owners, waiting] = await Promise.all([stopState(), employeeWithVersion(db, id), lookAfterChoices(), pendingVersion(id)]);
   if (!row) notFound();

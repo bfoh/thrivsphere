@@ -4,7 +4,7 @@ import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { EmployeeForm } from "@/components/admin/ai-team/EmployeeForm";
 import { lookAfterChoices } from "@/lib/ai-team/employee-queries";
 import { ASK_FIRST_LATER, abilitiesOf, blankInput, inputFromTemplate } from "@/lib/ai-team/employees";
-import { requireAiTeam } from "@/lib/ai-team/guard";
+import { requireFounderPage } from "@/lib/ai-team/guard";
 import { FORM_LIMITS, formValues } from "@/lib/ai-team/hiring-form";
 import { stopState } from "@/lib/ai-team/queries";
 import { TEMPLATES, templateByKey } from "@/lib/ai-team/templates";
@@ -22,7 +22,7 @@ const Chevron = () => (
 
 /** Hire an AI employee: first what to start from, then the form, filled in from that choice. */
 export default async function NewEmployeePage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
-  const actor = await requireAiTeam("aiteam:manage", { entity: "ai_employees", action: "view", detail: "opened the form to hire an AI employee" });
+  const actor = await requireFounderPage("aiteam:manage", { entity: "ai_employees", action: "view", detail: "opened the form to hire an AI employee" });
   const [stop, { from }] = await Promise.all([stopState(), searchParams]);
   const template = templateByKey(from);
   const head = { stop, viewerId: actor.userId, canStop: can(actor, "aiteam:stop") };

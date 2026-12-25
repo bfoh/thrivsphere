@@ -4,7 +4,7 @@ import { AiTeamHead } from "@/components/admin/ai-team/AiTeamHead";
 import { CopyButton } from "@/components/admin/ai-team/Captions";
 import { HandedOverForm } from "@/components/admin/ai-team/PostForm";
 import { Card, Notice } from "@/components/admin/ui";
-import { requireAiTeam } from "@/lib/ai-team/guard";
+import { requireFounderPage } from "@/lib/ai-team/guard";
 import { videoView } from "@/lib/ai-team/media/video-page";
 import { stopState } from "@/lib/ai-team/queries";
 import { can } from "@/lib/authz";
@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function TikTokPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const actor = await requireAiTeam("aiteam:publish", { entity: "ai_media_posts", entityId: id, detail: "opened the page for posting a video on TikTok" });
+  const actor = await requireFounderPage("aiteam:publish", { entity: "ai_media_posts", entityId: id, detail: "opened the page for posting a video on TikTok" });
   const [stop, video] = await Promise.all([stopState(), videoView(id, new Date())]);
   if (!video) notFound();
   const output = video.outputs.find((o) => o.platform === "tiktok" && o.state === "approved");
