@@ -3,7 +3,7 @@ import { providerLabel } from "@/lib/meet/rules";
 import { hasRoom, thrivMeetConfigured } from "@/lib/meet/server";
 import { getStaffAvailability } from "@/lib/queries/staff-availability";
 import { Section, Empty } from "@/components/admin/RecordUI";
-import { PageHeader, Tabs } from "@/components/admin/ui";
+import { Notice, PageHeader, Tabs } from "@/components/admin/ui";
 import { blockPosition, DAY_NAMES, hourMarks, shortDate, trackRange, WEEK_ORDER } from "@/lib/availability-view";
 import { clock, dayHeading } from "@/lib/dashboard";
 import {
@@ -49,6 +49,14 @@ export default async function AvailabilityPage({
               active: s.id === ownerId,
             }))}
           />
+        </div>
+      )}
+
+      {!hasRoom(room) && (rules.length > 0 || extraHours.length > 0) && (
+        <div style={{ marginBottom: 24 }}>
+          <Notice tone="warn">
+            <strong>No meeting room set.</strong> Clients can already book {forOther ? "these" : "your"} hours, but would have nowhere to join. Choose a room just below.
+          </Notice>
         </div>
       )}
 

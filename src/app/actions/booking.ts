@@ -29,9 +29,10 @@ import {
 } from "@/lib/booking-engine";
 import { appointmentCancelled, bookingConfirmation } from "@/lib/email-templates";
 import { getOnboardingState } from "@/lib/onboarding";
+import { clashingRule, DAY_NAMES } from "@/lib/availability-view";
 import type { BookingState } from "@/lib/booking-state";
 import { linkProblem, providerFrom, providerLabel, roomForBooking, type Provider } from "@/lib/meet/rules";
-import { meetingFollowsAppointment, prepareMeeting, thrivMeetConfigured, thrivMeetForNewBooking } from "@/lib/meet/server";
+import { hasRoom, meetingFollowsAppointment, prepareMeeting, thrivMeetConfigured, thrivMeetForNewBooking } from "@/lib/meet/server";
 
 function str(fd: FormData, name: string) {
   const v = fd.get(name);
@@ -533,6 +534,8 @@ const isDate = (v: string) => {
   return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
 };
 
+const NO_ROOM = "There is no meeting room set yet, so please choose one on this page too, or clients will have nowhere to join.";
+
 /** Add a weekly availability window. */
 export async function addAvailabilityRule(
   _prev: BookingState,
@@ -558,7 +561,20 @@ export async function addAvailabilityRule(
   );
   if (isState(owner)) return owner;
 
-  await getDb().insert(availabilityRules).values({
+  const db = getDb();
+  const [set, [settings]] = await Promise.all([
+    db.select().from(availabilityRules).where(eq(availabilityRules.practitionerId, owner)),
+    db.select().from(practitionerSettings).where(eq(practitionerSettings.userId, owner)).limit(1),
+  ]);
+  const clash = clashingRule(set, { dayOfWeek, startTime, endTime });
+  if (clash) {
+    return {
+      status: "error",
+      message: `${DAY_NAMES[dayOfWeek]} already has ${clash.startTime.slice(0, 5)} to ${clash.endTime.slice(0, 5)}, and these hours overlap it. Remove those first, or choose times that don't overlap.`,
+    };
+  }
+
+  await db.insert(availabilityRules).values({
     practitionerId: owner,
     dayOfWeek,
     startTime,
@@ -567,7 +583,8 @@ export async function addAvailabilityRule(
   });
 
   revalidateDiaries();
-  return { status: "ok", message: "Availability added." };
+  const room = hasRoom({ provider: settings?.defaultProvider ?? "external_link", meetingLinkEncrypted: settings?.defaultMeetingLinkEncrypted ?? null });
+  return { status: "ok", message: room ? "Availability added." : `Availability added. ${NO_ROOM}` };
 }
 
 export async function removeAvailabilityRule(

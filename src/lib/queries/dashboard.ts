@@ -10,7 +10,7 @@ import { canJoin, monthToDate, ukDay } from "@/lib/dashboard";
 import { countResourceWork } from "@/lib/queries/worksheets";
 import { listOutcomesDue } from "@/lib/queries/suitability";
 import { pendingCommentCount } from "@/lib/queries/blog";
-import { getActiveStaff } from "@/lib/queries/availability";
+import { getActiveStaff, getBookableWithoutRoom } from "@/lib/queries/availability";
 
 /** Bookings that never happened as sessions: still being paid for, or cancelled. */
 const NOT_SESSIONS = ["pending_payment", "cancelled_by_client", "cancelled_by_service"] as const;
@@ -63,6 +63,7 @@ export async function getToday(actor: Actor, now: Date) {
     upcoming,
     income,
     incomeBefore,
+    withoutRoom,
   ] = await Promise.all([
     db
       .select({
@@ -124,6 +125,7 @@ export async function getToday(actor: Actor, now: Date) {
     showMoney
       ? db.select({ t: sum(orders.amountPence) }).from(orders).where(and(paid, within(settledAt, mtd.prevFrom, mtd.prevTo))).then((r) => Number(r[0].t ?? 0))
       : zero,
+    can(actor, "availability:manage") ? getBookableWithoutRoom() : Promise.resolve([]),
   ]);
 
   const nameOf = new Map(staff.map((s) => [s.id, s.name]));
@@ -151,6 +153,10 @@ export async function getToday(actor: Actor, now: Date) {
     next: next[0] ? { startsAt: next[0].startsAt, clientName: next[0].clientName, withWhom: withWhom(next[0].practitionerId) } : null,
     attention: {
       toClose,
+      // Your own, and everyone's for those who may set it for them.
+      noRoom: withoutRoom
+        .filter((s) => s.id === actor.userId || can(actor, "availability:manage:any"))
+        .map((s) => ({ ...s, you: s.id === actor.userId })),
       outcomesDue,
       newEnquiries,
       openConcerns,

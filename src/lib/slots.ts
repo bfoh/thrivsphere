@@ -91,14 +91,13 @@ export function generateSlots({
         endsAt: zonedTimeToUtc(date, e.endTime!, zone),
       }));
 
-    for (const w of windows) {
-      const windowStart = zonedTimeToUtc(date, w.start, w.zone);
-      const windowEnd = zonedTimeToUtc(date, w.end, w.zone);
-      if (!(windowEnd > windowStart)) continue;
-
+    const stretches = joinOverlapping(
+      windows.map((w) => ({ startsAt: zonedTimeToUtc(date, w.start, w.zone), endsAt: zonedTimeToUtc(date, w.end, w.zone) }))
+    );
+    for (const w of stretches) {
       for (
-        let t = windowStart.getTime();
-        t + durationMinutes * MINUTE <= windowEnd.getTime();
+        let t = w.startsAt.getTime();
+        t + durationMinutes * MINUTE <= w.endsAt.getTime();
         t += durationMinutes * MINUTE
       ) {
         const startsAt = new Date(t);
@@ -113,16 +112,24 @@ export function generateSlots({
     }
   }
 
-  // A practitioner may have two rules covering the same hours; offer it once.
-  const seen = new Set<number>();
-  return slots
-    .filter((s) => {
-      const key = s.startsAt.getTime();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  return slots.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+}
+
+/**
+ * Hours that overlap count as one stretch. Taken apart, 10:00-23:00 and
+ * 18:00-21:00 would each start their own run of sessions, and clients would be
+ * offered 18:00 and 18:20 for one practitioner. Hours that only touch stay
+ * apart, so each still begins on its own start time.
+ */
+function joinOverlapping(periods: BusyPeriod[]): BusyPeriod[] {
+  const joined: BusyPeriod[] = [];
+  for (const p of periods.filter((x) => x.endsAt > x.startsAt).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())) {
+    const last = joined.at(-1);
+    if (last && p.startsAt < last.endsAt) {
+      if (p.endsAt > last.endsAt) last.endsAt = p.endsAt;
+    } else joined.push({ ...p });
+  }
+  return joined;
 }
 
 /** Half-open comparison: a slot ending exactly when another starts is free. */

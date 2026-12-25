@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { blockPosition, DAY_NAMES, hourMarks, shortDate, toMinutes, trackRange, WEEK_ORDER } from "./availability-view";
+import { blockPosition, clashingRule, DAY_NAMES, hourMarks, shortDate, toMinutes, trackRange, WEEK_ORDER } from "./availability-view";
 
 describe("availability grid", () => {
   it("reads the week Monday to Sunday", () => {
@@ -11,6 +11,18 @@ describe("availability grid", () => {
   it("reads times with or without seconds", () => {
     assert.equal(toMinutes("18:30"), 1110);
     assert.equal(toMinutes("09:05:00"), 545);
+  });
+
+  it("finds hours that run into ones already set, and only those", () => {
+    const set = [{ dayOfWeek: 1, startTime: "18:00:00", endTime: "21:00:00" }];
+    const on = (dayOfWeek: number, startTime: string, endTime: string) => clashingRule(set, { dayOfWeek, startTime, endTime });
+    assert.equal(on(1, "10:00", "23:00"), set[0]);
+    assert.equal(on(1, "18:00", "21:00"), set[0]);
+    assert.equal(on(1, "20:00", "22:00"), set[0]);
+    assert.equal(on(1, "21:00", "22:00"), undefined);
+    assert.equal(on(1, "16:00", "18:00"), undefined);
+    assert.equal(on(2, "18:00", "21:00"), undefined);
+    assert.equal(clashingRule([{ ...set[0], active: false }], { dayOfWeek: 1, startTime: "18:00", endTime: "21:00" }), undefined);
   });
 
   it("spans whole hours around the rules", () => {

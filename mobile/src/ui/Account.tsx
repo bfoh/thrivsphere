@@ -1,6 +1,7 @@
 import * as Application from "expo-application";
 import { router } from "expo-router";
 import * as React from "react";
+import { View } from "react-native";
 import { NOT_CLINICAL } from "@/lib/help";
 import { useLeave } from "@/lib/leave";
 import { useMe } from "@/lib/me";
@@ -22,7 +23,10 @@ export function Account({ children }: { children: React.ReactNode }) {
   const { me } = useMe();
   return (
     <Page tabs>
-      <Words kind="title">{me?.name ?? "Your account"}</Words>
+      <View>
+        <Words kind="title">{me?.name ?? "Your account"}</Words>
+        {me && <Words kind="small">{me.side === "staff" ? "Staff account" : "Client account"}{me.email ? `, signed in as ${me.email}` : ""}</Words>}
+      </View>
       {children}
       <NoticeSwitch />
       <Card style={{ gap: 0, paddingVertical: 8 }}>

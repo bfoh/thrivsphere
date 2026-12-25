@@ -201,6 +201,14 @@ function Attention({ today }: { today: Today }) {
       title: plural(a.openConcerns, "open safeguarding concern", "open safeguarding concerns"),
       text: "Not yet closed. Check each has a next step.",
     },
+    ...a.noRoom.map((s) => ({
+      key: `room-${s.id}`,
+      href: s.you ? "/admin/availability" : `/admin/availability?practitioner=${s.id}`,
+      icon: "video" as const,
+      tone: "warn" as const,
+      title: s.you ? "Choose your meeting room" : `Choose a meeting room for ${s.name}`,
+      text: "Clients can book these hours, but would have nowhere to join.",
+    })),
     ...outcomes.map((o) => ({
       key: `outcome-${o.clientId}`,
       href: `/admin/clients/${o.clientId}#outcome`,

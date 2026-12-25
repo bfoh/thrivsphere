@@ -121,6 +121,18 @@ describe("generateSlots", () => {
     assert.equal(s.length, 2);
   });
 
+  it("runs overlapping hours as one stretch, so start times never cross", () => {
+    const wide = { ...mondayEvening, startTime: "10:00", endTime: "23:00" };
+    const s = generateSlots({ ...base, rules: [mondayEvening, wide] });
+    assert.deepEqual(s, generateSlots({ ...base, rules: [wide] }));
+    for (let i = 1; i < s.length; i++) assert.ok(s[i].startsAt >= s[i - 1].endsAt, "sessions must not overlap");
+  });
+
+  it("starts afresh when one window begins as another ends", () => {
+    const s = generateSlots({ ...base, rules: [{ ...mondayEvening, startTime: "17:00", endTime: "18:00" }, { ...mondayEvening, startTime: "18:00", endTime: "19:00" }] });
+    assert.deepEqual(s.map((x) => localHour(x.startsAt)), ["17", "18"]);
+  });
+
   it("ignores inactive rules", () => {
     const s = generateSlots({ ...base, rules: [{ ...mondayEvening, active: false }] });
     assert.equal(s.length, 0);

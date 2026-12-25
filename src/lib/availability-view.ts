@@ -13,6 +13,20 @@ export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"
 /** Monday first, as a UK diary reads. Values are `dayOfWeek` (0 = Sunday). */
 export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
+/** Hours already set on that day that the new ones would run into. Meeting end to start is fine. */
+export function clashingRule<R extends { dayOfWeek: number; startTime: string; endTime: string; active?: boolean }>(
+  rules: R[],
+  wanted: { dayOfWeek: number; startTime: string; endTime: string }
+): R | undefined {
+  return rules.find(
+    (r) =>
+      r.active !== false &&
+      r.dayOfWeek === wanted.dayOfWeek &&
+      toMinutes(r.startTime) < toMinutes(wanted.endTime) &&
+      toMinutes(wanted.startTime) < toMinutes(r.endTime)
+  );
+}
+
 /** "18:30" or "18:30:00" → minutes after midnight. */
 export function toMinutes(time: string): number {
   const [h, m] = time.split(":").map(Number);

@@ -10,12 +10,13 @@ import { getOnboardingState } from "@/lib/onboarding";
 export const GET = mobileRoute(async () => {
   const actor = await appActor();
   const [[user], state] = await Promise.all([
-    getDb().select({ displayName: users.displayName }).from(users).where(eq(users.id, actor.userId)).limit(1),
+    getDb().select({ displayName: users.displayName, email: users.email }).from(users).where(eq(users.id, actor.userId)).limit(1),
     getOnboardingState(actor.userId),
   ]);
   return {
     side: isStaff(actor) ? "staff" : "client",
     name: state.preferredName ?? firstName(user?.displayName),
     step: state.step,
+    email: user?.email ?? null,
   };
 });

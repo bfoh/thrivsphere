@@ -2,7 +2,7 @@ import * as React from "react";
 import { ApiError, useApi } from "./api";
 import { useSession } from "./session";
 
-export type Me = { side: "client" | "staff"; name: string | null; step: "age" | "intake" | "consent" | "complete" };
+export type Me = { side: "client" | "staff"; name: string | null; email?: string | null; step: "age" | "intake" | "consent" | "complete" };
 
 const Context = React.createContext<{ me: Me | null; error: ApiError | null; again: () => void } | null>(null);
 

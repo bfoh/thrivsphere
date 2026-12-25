@@ -43,8 +43,8 @@ describe("who may ask", () => {
 
 describe("me", () => {
   it("sends each person to their own side", async () => {
-    assert.deepEqual((await ask("/api/mobile/v1/me", "cara")).body, { side: "client", name: "Cara", step: "complete" });
-    assert.deepEqual((await ask("/api/mobile/v1/me", "nia")).body, { side: "client", name: "Nia", step: "intake" });
+    assert.deepEqual((await ask("/api/mobile/v1/me", "cara")).body, { side: "client", name: "Cara", step: "complete", email: w.cara.user.email });
+    assert.deepEqual((await ask("/api/mobile/v1/me", "nia")).body, { side: "client", name: "Nia", step: "intake", email: w.nia.user.email });
     assert.equal((await ask("/api/mobile/v1/me", "hazel")).body.side, "staff");
   });
 });

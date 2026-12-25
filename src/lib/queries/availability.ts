@@ -6,11 +6,13 @@ import {
   appointments,
   availabilityExceptions,
   availabilityRules,
+  practitionerSettings,
   users,
 } from "@/db/schema";
 import { generateSlots, type Slot } from "@/lib/slots";
 import { SESSION_MINUTES, poolSlots, type PooledSlot } from "@/lib/allocation";
 import { STAFF_ROLES } from "@/lib/authz";
+import { hasRoom } from "@/lib/meet/server";
 import { addDays } from "@/lib/time";
 
 /** Every active staff member, named for the back office. */
@@ -57,6 +59,13 @@ export async function getBookablePractitioners() {
 
   const bookable = new Set([...withRules, ...withExtraHours].map((r) => r.id));
   return staff.filter((s) => bookable.has(s.id));
+}
+
+/** Staff clients can book whose new sessions would have nowhere to join. */
+export async function getBookableWithoutRoom() {
+  const [staff, settings] = await Promise.all([getBookablePractitioners(), getDb().select().from(practitionerSettings)]);
+  const set = new Set(settings.filter((s) => hasRoom({ provider: s.defaultProvider, meetingLinkEncrypted: s.defaultMeetingLinkEncrypted })).map((s) => s.userId));
+  return staff.filter((s) => !set.has(s.id)).map((s) => ({ id: s.id, name: s.name }));
 }
 
 /**
