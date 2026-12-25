@@ -6,6 +6,7 @@ import { colour } from "@/lib/theme";
 import { Join, type Place } from "@/ui/Join";
 import { Row } from "@/ui/forms";
 import { Card, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
+import { NoticeOffer } from "@/ui/Notices";
 import { Tag } from "@/ui/Tag";
 
 type Today = {
@@ -63,6 +64,7 @@ export default function StaffToday() {
           </Card>
         );
       })}
+      <NoticeOffer />
       {jobsLeft.length > 0 && (
         <Card style={{ gap: 4 }}>
           <Words kind="heading">Waiting</Words>

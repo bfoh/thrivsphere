@@ -2,6 +2,7 @@ import * as React from "react";
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLoad } from "@/lib/load";
+import { useOnMessage } from "@/lib/notices";
 import { useSend } from "@/lib/send";
 import { colour, font } from "@/lib/theme";
 import { Icon } from "./Icon";
@@ -19,6 +20,8 @@ export function Thread({ path, title, intro, none, placeholder, back = false }: 
   const { send, busy, message } = useSend();
   const list = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   const inset = useSafeAreaInsets();
+  // A message that arrives while they are reading appears by itself.
+  useOnMessage(refresh);
   const ready = text.trim() !== "" && !busy;
 
   const go = async () => {

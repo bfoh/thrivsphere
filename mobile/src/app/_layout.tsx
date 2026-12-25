@@ -10,6 +10,7 @@ import * as React from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { forgetFiles } from "@/lib/files";
 import { MeProvider, useMe } from "@/lib/me";
+import { useNoticeTaps } from "@/lib/notices";
 import { SessionProvider, useSession } from "@/lib/session";
 import { colour } from "@/lib/theme";
 import { Lock } from "@/ui/Lock";
@@ -42,6 +43,7 @@ const PATIENCE_MS = 6000;
 function Screens() {
   const { ready, signedIn } = useSession();
   const { me } = useMe();
+  useNoticeTaps();
   const [waited, setWaited] = React.useState(false);
   React.useEffect(() => {
     const t = setTimeout(() => setWaited(true), PATIENCE_MS);

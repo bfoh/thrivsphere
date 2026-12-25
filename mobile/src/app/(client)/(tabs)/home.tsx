@@ -4,6 +4,7 @@ import { useLoad } from "@/lib/load";
 import { colour, font } from "@/lib/theme";
 import { Row } from "@/ui/forms";
 import { Join, type Place } from "@/ui/Join";
+import { NoticeOffer } from "@/ui/Notices";
 import { Button, Card, Notice, Page, Waiting, Words } from "@/ui/kit";
 
 type Home = {
@@ -46,6 +47,8 @@ export default function ClientHome() {
           <Button label="Book a session" tone="gold" onPress={() => router.push("/book")} />
         </Card>
       )}
+
+      <NoticeOffer />
 
       {data.toRate && (
         <Card>

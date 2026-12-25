@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# From Firebase. Not a secret, but this repository is public.
+/google-services.json

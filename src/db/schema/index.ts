@@ -27,3 +27,4 @@ export * from "./meetings";
 export * from "./reviews";
 export * from "./ai-team";
 export * from "./ai-media";
+export * from "./devices";

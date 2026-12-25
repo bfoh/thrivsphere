@@ -12,6 +12,7 @@ import { sendEmail } from "@/lib/email";
 import { paymentAlert } from "@/lib/email-templates";
 import { endMailAccess } from "@/lib/mail/server";
 import { endMeetingAccess, meetingFollowsAppointment } from "@/lib/meet/server";
+import { forgetPhones } from "@/lib/push";
 import { brand } from "@/data/site";
 
 const toCome = (clientId: string, now: Date) =>
@@ -69,6 +70,7 @@ export async function closeAccount(userId: string, now = new Date()): Promise<bo
   await attempt("The activity log entry was not saved.", () =>
     recordAudit({ actorId: userId, action: "delete", entity: "users", entityId: userId, subjectClientId: client?.id, detail: "client closed their own account; care record kept" })
   );
+  await attempt("Their phone may still be on the list for notifications. None will be sent.", () => forgetPhones(userId));
   await endMeetingAccess(userId);
   await endMailAccess(userId);
 

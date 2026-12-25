@@ -1,10 +1,13 @@
 import * as Application from "expo-application";
 import { router } from "expo-router";
 import * as React from "react";
+import { useApi } from "@/lib/api";
 import { forgetFiles } from "@/lib/files";
 import { useMe } from "@/lib/me";
+import { leavePhone } from "@/lib/notices";
 import { useSession } from "@/lib/session";
 import { Row, openPage } from "./forms";
+import { NoticeSwitch } from "./Notices";
 import { Button, Card, Page, TextButton, Words } from "./kit";
 
 const PAGES = [
@@ -23,6 +26,7 @@ export function Account({ children }: { children: React.ReactNode }) {
     <Page tabs>
       <Words kind="title">{me?.name ?? "Your account"}</Words>
       {children}
+      <NoticeSwitch />
       <Card style={{ gap: 0, paddingVertical: 8 }}>
         {PAGES.map(([label, path]) => <Row key={path} label={label} outside press={() => openPage(path)} />)}
       </Card>
@@ -40,13 +44,18 @@ export function CloseAccount() {
 
 export function SignOut() {
   const { signOut } = useSession();
+  const api = useApi();
+  const [busy, setBusy] = React.useState(false);
   return (
     <Button
       label="Sign out"
       tone="plain"
+      busy={busy}
       onPress={() => {
         forgetFiles();
-        void signOut();
+        setBusy(true);
+        // While there is still a pass to tell the website with.
+        void leavePhone(api).then(signOut).finally(() => setBusy(false));
       }}
     />
   );

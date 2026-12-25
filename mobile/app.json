@@ -16,6 +16,7 @@
       }
     },
     "android": {
+      "googleServicesFile": "./google-services.json",
       "package": "org.thrivsphere.app",
       "allowBackup": false,
       "adaptiveIcon": {
@@ -34,6 +35,7 @@
       ["expo-secure-store", { "configureAndroidBackup": true, "faceIDPermission": false }],
       "expo-web-browser",
       "expo-font",
+      ["expo-notifications", { "icon": "./assets/android-icon-monochrome.png", "color": "#1f3a5f", "defaultChannel": "notices" }],
       "expo-status-bar",
       ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 150, "backgroundColor": "#faf9f6" }],
       ["expo-local-authentication", { "faceIDPermission": "ThriveSphere uses Face ID so that only you can open your account on this phone." }],
@@ -46,6 +48,8 @@
         }
       ]
     ],
+    "owner": "ebenfohs-team",
+    "extra": { "eas": { "projectId": "3150d558-2cdc-437d-90f0-71c8bb5b0f90" } },
     "experiments": { "typedRoutes": true }
   }
 }

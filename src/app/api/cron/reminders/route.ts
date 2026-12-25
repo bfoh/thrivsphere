@@ -6,6 +6,7 @@ import { dueReminders, type ReminderKind } from "@/lib/reminders";
 import { bookingConfirmation, reminder1h, reminder24h } from "@/lib/email-templates";
 import { sendEmail } from "@/lib/email";
 import { sweepExpiredHolds } from "@/lib/booking-engine";
+import { checkReceipts, notifySessionsSoon } from "@/lib/push";
 import { meetingHousekeeping } from "@/lib/meet/housekeeping";
 import { publishDuePosts, purgeHiddenComments } from "@/lib/blog-publish";
 
@@ -64,6 +65,13 @@ export async function GET(request: Request) {
     return 0;
   });
 
+  // Apart from the emails: neither may stop the other.
+  const phones = await notifySessionsSoon(now).catch((err) => {
+    console.error("[cron] phone notices failed", err instanceof Error ? err.name : "error");
+    return 0;
+  });
+  await checkReceipts(now).catch((err) => console.error("[cron] phone receipts not checked", err instanceof Error ? err.name : "error"));
+
   const rows = await db
     .select({
       appointmentId: appointments.id,
@@ -84,7 +92,7 @@ export async function GET(request: Request) {
 
   if (rows.length === 0) {
     const meetings = await meetingHousekeeping(now);
-    return Response.json({ checked: 0, sent: 0, failed: 0, released, blog, commentsPurged, meetings });
+    return Response.json({ checked: 0, sent: 0, failed: 0, released, blog, commentsPurged, phones, meetings });
   }
 
   const sentRows = await db
@@ -153,5 +161,5 @@ export async function GET(request: Request) {
 
   // Last, so that nothing LiveKit does can delay a reminder.
   const meetings = await meetingHousekeeping(now);
-  return Response.json({ checked: rows.length, due: due.length, sent, failed, released, blog, commentsPurged, meetings });
+  return Response.json({ checked: rows.length, due: due.length, sent, failed, released, blog, commentsPurged, phones, meetings });
 }

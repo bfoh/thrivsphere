@@ -4,6 +4,9 @@ import * as React from "react";
 import { AppState, BackHandler, Image, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { STAND_IN } from "@/lib/config";
+import { callStarted, inCall } from "@/lib/in-call";
+import { leavePhone } from "@/lib/notices";
+import { useApi } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { colour } from "@/lib/theme";
 import { HelpLines } from "./HelpLines";
@@ -12,13 +15,11 @@ import { Button, TextButton, Words } from "./kit";
 /** Long enough to answer a text and come back, not to leave the phone on a table. */
 const AWAY_MS = 60_000;
 
-const calls = { now: 0 };
 /** A session on screen is never covered: locking it would cut people off mid-sentence. */
 export function useKeepsOpen(active: boolean) {
   React.useEffect(() => {
     if (!active) return;
-    calls.now++;
-    return () => void calls.now--;
+    return callStarted();
   }, [active]);
 }
 
@@ -30,6 +31,7 @@ export function useKeepsOpen(active: boolean) {
  */
 export function Lock({ children }: { children: React.ReactNode }) {
   const { ready, signedIn, signOut } = useSession();
+  const api = useApi();
   const [covered, setCovered] = React.useState(true);
   const [asking, setAsking] = React.useState(false);
   const busy = React.useRef(false);
@@ -71,7 +73,7 @@ export function Lock({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     let left: number | null = null;
     const sub = AppState.addEventListener("change", (s) => {
-      if (s === "background") left = calls.now ? null : Date.now();
+      if (s === "background") left = inCall() ? null : Date.now();
       if (s !== "active" || left === null) return;
       const away = Date.now() - left;
       left = null;
@@ -97,7 +99,7 @@ export function Lock({ children }: { children: React.ReactNode }) {
       <View style={{ flex: 1 }} accessibilityElementsHidden={shut} importantForAccessibility={shut ? "no-hide-descendants" : "auto"}>
         {children}
       </View>
-      {shut && <Cover asking={asking} open={() => void ask()} leave={() => void signOut()} />}
+      {shut && <Cover asking={asking} open={() => void ask()} leave={() => void leavePhone(api).then(signOut)} />}
     </View>
   );
 }

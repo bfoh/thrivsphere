@@ -11,6 +11,7 @@ import { sendEmail } from "@/lib/email";
 import { secureMessageNotice } from "@/lib/email-templates";
 import { brand } from "@/data/site";
 import type { MessageState } from "@/lib/message-state";
+import { notifyPhones, phonesForClientMessage } from "@/lib/push";
 import { accountClosed, emailClient } from "@/lib/client-account";
 
 const MAX_LENGTH = 5000;
@@ -98,6 +99,15 @@ export async function sendSecureMessage(
     }
   } catch (err) {
     console.error("[messages] notification failed", err);
+  }
+
+  // Asked for on that phone, so not part of the choice about email.
+  // The message is saved by now, so nothing here may make it look unsent.
+  try {
+    const them = isStaff(actor) ? [await clientSide(clientId)].filter((id) => id !== null && id !== undefined) : await phonesForClientMessage(clientId);
+    await notifyPhones(them, "message");
+  } catch (err) {
+    console.error("[messages] phones not told", err instanceof Error ? err.name : "error");
   }
 
   await recordAudit({

@@ -27,6 +27,15 @@ process.env.STAND_IN_CHECKOUT = `http://localhost:${PORT}/stand-in/checkout/`;
 const CHECKOUT = `<meta name="viewport" content="width=device-width"><h1>Pretend Stripe</h1><p>No money changes hands.</p>
 <h2><a href="thrivesphere://payment?result=paid&booking=1">Pay</a></h2><h2><a href="thrivesphere://payment?result=cancelled&booking=1">Cancel</a></h2>`;
 
+/** In place of Expo: says what would have reached a phone, and sends nothing. */
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+  if (!String(url).startsWith("https://exp.host/")) return realFetch(url, init);
+  const sent = JSON.parse(String(init?.body));
+  console.log("PHONE", JSON.stringify(sent));
+  return Response.json({ data: Array.isArray(sent) ? sent.map((_: unknown, i: number) => ({ status: "ok", id: `pretend-${Date.now()}-${i}` })) : {} });
+}) as typeof fetch;
+
 async function main() {
   const w = await appWorld();
   await stock(w);
