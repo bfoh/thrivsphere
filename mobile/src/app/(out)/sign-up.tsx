@@ -7,7 +7,7 @@ import { Button, Field, Notice, Page, TextButton, Words } from "@/ui/kit";
 import { Social } from "@/ui/Social";
 
 export default function SignUp() {
-  if (STAND_IN) return <Page back><Words>Go back and choose a made-up person.</Words></Page>;
+  if (__DEV__ && STAND_IN) return <Page back><Words>Go back and choose a made-up person.</Words></Page>;
   return <Form />;
 }
 

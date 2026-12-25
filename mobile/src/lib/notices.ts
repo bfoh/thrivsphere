@@ -31,7 +31,7 @@ Notifications.setNotificationHandler({
 const allowed = (p: Notifications.NotificationPermissionsStatus) => p.granted || p.ios?.status === IosAuthorizationStatus.PROVISIONAL;
 
 async function address(device?: Notifications.DevicePushToken): Promise<string> {
-  if (STAND_IN) return "ExponentPushToken[made-up-emulator]";
+  if (__DEV__ && STAND_IN) return "ExponentPushToken[made-up-emulator]";
   const { data } = await Notifications.getExpoPushTokenAsync({ projectId: Constants.expoConfig?.extra?.eas?.projectId, devicePushToken: device });
   return data;
 }

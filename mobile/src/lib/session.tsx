@@ -47,7 +47,7 @@ function Pretend({ children }: { children: React.ReactNode }) {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  if (STAND_IN) return <Pretend>{children}</Pretend>;
+  if (__DEV__ && STAND_IN) return <Pretend>{children}</Pretend>;
   return (
     // With the resource cache, opening the app with no internet still knows who is
     // signed in, and Clerk goes on trying. Without it, it gives up for good.

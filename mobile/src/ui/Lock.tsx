@@ -59,7 +59,7 @@ export function Lock({ children }: { children: React.ReactNode }) {
   }, []);
 
   React.useEffect(() => {
-    if (STAND_IN) return;
+    if (__DEV__ && STAND_IN) return;
     // On Android this also stops screenshots, which is the only way to keep the app out of the list of open apps.
     void (Platform.OS === "ios" ? ScreenCapture.enableAppSwitcherProtectionAsync(0.9) : ScreenCapture.preventScreenCaptureAsync()).catch(() => {});
   }, []);

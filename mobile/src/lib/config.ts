@@ -4,7 +4,8 @@
  * With EXPO_PUBLIC_STAND_IN=1 a development build talks to the pretend website
  * on this computer (scripts/mobile-stand-in.ts), with made-up people in it.
  * `__DEV__` is false in every build that leaves this computer, so that way in
- * is not in the app people install.
+ * is not in the app people install. Where it is used, `__DEV__` is written out as
+ * well, so that the words and buttons are left out of that app too.
  */
 export const STAND_IN = __DEV__ && process.env.EXPO_PUBLIC_STAND_IN === "1";
 

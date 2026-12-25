@@ -12,7 +12,7 @@ type Step = { at: "password" } | { at: "code"; why: For } | { at: "new-password"
 
 export default function SignIn() {
   // Clerk isn't running against the pretend website.
-  if (STAND_IN) return <Page back><Words>Go back and choose a made-up person.</Words></Page>;
+  if (__DEV__ && STAND_IN) return <Page back><Words>Go back and choose a made-up person.</Words></Page>;
   return <Form />;
 }
 

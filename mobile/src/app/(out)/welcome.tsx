@@ -23,7 +23,7 @@ export default function Welcome() {
         <TextButton label="Terms" onPress={() => void openBrowserAsync(`${SITE}/terms`)} />
       </View>
       <Words kind="small" style={{ textAlign: "center", marginTop: 6 }}>{NOT_CLINICAL}</Words>
-      {STAND_IN && (
+      {__DEV__ && STAND_IN && (
         <View style={{ gap: 8, marginTop: 20 }}>
           <Words kind="small" style={{ textAlign: "center" }}>Development: made-up people</Words>
           {["cara", "nia", "hazel", "rowan", "sol"].map((n) => <Button key={n} tone="plain" label={`Be ${n}`} onPress={() => {
