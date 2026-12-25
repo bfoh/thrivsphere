@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { rateLimited } from "@/lib/rate-limit";
-import { sameOrigin } from "@/lib/route-guard";
+import { fromOurApp, sameOrigin } from "@/lib/route-guard";
 import { PER_MINUTE, REQUESTS, failure, isRequest } from "@/lib/meet/http";
 import { currentCaller, guestCookie, meetService } from "@/lib/meet/server";
 import type { z } from "zod";
@@ -12,13 +12,13 @@ const ok = (body: object = { ok: true }) => Response.json(body, { headers: { "Ca
  * Everything the meeting page asks the server to do.
  *
  * One door, so every request gets the same checks in the same order: from our
- * own pages, not too many, the right shape. Who may do it is the service's
+ * own pages or phone app, not too many, the right shape. Who may do it is the service's
  * decision, made afresh each time.
  */
 export async function POST(request: Request, { params }: RouteContext<"/api/meet/[id]/[action]">) {
   const { id, action } = await params;
   if (!isRequest(action)) return no(404, "Not found.");
-  if (!sameOrigin(request)) return no(403, "Not allowed.");
+  if (!sameOrigin(request) && !fromOurApp(request)) return no(403, "Not allowed.");
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   if (rateLimited(`meet:${action}:${id}:${ip}`, PER_MINUTE[action] ?? 60, 60_000)) return no(429, "Too many tries. Please wait a moment.");
 

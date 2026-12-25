@@ -1,0 +1,43 @@
+import "../src/lib/mobile/testing/swap";
+import { createServer } from "node:http";
+import { answer } from "../src/lib/mobile/testing/call";
+import { appWorld } from "../src/lib/mobile/testing/world";
+
+/**
+ * A pretend thrivsphere.org for the phone app, on this computer only.
+ *
+ *   npx tsx scripts/mobile-stand-in.ts
+ *
+ * It answers with the website's own route files, over an empty database in
+ * memory with made-up people in it (cara, dan and nia are clients, hazel and
+ * rowan are staff, sol's account is closed). It never reads .env.local, so it
+ * can't touch production. Everything is gone when it stops.
+ *
+ * For calls, run LiveKit's own server with `livekit-server --dev`.
+ */
+process.env.LIVEKIT_URL = "ws://localhost:7880";
+process.env.LIVEKIT_API_KEY = "devkey";
+process.env.LIVEKIT_API_SECRET = "secret";
+
+const PORT = 4400;
+
+async function main() {
+  const w = await appWorld();
+  await w.book(w.hazel.id, w.cara.id, 5);
+  await w.book(w.hazel.id, w.cara.id, 7 * 24 * 60);
+  await w.book(w.rowan.id, w.dan.id, 5);
+  await w.db.insert(w.schema.enquiries).values({ reference: "ENQ-0001", name: "Made up", email: "made.up@elsewhere.test", message: "Pretend enquiry" });
+
+  createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
+    const body = Buffer.concat(chunks);
+    const out = await answer(new Request(`http://localhost:${PORT}${req.url}`, { method: req.method, headers, body: body.length ? body : undefined }));
+    console.log(`${req.method} ${req.url} ${out.status}`);
+    res.writeHead(out.status, Object.fromEntries(out.headers)).end(Buffer.from(await out.arrayBuffer()));
+  }).listen(PORT, "127.0.0.1", () => console.log(`Pretend website on http://localhost:${PORT}`));
+}
+
+void main();

@@ -15,6 +15,17 @@ export function sameOrigin(request: Request): boolean {
   }
 }
 
+/**
+ * Our phone app: it sends the person's own pass in a header, and no Origin.
+ *
+ * As safe as `sameOrigin` against another site using someone's signed-in
+ * browser: a browser adds cookies by itself but never this header, and it
+ * always names the site it is on. Whether the pass is any good is Clerk's to say.
+ */
+export function fromOurApp(request: Request): boolean {
+  return request.headers.get("origin") === null && /^Bearer \S+$/i.test(request.headers.get("authorization") ?? "");
+}
+
 /** requireCapability for route handlers: an Actor, or the JSON error to send back. */
 export async function guardRoute(capability: Capability, options: GuardOptions): Promise<Actor | Response> {
   try {

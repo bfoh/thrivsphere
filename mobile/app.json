@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "ThriveSphere",
+    "slug": "thrivesphere",
+    "scheme": "thrivesphere",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#faf9f6",
+    "ios": {
+      "bundleIdentifier": "org.thrivsphere.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"]
+      }
+    },
+    "android": {
+      "package": "org.thrivsphere.app",
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#faf9f6",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      ["expo-secure-store", { "configureAndroidBackup": true, "faceIDPermission": false }],
+      "expo-web-browser",
+      "expo-font",
+      "expo-status-bar",
+      ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 150, "backgroundColor": "#faf9f6" }],
+      ["expo-local-authentication", { "faceIDPermission": "ThriveSphere uses Face ID so that only you can open your account on this phone." }],
+      "@livekit/react-native-expo-plugin",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "ThriveSphere uses your camera so you and your practitioner can see each other in a video session.",
+          "microphonePermission": "ThriveSphere uses your microphone so you and your practitioner can hear each other in a session."
+        }
+      ]
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}

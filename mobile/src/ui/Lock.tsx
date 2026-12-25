@@ -1,0 +1,133 @@
+import * as LocalAuthentication from "expo-local-authentication";
+import * as ScreenCapture from "expo-screen-capture";
+import * as React from "react";
+import { AppState, BackHandler, Image, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { STAND_IN } from "@/lib/config";
+import { useSession } from "@/lib/session";
+import { colour } from "@/lib/theme";
+import { HelpLines } from "./HelpLines";
+import { Button, TextButton, Words } from "./kit";
+
+/** Long enough to answer a text and come back, not to leave the phone on a table. */
+const AWAY_MS = 60_000;
+
+const calls = { now: 0 };
+/** A session on screen is never covered: locking it would cut people off mid-sentence. */
+export function useKeepsOpen(active: boolean) {
+  React.useEffect(() => {
+    if (!active) return;
+    calls.now++;
+    return () => void calls.now--;
+  }, [active]);
+}
+
+/**
+ * Asks for a face, fingerprint or the phone's own code before showing anything
+ * of a signed-in person's, and keeps it out of the list of open apps.
+ *
+ * A phone with no lock of its own has nothing to ask with, so it isn't asked.
+ */
+export function Lock({ children }: { children: React.ReactNode }) {
+  const { ready, signedIn, signOut } = useSession();
+  const [covered, setCovered] = React.useState(true);
+  const [asking, setAsking] = React.useState(false);
+  const busy = React.useRef(false);
+
+  const ask = React.useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setAsking(true);
+    try {
+      const level = await LocalAuthentication.getEnrolledLevelAsync();
+      if (level === LocalAuthentication.SecurityLevel.NONE) return setCovered(false);
+      const { success } = await LocalAuthentication.authenticateAsync({ promptMessage: "Open ThriveSphere", cancelLabel: "Not now" });
+      if (success) setCovered(false);
+    } catch {
+      // Stays covered, with the button to try again.
+    } finally {
+      busy.current = false;
+      setAsking(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (STAND_IN) return;
+    // On Android this also stops screenshots, which is the only way to keep the app out of the list of open apps.
+    void (Platform.OS === "ios" ? ScreenCapture.enableAppSwitcherProtectionAsync(0.9) : ScreenCapture.preventScreenCaptureAsync()).catch(() => {});
+  }, []);
+
+  // Nothing to cover until someone is signed in.
+  if (ready && !signedIn && covered) setCovered(false);
+
+  // Asked when the app opens already signed in. Someone who has just typed their password has only now proved who they are.
+  const opened = React.useRef(true);
+  React.useEffect(() => {
+    if (!ready) return;
+    if (signedIn && opened.current) void ask();
+    opened.current = false;
+  }, [ready, signedIn, ask]);
+
+  React.useEffect(() => {
+    let left: number | null = null;
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "background") left = calls.now ? null : Date.now();
+      if (s !== "active" || left === null) return;
+      const away = Date.now() - left;
+      left = null;
+      if (!signedIn || away < AWAY_MS) return;
+      setCovered(true);
+      void ask();
+    });
+    return () => sub.remove();
+  }, [signedIn, ask]);
+
+  const shut = signedIn && covered;
+  React.useEffect(() => {
+    if (!shut) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      BackHandler.exitApp();
+      return true;
+    });
+    return () => sub.remove();
+  }, [shut]);
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} accessibilityElementsHidden={shut} importantForAccessibility={shut ? "no-hide-descendants" : "auto"}>
+        {children}
+      </View>
+      {shut && <Cover asking={asking} open={() => void ask()} leave={() => void signOut()} />}
+    </View>
+  );
+}
+
+function Cover({ asking, open, leave }: { asking: boolean; open: () => void; leave: () => void }) {
+  // Who to call must never be behind a lock.
+  const [help, setHelp] = React.useState(false);
+  const inset = useSafeAreaInsets();
+  return (
+    <ScrollView accessibilityViewIsModal style={styles.cover} contentContainerStyle={[styles.inside, { paddingTop: inset.top + 24, paddingBottom: inset.bottom + 24 }]}>
+      {help ? (
+        <>
+          <HelpLines />
+          <Button label="Back" tone="plain" onPress={() => setHelp(false)} style={{ alignSelf: "stretch" }} />
+        </>
+      ) : (
+        <>
+          <Image source={require("../../assets/emblem.png")} style={{ width: 92, height: 92 }} accessible={false} />
+          <Words kind="title" style={{ textAlign: "center" }}>ThriveSphere is locked</Words>
+          <Words style={{ textAlign: "center" }}>Use your face, fingerprint or phone code to open it.</Words>
+          <Button label="Unlock" icon="lock" busy={asking} onPress={open} style={{ alignSelf: "stretch" }} />
+          <TextButton label="Sign out" onPress={leave} style={{ alignSelf: "center" }} />
+          <TextButton label="Urgent help" onPress={() => setHelp(true)} style={{ alignSelf: "center" }} />
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  cover: { ...StyleSheet.absoluteFill, backgroundColor: colour.warmWhite },
+  inside: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 16, paddingHorizontal: 28 },
+});
