@@ -78,6 +78,14 @@ export function HelpButton({ light = false }: { light?: boolean }) {
   );
 }
 
+export function BackButton() {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={10} style={({ pressed }) => [kit.back, pressed && { opacity: 0.5 }]}>
+      <Icon name="back" color={colour.navy} />
+    </Pressable>
+  );
+}
+
 /** A page that scrolls, kept clear of the notch and the home bar. */
 export function Page({ children, top, back = false, tabs = false, refresh }: {
   children: React.ReactNode;
@@ -92,9 +100,7 @@ export function Page({ children, top, back = false, tabs = false, refresh }: {
     <View style={{ flex: 1, backgroundColor: colour.warmWhite, paddingTop: inset.top }}>
       <View style={kit.bar}>
         {back ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={10} style={({ pressed }) => [kit.back, pressed && { opacity: 0.5 }]}>
-            <Icon name="back" color={colour.navy} />
-          </Pressable>
+          <BackButton />
         ) : (top ?? <View />)}
         <HelpButton />
       </View>

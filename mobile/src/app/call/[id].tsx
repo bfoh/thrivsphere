@@ -112,12 +112,15 @@ export default function Call() {
   const host = async (body: object) => {
     try {
       setSnap(await api.post<Snapshot>(`${path}/host`, body));
+      setError(null);
+      return true;
     } catch (err) {
       setError((err as ApiError).message);
+      return false;
     }
   };
 
-  if (pass && asked && ok && admitted) return <InCall key={pass.token} pass={pass} camera={asked.camera} snap={ok} onStopped={stop} onLeave={leave} onHost={host} />;
+  if (pass && asked && ok && admitted) return <InCall key={pass.token} pass={pass} camera={asked.camera} snap={ok} trouble={error} onStopped={stop} onLeave={leave} onHost={host} />;
 
   return (
     <Page back={!asked}>
@@ -195,23 +198,26 @@ function Before({ snap, asked, busy, onAsk, onLeave }: { snap: Open; asked: bool
   );
 }
 
-function Picture({ seen, mirror, fit = "cover" }: { seen: Seen; mirror?: boolean; fit?: "cover" | "contain" }) {
-  return <VideoTrack trackRef={{ participant: seen.participant, publication: seen.publication, source: seen.publication.source }} mirror={mirror} objectFit={fit} style={{ flex: 1 }} />;
+/** `over` is for the small picture: without it Android draws the large one on top. */
+function Picture({ seen, mirror, over, fit = "cover" }: { seen: Seen; mirror?: boolean; over?: boolean; fit?: "cover" | "contain" }) {
+  return <VideoTrack trackRef={{ participant: seen.participant, publication: seen.publication, source: seen.publication.source }} mirror={mirror} zOrder={over ? 1 : 0} objectFit={fit} style={{ flex: 1 }} />;
 }
 
-function InCall({ pass, camera, snap, onStopped, onLeave, onHost }: {
+function InCall({ pass, camera, snap, trouble, onStopped, onLeave, onHost }: {
   pass: Extract<Pass, { engine: "livekit" }>;
   camera: boolean;
   snap: Open;
+  trouble: string | null;
   onStopped: (why: Stopped) => void;
   onLeave: () => void;
-  onHost: (body: object) => Promise<void>;
+  onHost: (body: object) => Promise<boolean>;
 }) {
   useKeepAwake();
   useKeepsOpen(true);
   const inset = useSafeAreaInsets();
   const { view, problem, turn, flip } = useRoom(pass, React.useMemo(() => ({ camera }), [camera]), onStopped);
   const [ending, setEnding] = React.useState(false);
+  const [closing, setClosing] = React.useState(false);
 
   // The back button asks first. One stray press must not end a session.
   React.useEffect(() => {
@@ -221,6 +227,13 @@ function InCall({ pass, camera, snap, onStopped, onLeave, onHost }: {
     });
     return () => sub.remove();
   }, []);
+
+  const end = async () => {
+    setClosing(true);
+    // If it didn't end, stay: leaving now would leave the others in it.
+    if (await onHost({ do: "end" })) onLeave();
+    else setClosing(false);
+  };
 
   const names = new Map(snap.people?.map((p) => [p.id, p.name]));
   const shared = view.others.find((o) => o.screen);
@@ -255,10 +268,10 @@ function InCall({ pass, camera, snap, onStopped, onLeave, onHost }: {
       <View style={{ paddingHorizontal: 16, gap: 10 }} pointerEvents="box-none">
         {view.mine && (
           <View style={call.me} accessible accessibilityLabel="Your own picture">
-            <Picture seen={view.mine} mirror />
+            <Picture seen={view.mine} mirror over />
           </View>
         )}
-        {problem && <Notice>{problem}</Notice>}
+        {(trouble ?? problem) && <Notice>{trouble ?? problem}</Notice>}
         {waiting.map((w) => (
           <Card key={w.id}>
             <Words kind="heading" accessibilityLiveRegion="polite">{w.name} is waiting</Words>
@@ -271,9 +284,9 @@ function InCall({ pass, camera, snap, onStopped, onLeave, onHost }: {
         {ending && (
           <Card>
             <Words kind="heading">Leave the session?</Words>
-            <Button label="Leave" tone={isHost ? "navy" : "danger"} onPress={onLeave} />
-            {isHost && <Button label="End it for everyone" tone="danger" onPress={() => void onHost({ do: "end" }).then(onLeave)} />}
-            <Button label="Stay" tone="plain" onPress={() => setEnding(false)} />
+            <Button label="Leave" tone={isHost ? "navy" : "danger"} disabled={closing} onPress={onLeave} />
+            {isHost && <Button label="End it for everyone" tone="danger" busy={closing} onPress={end} />}
+            <Button label="Stay" tone="plain" disabled={closing} onPress={() => setEnding(false)} />
           </Card>
         )}
       </View>

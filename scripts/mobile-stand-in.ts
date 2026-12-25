@@ -1,5 +1,6 @@
 import "../src/lib/mobile/testing/swap";
 import { createServer } from "node:http";
+import { eq } from "drizzle-orm";
 import { answer } from "../src/lib/mobile/testing/call";
 import { appWorld, stock } from "../src/lib/mobile/testing/world";
 
@@ -32,7 +33,18 @@ async function main() {
   await w.book(w.hazel.id, w.cara.id, 5);
   await w.book(w.hazel.id, w.cara.id, 7 * 24 * 60);
   await w.book(w.rowan.id, w.dan.id, 5);
-  await w.db.insert(w.schema.enquiries).values({ reference: "ENQ-0001", name: "Made up", email: "made.up@elsewhere.test", message: "Pretend enquiry" });
+  await w.book(w.hazel.id, w.dan.id, -26 * 60);
+  await w.db.insert(w.schema.enquiries).values([
+    { reference: "TS-AAAAAA", name: "Made Up", email: "made.up@elsewhere.test", message: "Pretend enquiry" },
+    { reference: "TS-BBBBBB", category: "callback", name: "Pretend Caller", email: "caller@elsewhere.test", phone: "07700 900123", preferredTimes: "After six", confirmedAdult: true },
+  ]);
+  await w.db.insert(w.schema.riskFlags).values({ clientId: w.dan.id, summary: "Made up", raisedBy: w.hazel.id });
+  await w.db
+    .update(w.schema.clients)
+    .set({ phone: "+44 7700 900111", emergencyContactStatus: "provided", emergencyContactName: "Made Up Friend", emergencyContactRelationship: "Friend", emergencyContactPhone: "+44 7700 900456", emergencyContactMethod: "phone", emergencyContactInformed: true })
+    .where(eq(w.schema.clients.id, w.cara.id));
+  // Rowan can change everyone's hours.
+  await w.db.update(w.schema.users).set({ role: "admin" }).where(eq(w.schema.users.id, w.rowan.id));
 
   createServer(async (req, res) => {
     if (req.url?.startsWith("/stand-in/checkout/")) return void res.writeHead(200, { "Content-Type": "text/html" }).end(CHECKOUT);

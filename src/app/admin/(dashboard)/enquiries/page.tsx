@@ -1,12 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { desc, eq, inArray } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
-import { getDb } from "@/db";
-import { enquiries, users } from "@/db/schema";
-import { requireCapability } from "@/lib/guard";
+import { listEnquiries } from "@/lib/queries/staff-enquiries";
 import { Section, Empty } from "@/components/admin/RecordUI";
-import { OPEN_STATUSES, categoryLabel, statusLabel } from "@/lib/enquiry-rules";
+import { categoryLabel, statusLabel } from "@/lib/enquiry-rules";
 import { PageHeader, Tabs } from "@/components/admin/ui";
 
 export const metadata: Metadata = { title: "Enquiries", robots: { index: false, follow: false } };
@@ -27,27 +23,8 @@ const STATUS_COLOUR: Record<string, string> = {
  * page is logged, like every other confidential list.
  */
 export default async function EnquiriesPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  await requireCapability("enquiry:manage", { entity: "enquiries", action: "view", detail: "viewed the enquiry queue" });
   const showAll = (await searchParams).show === "all";
-
-  const assignee = alias(users, "assignee");
-  const rows = await getDb()
-    .select({
-      id: enquiries.id,
-      reference: enquiries.reference,
-      category: enquiries.category,
-      name: enquiries.name,
-      status: enquiries.status,
-      createdAt: enquiries.createdAt,
-      clientId: enquiries.clientId,
-      assigneeName: assignee.displayName,
-      assigneeEmail: assignee.email,
-    })
-    .from(enquiries)
-    .leftJoin(assignee, eq(assignee.id, enquiries.assignedTo))
-    .where(showAll ? undefined : inArray(enquiries.status, [...OPEN_STATUSES]))
-    .orderBy(desc(enquiries.createdAt))
-    .limit(200);
+  const rows = await listEnquiries(showAll);
 
   return (
     <div className="adm-page">

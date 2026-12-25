@@ -3,25 +3,15 @@ import { providerLabel } from "@/lib/meet/rules";
 import { hasRoom, thrivMeetConfigured } from "@/lib/meet/server";
 import Link from "next/link";
 import { kindLabel } from "@/lib/allocation";
-import { and, desc, eq, gte, lt, ne, or, type SQL } from "drizzle-orm";
-import { getDb } from "@/db";
-import { appointments, clients } from "@/db/schema";
 import { requireCapability } from "@/lib/guard";
 import { Section, Empty } from "@/components/admin/RecordUI";
 import { StatusButtons, MeetingRoomForm, ReassignForm, ReturnSessionButton } from "@/components/admin/AppointmentActions";
-import { getActiveStaff } from "@/lib/queries/availability";
-import { Badge, PageHeader, TableWrap, Tabs, type Tone } from "@/components/admin/ui";
-import { clock, dayHeading, LDN, ukDate, ukWeek } from "@/lib/dashboard";
+import { getDiary } from "@/lib/queries/staff-diary";
+import { Badge, PageHeader, TableWrap, Tabs } from "@/components/admin/ui";
+import { APPOINTMENT_STATUS } from "@/lib/staff-words";
+import { clock, dayHeading, LDN, ukDate } from "@/lib/dashboard";
 
 export const metadata: Metadata = { title: "Appointments", robots: { index: false, follow: false } };
-
-const STATUS: Record<string, { label: string; tone: Tone }> = {
-  scheduled: { label: "Booked", tone: "info" },
-  completed: { label: "Attended", tone: "ok" },
-  no_show: { label: "No-show", tone: "warn" },
-  cancelled_by_client: { label: "Cancelled by client", tone: "neutral" },
-  cancelled_by_service: { label: "Cancelled by us", tone: "neutral" },
-};
 
 export default async function AppointmentsPage({
   searchParams,
@@ -34,79 +24,18 @@ export default async function AppointmentsPage({
     detail: "viewed appointments",
   });
 
-  const db = getDb();
   const sp = await searchParams;
   const mine = sp.view === "mine";
   const weekView = sp.layout === "week";
   const offset = Math.max(-104, Math.min(104, Number.parseInt(sp.week ?? "0", 10) || 0));
-  const staff = await getActiveStaff();
-  const nameOf = new Map(staff.map((s) => [s.id, s.name]));
-  const withWhom = (id: string) => (id === actor.userId ? "you" : (nameOf.get(id) ?? "a former colleague"));
-
-  const base = {
-    id: appointments.id,
-    startsAt: appointments.startsAt,
-    endsAt: appointments.endsAt,
-    status: appointments.status,
-    kind: appointments.kind,
-    provider: appointments.provider,
-    meetingLinkEncrypted: appointments.meetingLinkEncrypted,
-    chargedToPackage: appointments.chargedToPackage,
-    practitionerId: appointments.practitionerId,
-    clientId: clients.id,
-    clientName: clients.preferredName,
-  };
-
-  // Split in SQL rather than filtering in render: a server component should
-  // not branch on a clock reading taken mid-render.
+  // Split in the query rather than in render: a server component should not
+  // branch on a clock reading taken mid-render.
   const cutoff = new Date();
-  const week = ukWeek(cutoff, offset);
-  const scope = (where: SQL | undefined) =>
-    mine ? and(eq(appointments.practitionerId, actor.userId), where) : where;
-
-  const [upcoming, past, inWeek] = await Promise.all([
-    db
-      .select(base)
-      .from(appointments)
-      .leftJoin(clients, eq(clients.id, appointments.clientId))
-      .where(scope(and(eq(appointments.status, "scheduled"), gte(appointments.startsAt, cutoff))))
-      .orderBy(appointments.startsAt)
-      .limit(100),
-    db
-      .select(base)
-      .from(appointments)
-      .leftJoin(clients, eq(clients.id, appointments.clientId))
-      // A time still being paid for is neither booked nor closed.
-      .where(
-        scope(
-          and(
-            ne(appointments.status, "pending_payment"),
-            or(ne(appointments.status, "scheduled"), lt(appointments.startsAt, cutoff))
-          )
-        )
-      )
-      .orderBy(desc(appointments.startsAt))
-      .limit(100),
-    weekView
-      ? db
-          .select(base)
-          .from(appointments)
-          .leftJoin(clients, eq(clients.id, appointments.clientId))
-          .where(
-            scope(
-              and(
-                gte(appointments.startsAt, week.from),
-                lt(appointments.startsAt, week.to),
-                ne(appointments.status, "pending_payment")
-              )
-            )
-          )
-          .orderBy(appointments.startsAt)
-      : Promise.resolve([]),
-  ]);
-  // Ended but never marked: these get the buttons, the rest are history.
-  const toClose = past.filter((a) => a.status === "scheduled").reverse();
-  const closed = past.filter((a) => a.status !== "scheduled");
+  const { staff, withWhom, upcoming, days, week, inWeek, toClose, closed } = await getDiary(actor, {
+    now: cutoff,
+    mine,
+    weekOffset: weekView ? offset : undefined,
+  });
 
   const href = (o: { mine?: boolean; week?: boolean; offset?: number }) => {
     const q = new URLSearchParams();
@@ -119,15 +48,6 @@ export default async function AppointmentsPage({
     const s = q.toString();
     return s ? `/admin/appointments?${s}` : "/admin/appointments";
   };
-
-  // Upcoming, grouped by UK calendar day.
-  const days: { date: string; items: typeof upcoming }[] = [];
-  for (const a of upcoming) {
-    const date = ukDate(a.startsAt);
-    const last = days.at(-1);
-    if (last?.date === date) last.items.push(a);
-    else days.push({ date, items: [a] });
-  }
 
   return (
     <div className="adm-page">
@@ -238,7 +158,7 @@ export default async function AppointmentsPage({
                         <span>{a.clientName ?? "Unknown client"}</span>
                         <small>
                           {kindLabel(a.kind)} · {withWhom(a.practitionerId)}
-                          {a.status !== "scheduled" && ` · ${STATUS[a.status]?.label ?? a.status}`}
+                          {a.status !== "scheduled" && ` · ${APPOINTMENT_STATUS[a.status]?.label ?? a.status}`}
                         </small>
                       </Link>
                     ))
@@ -325,7 +245,7 @@ export default async function AppointmentsPage({
                     <td data-label="Session">{kindLabel(a.kind)}</td>
                     <td data-label="With">{withWhom(a.practitionerId)}</td>
                     <td data-label="Outcome">
-                      <Badge tone={STATUS[a.status]?.tone ?? "neutral"}>{STATUS[a.status]?.label ?? a.status.replace(/_/g, " ")}</Badge>
+                      <Badge tone={APPOINTMENT_STATUS[a.status]?.tone ?? "neutral"}>{APPOINTMENT_STATUS[a.status]?.label ?? a.status.replace(/_/g, " ")}</Badge>
                       {a.chargedToPackage && (
                         <span style={{ display: "block", marginTop: 4, fontSize: 12, color: "var(--navy-soft)" }}>counted as used</span>
                       )}

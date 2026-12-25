@@ -525,6 +525,14 @@ function isState(v: unknown): v is BookingState {
   return !!v && typeof v === "object" && "status" in v && "message" in v;
 }
 
+/** "18:30", as a time input sends it. */
+const isTime = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+/** A day that exists: "2026-02-30" is not one. */
+const isDate = (v: string) => {
+  const d = new Date(`${v}T12:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
+};
+
 /** Add a weekly availability window. */
 export async function addAvailabilityRule(
   _prev: BookingState,
@@ -537,7 +545,7 @@ export async function addAvailabilityRule(
   if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
     return { status: "error", message: "Please choose a day." };
   }
-  if (!startTime || !endTime || endTime <= startTime) {
+  if (!isTime(startTime) || !isTime(endTime) || endTime <= startTime) {
     return { status: "error", message: "The end time must be after the start time." };
   }
 
@@ -605,7 +613,8 @@ export async function addAvailabilityException(
   const startTime = str(formData, "startTime");
   const endTime = str(formData, "endTime");
 
-  if (!date) return { status: "error", message: "Please choose a date." };
+  if (!isDate(date)) return { status: "error", message: "Please choose a date." };
+  if ([startTime, endTime].some((t) => t && !isTime(t))) return { status: "error", message: "Please check the times." };
   if (open && (!startTime || !endTime)) {
     return { status: "error", message: "Please give the hours you're opening." };
   }

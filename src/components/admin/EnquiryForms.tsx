@@ -10,7 +10,7 @@ import {
   setEnquiryStatus,
 } from "@/app/actions/enquiries";
 import { initialEnquiryAdminState, type EnquiryAdminState } from "@/lib/enquiry-state";
-import { QUEUE_STATUSES } from "@/lib/enquiry-rules";
+import { CONTACT_CHANNELS, QUEUE_STATUSES } from "@/lib/enquiry-rules";
 
 /** The staff controls on an enquiry record (IT handover §16.4, §19). */
 
@@ -111,10 +111,9 @@ export function ContactLogForm({ enquiryId }: { enquiryId: string }) {
       <div style={{ maxWidth: 240 }}>
         <label htmlFor="channel" style={labelStyle}>How</label>
         <select id="channel" name="channel" defaultValue="phone" style={input}>
-          <option value="phone">Phone call</option>
-          <option value="email">Email</option>
-          <option value="whatsapp">WhatsApp</option>
-          <option value="other">Other</option>
+          {Object.entries(CONTACT_CHANNELS).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
         </select>
       </div>
       <div>

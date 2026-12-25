@@ -1,16 +1,11 @@
 import type { Metadata } from "next";
 import { providerLabel } from "@/lib/meet/rules";
 import { hasRoom, thrivMeetConfigured } from "@/lib/meet/server";
-import { eq } from "drizzle-orm";
-import { getDb } from "@/db";
-import { practitionerSettings } from "@/db/schema";
-import { can } from "@/lib/authz";
-import { requireCapability } from "@/lib/guard";
-import { getActiveStaff, getAvailability, getBookableSlots } from "@/lib/queries/availability";
+import { getStaffAvailability } from "@/lib/queries/staff-availability";
 import { Section, Empty } from "@/components/admin/RecordUI";
 import { PageHeader, Tabs } from "@/components/admin/ui";
 import { blockPosition, DAY_NAMES, hourMarks, shortDate, trackRange, WEEK_ORDER } from "@/lib/availability-view";
-import { clock, dayHeading, ukDate } from "@/lib/dashboard";
+import { clock, dayHeading } from "@/lib/dashboard";
 import {
   AddRuleForm,
   BlockDateForm,
@@ -27,51 +22,10 @@ export default async function AvailabilityPage({
 }: {
   searchParams: Promise<{ practitioner?: string }>;
 }) {
-  const actor = await requireCapability("availability:manage", {
-    entity: "availability_rules",
-    action: "view",
-    detail: "viewed availability",
-  });
-
-  // The owner and admins manage everyone's calendar; a practitioner their own.
-  const manageAny = can(actor, "availability:manage:any");
-  const staff = manageAny ? await getActiveStaff() : [];
-  const { practitioner: requested } = await searchParams;
-  const subject = staff.find((s) => s.id === requested) ?? null;
-  const ownerId = subject?.id ?? actor.userId;
-  const forOther = ownerId !== actor.userId ? ownerId : undefined;
-
-  if (forOther) {
-    await requireCapability("availability:manage:any", {
-      entity: "availability_rules",
-      action: "view",
-      detail: `viewed availability (for ${forOther})`,
-    });
-  }
-
-  const [{ rules, exceptions }, slots, [settings]] = await Promise.all([
-    getAvailability(ownerId),
-    getBookableSlots({ practitionerId: ownerId, days: 14 }),
-    getDb().select().from(practitionerSettings).where(eq(practitionerSettings.userId, ownerId)).limit(1),
-  ]);
-  // Past dates no longer affect anything, so only today onwards is listed.
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
-  const current = exceptions.filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date));
-  const extraHours = current.filter((e) => !e.blocked);
-  const blocked = current.filter((e) => e.blocked);
-  const whose = subject && forOther ? `${subject.name}'s` : "Your";
-
-  const room = { provider: settings?.defaultProvider ?? "external_link", meetingLinkEncrypted: settings?.defaultMeetingLinkEncrypted ?? null };
-
-  // The next 14 days' slots, one row per day.
   const now = new Date();
-  const slotDays: { date: string; times: Date[] }[] = [];
-  for (const slot of slots) {
-    const date = ukDate(slot.startsAt);
-    const last = slotDays.at(-1);
-    if (last?.date === date) last.times.push(slot.startsAt);
-    else slotDays.push({ date, times: [slot.startsAt] });
-  }
+  const { practitioner } = await searchParams;
+  // Checks and logs the access.
+  const { actor, staff, ownerId, forOther, whose, rules, extraHours, blocked, slotCount, slotDays, room } = await getStaffAvailability(practitioner, now);
 
   return (
     <div className="adm-page adm-page--narrow">
@@ -85,7 +39,7 @@ export default async function AvailabilityPage({
         }
       />
 
-      {manageAny && staff.length > 1 && (
+      {staff.length > 1 && (
         <div style={{ marginBottom: 24 }}>
           <Tabs
             label="Practitioner"
@@ -126,8 +80,8 @@ export default async function AvailabilityPage({
         <ExceptionList entries={blocked} empty="Nothing blocked." />
       </Section>
 
-      <Section title="Next 14 days" subtitle={`${slots.length} bookable slot${slots.length === 1 ? "" : "s"} — what clients can choose from`}>
-        {slots.length === 0 ? (
+      <Section title="Next 14 days" subtitle={`${slotCount} bookable slot${slotCount === 1 ? "" : "s"} — what clients can choose from`}>
+        {slotCount === 0 ? (
           <Empty>No bookable slots. Check the weekly pattern, extra hours and blocked time.</Empty>
         ) : (
           <dl className="adm-slotdays">

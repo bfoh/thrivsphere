@@ -11,6 +11,8 @@ type Message = {
   sentAt: Date | string;
   readAt: Date | string | null;
   fromMe: boolean;
+  /** Set when another member of staff wrote it. */
+  colleague?: string | null;
 };
 
 const dt = (v: Date | string) =>
@@ -52,7 +54,7 @@ export function MessageThread({
             <div
               key={m.id}
               style={{
-                alignSelf: m.fromMe ? "flex-end" : "flex-start",
+                alignSelf: m.fromMe || m.colleague ? "flex-end" : "flex-start",
                 maxWidth: "78%",
                 padding: "11px 15px",
                 borderRadius: 14,
@@ -66,6 +68,7 @@ export function MessageThread({
                 {m.body}
               </p>
               <p style={{ margin: "6px 0 0", fontSize: 11, opacity: 0.75 }}>
+                {m.colleague ? `${m.colleague} · ` : ""}
                 {dt(m.sentAt)}
                 {m.fromMe && m.readAt ? " · read" : ""}
               </p>

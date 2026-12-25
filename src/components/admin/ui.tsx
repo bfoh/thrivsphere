@@ -133,7 +133,7 @@ export const CLIENT_STATUS_TONE: Record<string, Tone> = {
   discharged: "neutral",
   declined: "danger",
 };
-export const statusText = (s: string) => (s ? s[0].toUpperCase() + s.slice(1).replace(/_/g, " ") : s);
+export { statusWords as statusText } from "@/lib/staff-words";
 
 /** A coloured status label. The words carry the meaning; colour only helps scanning. */
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) {

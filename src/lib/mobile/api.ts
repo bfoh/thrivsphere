@@ -1,6 +1,7 @@
 import "server-only";
 
-import { ForbiddenError, UnauthenticatedError, isStaff, type Actor } from "@/lib/authz";
+import { ForbiddenError, UnauthenticatedError, isStaff, type Actor, type Capability } from "@/lib/authz";
+import { requireCapability, type GuardOptions } from "@/lib/guard";
 import { getOnboardingState } from "@/lib/onboarding";
 import { rateLimited } from "@/lib/rate-limit";
 import { fromOurApp } from "@/lib/route-guard";
@@ -56,6 +57,12 @@ export async function appActor(): Promise<Actor> {
   return actor;
 }
 
+/** Staff who may do this, checked and logged as on the website. */
+export async function appStaff(capability: Capability, options: GuardOptions): Promise<Actor> {
+  await appActor();
+  return requireCapability(capability, options);
+}
+
 /** `requirePortalClient` for the app: a client who has finished registering. */
 export async function appClient() {
   const actor = await appActor();
@@ -98,6 +105,12 @@ export async function sent(request: Request): Promise<Record<string, unknown>> {
   } catch {
     // Said below.
   }
+  throw new Problem(400, "invalid", "Something went wrong. Please try again.");
+}
+
+/** One of several things a screen can do, named in `what`. */
+export function oneOf<T>(options: Record<string, T>, what: unknown): T {
+  if (typeof what === "string" && Object.hasOwn(options, what)) return options[what];
   throw new Problem(400, "invalid", "Something went wrong. Please try again.");
 }
 

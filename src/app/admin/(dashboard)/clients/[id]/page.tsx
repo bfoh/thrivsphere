@@ -33,7 +33,7 @@ import { ConcessionForm, EndDiscountButton, FreeSessionsForm } from "@/component
 import { getActiveConcession, listClientDiscountHistory, planPrices } from "@/lib/queries/discounts";
 import { describeDiscount, penceLabel, reasonLabel } from "@/lib/discounts";
 import { maySeeEmergencyContact } from "@/lib/queries/emergency-contact";
-import { answerLabel, contactLines, methodLabel } from "@/lib/emergency-contact";
+import { STAFF_LIMITS, answerLabel, contactLines, methodLabel } from "@/lib/emergency-contact";
 import { recordAudit } from "@/lib/audit";
 import { Badge, CLIENT_STATUS_TONE, statusText, type Tone } from "@/components/admin/ui";
 import { RecordNav } from "@/components/admin/RecordNav";
@@ -393,8 +393,7 @@ export default async function ClientRecordPage({
                 />
               </div>
               <p style={{ margin: "12px 0 0", fontSize: 12.5, lineHeight: 1.55, color: "var(--navy-soft)" }}>
-                Only for a serious concern for the client&apos;s immediate safety, where appropriate and lawful; never
-                routine updates. Record any contact in a Safeguarding Incident / Concern Record.
+                {STAFF_LIMITS}
                 {client.emergencyContactUpdatedAt ? ` Updated ${dt(client.emergencyContactUpdatedAt)}.` : ""}
               </p>
             </>

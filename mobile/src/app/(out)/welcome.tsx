@@ -23,7 +23,7 @@ export default function Welcome() {
       {STAND_IN && (
         <View style={{ gap: 8, marginTop: 20 }}>
           <Words kind="small" style={{ textAlign: "center" }}>Development: made-up people</Words>
-          {["cara", "nia", "hazel", "sol"].map((n) => <Button key={n} tone="plain" label={`Be ${n}`} onPress={() => pretend?.(n)} />)}
+          {["cara", "nia", "hazel", "rowan", "sol"].map((n) => <Button key={n} tone="plain" label={`Be ${n}`} onPress={() => pretend?.(n)} />)}
         </View>
       )}
     </Page>

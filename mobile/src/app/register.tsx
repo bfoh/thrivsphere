@@ -6,7 +6,7 @@ import { useSend, type Answer } from "@/lib/send";
 import { colour } from "@/lib/theme";
 import { NOT_CRISIS } from "@/lib/help";
 import { SignOut } from "@/ui/Account";
-import { Check, DateOfBirth, openPage } from "@/ui/forms";
+import { Check, DateBoxes, openPage } from "@/ui/forms";
 import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
 type Step = "age" | "intake" | "consent";
@@ -59,7 +59,7 @@ function Age({ go, busy, message, errors }: Props) {
   return (
     <Card style={{ gap: 18 }}>
       <Field label="What should we call you?" hint="First name is fine." value={preferredName} onChangeText={setName} error={errors.preferredName} autoComplete="given-name" maxLength={80} />
-      <DateOfBirth label="Date of birth" set={setBorn} error={errors.dateOfBirth} />
+      <DateBoxes label="Date of birth" set={setBorn} error={errors.dateOfBirth} />
       <Words kind="small">We ask because ThriveSphere is only able to support adults aged 18 and over.</Words>
       <Check label="I confirm I am aged 18 or over." on={confirmAdult} set={setAdult} error={errors.confirmAdult} />
       {message && <Notice>{message}</Notice>}

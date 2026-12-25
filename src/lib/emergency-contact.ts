@@ -24,6 +24,10 @@ export const NOT_ENTITLED =
 export const LIMITS =
   "We would normally only contact them if there is a serious concern for your safety, or where it is lawful and necessary. We will not give them routine updates about your sessions.";
 
+/** The same limits, as staff are reminded of them beside the details. */
+export const STAFF_LIMITS =
+  "Only for a serious concern for the client's immediate safety, where appropriate and lawful; never routine updates. Record any contact in a Safeguarding Incident / Concern Record.";
+
 /** §15.2, word for word. */
 export const INFORMED_ACK =
   "I have informed this person, where practicable, that I have provided their details as an emergency contact.";

@@ -1,31 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
-import { getDb } from "@/db";
-import { enquiries, enquiryEvents, leadAttributions, users } from "@/db/schema";
 import { describeAttribution } from "@/lib/attribution";
-import { requireCapability } from "@/lib/guard";
 import { Section, Field, Empty } from "@/components/admin/RecordUI";
 import { BackLink } from "@/components/admin/BackLink";
 import { AssignForm, BookingLinkForm, ContactLogForm, NoteForm, StatusForm } from "@/components/admin/EnquiryForms";
-import { categoryLabel, contactMethodLabel, statusLabel } from "@/lib/enquiry-rules";
-import { getActiveStaff, getBookablePractitioners } from "@/lib/queries/availability";
+import { EVENT_LABEL, categoryLabel, contactMethodLabel, statusLabel } from "@/lib/enquiry-rules";
+import { getEnquiry } from "@/lib/queries/staff-enquiries";
 
 export const metadata: Metadata = { title: "Enquiry", robots: { index: false, follow: false } };
 
 const dt = (v: Date) =>
   v.toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-
-const EVENT_LABEL: Record<string, string> = {
-  received: "Received",
-  status: "Status",
-  assigned: "Assignment",
-  note: "Note",
-  contact: "Contact",
-  booking_link: "Booking link",
-  linked: "Client record",
-};
 
 /**
  * One enquiry: what they sent, who has it, and everything done about it
@@ -35,32 +21,9 @@ export default async function EnquiryPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  await requireCapability("enquiry:manage", { entity: "enquiries", entityId: id, action: "view", detail: "opened an enquiry" });
-
-  const db = getDb();
-  const [[enquiry], history, staff, bookable, [attribution]] = await Promise.all([
-    db.select().from(enquiries).where(eq(enquiries.id, id)).limit(1),
-    db
-      .select({
-        id: enquiryEvents.id,
-        kind: enquiryEvents.kind,
-        detail: enquiryEvents.detail,
-        createdAt: enquiryEvents.createdAt,
-        actorName: users.displayName,
-        actorEmail: users.email,
-      })
-      .from(enquiryEvents)
-      .leftJoin(users, eq(users.id, enquiryEvents.actorId))
-      .where(eq(enquiryEvents.enquiryId, id))
-      .orderBy(asc(enquiryEvents.createdAt)),
-    getActiveStaff(),
-    getBookablePractitioners(),
-    db.select().from(leadAttributions).where(eq(leadAttributions.enquiryId, id)).limit(1),
-  ]);
-  if (!enquiry) notFound();
-
-  const callback = enquiry.category === "callback";
-  const practitioners = bookable.filter((p) => p.displayName).map((p) => ({ id: p.id, name: p.displayName! }));
+  const found = await getEnquiry(id);
+  if (!found) notFound();
+  const { enquiry, history, attribution, callback, bookable, staff, practitioners } = found;
 
   return (
     <div className="adm-page adm-page--narrow">
@@ -104,9 +67,9 @@ export default async function EnquiryPage({ params }: { params: Promise<{ id: st
       <Section title="Handling" subtitle="Status changes, assignment and booking links are added to the history below">
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }} className="two-col">
           <StatusForm enquiryId={enquiry.id} status={enquiry.status} />
-          <AssignForm enquiryId={enquiry.id} assignedTo={enquiry.assignedTo} staff={staff.map((s) => ({ id: s.id, name: s.name }))} />
+          <AssignForm enquiryId={enquiry.id} assignedTo={enquiry.assignedTo} staff={staff} />
         </div>
-        {(callback || enquiry.category === "individual") && (
+        {bookable && (
           <div style={{ marginTop: 20, paddingTop: 18, borderTop: "1px solid var(--a-line)" }}>
             <p style={{ margin: "0 0 10px", fontSize: 13.5, lineHeight: 1.55, color: "var(--ink)" }}>
               Once you have spoken, send them the link to book and pay for their Initial Wellbeing

@@ -1,5 +1,8 @@
-import { AppTabs } from "@/ui/Tabs";
+import { Stack } from "expo-router";
+import { colour } from "@/lib/theme";
+
+export const unstable_settings = { anchor: "(tabs)" };
 
 export default function StaffLayout() {
-  return <AppTabs tabs={[{ name: "today", title: "Today", icon: "calendar" }, { name: "staff-account", title: "Account", icon: "user" }]} />;
+  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colour.warmWhite } }} />;
 }

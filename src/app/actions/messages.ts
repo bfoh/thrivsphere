@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import { getDb } from "@/db";
-import { clients, secureMessages } from "@/db/schema";
+import { clients, secureMessages, users } from "@/db/schema";
 import { getCurrentActor } from "@/lib/session";
 import { recordAudit } from "@/lib/audit";
 import { canAccessClient, isStaff } from "@/lib/authz";
@@ -114,10 +114,18 @@ export async function sendSecureMessage(
   return { status: "ok", message: "Message sent." };
 }
 
-/** Mark the other party's messages in a conversation as read. */
+const clientSide = async (clientId: string) =>
+  (await getDb().select({ userId: clients.userId }).from(clients).where(eq(clients.id, clientId)).limit(1))[0]?.userId ?? null;
+
+/**
+ * Mark the other party's messages in a conversation as read. For staff that is
+ * the client's only: a colleague's message is unread until the client reads it.
+ */
 export async function markMessagesRead(clientId: string): Promise<void> {
   const actor = await getCurrentActor();
   if (!actor || !canAccessClient(actor, clientId)) return;
+  const theirs = isStaff(actor) ? await clientSide(clientId) : null;
+  if (isStaff(actor) && !theirs) return;
 
   await getDb()
     .update(secureMessages)
@@ -125,7 +133,7 @@ export async function markMessagesRead(clientId: string): Promise<void> {
     .where(
       and(
         eq(secureMessages.clientId, clientId),
-        ne(secureMessages.senderId, actor.userId),
+        theirs ? eq(secureMessages.senderId, theirs) : ne(secureMessages.senderId, actor.userId),
         isNull(secureMessages.readAt)
       )
     );
@@ -137,8 +145,16 @@ export async function getConversation(clientId: string) {
 
   const db = getDb();
   const rows = await db
-    .select()
+    .select({
+      id: secureMessages.id,
+      body: secureMessages.body,
+      sentAt: secureMessages.sentAt,
+      readAt: secureMessages.readAt,
+      senderId: secureMessages.senderId,
+      senderName: users.displayName,
+    })
     .from(secureMessages)
+    .leftJoin(users, eq(users.id, secureMessages.senderId))
     .where(eq(secureMessages.clientId, clientId))
     .orderBy(secureMessages.sentAt);
 
@@ -150,13 +166,15 @@ export async function getConversation(clientId: string) {
     detail: "opened a secure conversation",
   });
 
+  const theirs = isStaff(actor) ? await clientSide(clientId) : null;
   return rows.map((m) => ({
     id: m.id,
     body: m.body,
     sentAt: m.sentAt,
     readAt: m.readAt,
     fromMe: m.senderId === actor.userId,
-    fromStaff: isStaff(actor) ? m.senderId === actor.userId : m.senderId !== actor.userId,
+    // For staff: which colleague wrote it, so their words are never taken for the client's.
+    colleague: isStaff(actor) && m.senderId !== actor.userId && m.senderId !== theirs ? (m.senderName ?? "A colleague") : null,
   }));
 }
 

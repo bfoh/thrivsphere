@@ -9,7 +9,7 @@ import { ForbiddenError, STAFF_ROLES, UnauthenticatedError, type Actor } from "@
 import { sendEmail } from "@/lib/email";
 import { bookingLinkEmail } from "@/lib/email-templates";
 import { getInitialConsultationPrice } from "@/lib/queries/catalogue";
-import { isQueueStatus, statusLabel } from "@/lib/enquiry-rules";
+import { CONTACT_CHANNELS, isQueueStatus, statusLabel } from "@/lib/enquiry-rules";
 import type { EnquiryAdminState } from "@/lib/enquiry-state";
 
 /**
@@ -139,13 +139,6 @@ export async function addEnquiryNote(_prev: EnquiryAdminState, fd: FormData): Pr
   refresh(id);
   return { status: "ok", message: "Note added." };
 }
-
-const CONTACT_CHANNELS: Record<string, string> = {
-  phone: "Phone call",
-  email: "Email",
-  whatsapp: "WhatsApp",
-  other: "Other",
-};
 
 /** Record a call or message, and how it went (§16.4: "log date and outcome"). */
 export async function logEnquiryContact(_prev: EnquiryAdminState, fd: FormData): Promise<EnquiryAdminState> {

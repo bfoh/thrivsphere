@@ -5,6 +5,7 @@ import { SITE } from "@/lib/config";
 import { colour, font, round } from "@/lib/theme";
 import { Icon, type IconName } from "./Icon";
 import { Words } from "./kit";
+import { Tag } from "./Tag";
 
 export const openPage = (path: string) => void openBrowserAsync(`${SITE}${path}`);
 
@@ -70,8 +71,8 @@ export function Rating({ label, hint, low, high, value, set, error }: { label: s
   );
 }
 
-/** Day, month and year as three short boxes: quicker than turning a calendar back to 1985. */
-export function DateOfBirth({ label, set, error }: { label: string; set: (iso: string) => void; error?: string }) {
+/** Day, month and year as three short boxes: quicker than turning a calendar to a day that is far away. */
+export function DateBoxes({ label, set, error }: { label: string; set: (iso: string) => void; error?: string }) {
   const [parts, setParts] = React.useState(["", "", ""]);
   const boxes = React.useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
   const change = (i: number, v: string) => {
@@ -106,14 +107,43 @@ export function DateOfBirth({ label, set, error }: { label: string; set: (iso: s
   );
 }
 
-/** A line that opens another screen. */
-export function Row({ icon, label, note, press, outside = false }: { icon?: IconName; label: string; note?: string; press: () => void; outside?: boolean }) {
+const HALF_HOURS = Array.from({ length: 33 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+
+/** A time of day on the half hour, 06:00 to 22:00, along one line that slides. */
+export function TimeOfDay({ label, value, set }: { label: string; value: string; set: (v: string) => void }) {
+  const line = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const placed = React.useRef(false);
   return (
-    <Pressable accessibilityRole={outside ? "link" : "button"} accessibilityLabel={note ? `${label}. ${note}` : label} accessibilityHint={outside ? "Opens thrivsphere.org" : undefined} onPress={press} style={({ pressed }) => [form.link, pressed && { opacity: 0.55 }]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ gap: 7 }}>
+      <Words kind="label">{label}</Words>
+      <ScrollView ref={line} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -18 }} contentContainerStyle={{ paddingHorizontal: 18, gap: 8 }}>
+        {HALF_HOURS.map((t) => (
+          <View
+            key={t}
+            onLayout={(e) => {
+              // Starts with the chosen time in view, then stays where it is put.
+              if (t !== value || placed.current) return;
+              placed.current = true;
+              line.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 70), animated: false });
+            }}
+          >
+            <Chip label={t} on={t === value} press={() => set(t)} />
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+/** A line that opens another screen. */
+export function Row({ icon, label, note, press, outside = false, tag, look = "look" }: { icon?: IconName; label: string; note?: string; press: () => void; outside?: boolean; tag?: string | false | null; look?: "look" | "danger" }) {
+  return (
+    <Pressable accessibilityRole={outside ? "link" : "button"} accessibilityLabel={[label, tag, note].filter(Boolean).join(". ")} accessibilityHint={outside ? "Opens thrivsphere.org" : undefined} onPress={press} style={({ pressed }) => [form.link, pressed && { opacity: 0.55 }]}>
       {icon && <Icon name={icon} color={colour.link} />}
       <View style={{ flex: 1 }}>
         <Words kind="label" style={{ fontSize: 15.5, lineHeight: 22 }}>{label}</Words>
         {note && <Words kind="small">{note}</Words>}
+        {tag && <Tag tone={look}>{tag}</Tag>}
       </View>
       <Icon name={outside ? "out" : "next"} size={18} color={colour.navySoft} />
     </Pressable>

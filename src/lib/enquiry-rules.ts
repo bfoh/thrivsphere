@@ -45,6 +45,25 @@ export function isQueueStatus(v: string): v is QueueStatus {
   return QUEUE_STATUSES.some((s) => s.value === v);
 }
 
+/** The kinds of line in an enquiry's history. */
+export const EVENT_LABEL: Record<string, string> = {
+  received: "Received",
+  status: "Status",
+  assigned: "Assignment",
+  note: "Note",
+  contact: "Contact",
+  booking_link: "Booking link",
+  linked: "Client record",
+};
+
+/** How staff were in touch with an enquirer. */
+export const CONTACT_CHANNELS: Record<string, string> = {
+  phone: "Phone call",
+  email: "Email",
+  whatsapp: "WhatsApp",
+  other: "Other",
+};
+
 /** Still waiting on ThriveSphere: what the queue shows first. */
 export const OPEN_STATUSES = ["new", "in_progress", "awaiting_client"] as const;
 
