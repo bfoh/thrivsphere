@@ -38,7 +38,7 @@
       ["expo-notifications", { "icon": "./assets/android-icon-monochrome.png", "color": "#1f3a5f", "defaultChannel": "notices" }],
       "expo-status-bar",
       ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 150, "backgroundColor": "#faf9f6" }],
-      ["expo-local-authentication", { "faceIDPermission": "ThriveSphere uses Face ID so that only you can open your account on this phone." }],
+      ["expo-local-authentication", { "faceIDPermission": "ThriveSphere uses Face ID so that only you can open your account on this device." }],
       "@livekit/react-native-expo-plugin",
       [
         "@config-plugins/react-native-webrtc",

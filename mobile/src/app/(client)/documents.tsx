@@ -1,3 +1,4 @@
+import { DEVICE } from "@/lib/device";
 import { useOpenFile } from "@/lib/files";
 import { useLoad } from "@/lib/load";
 import { Row } from "@/ui/forms";
@@ -23,7 +24,7 @@ export default function Documents() {
               return <Row key={d.id} icon="file" label={d.name} note={files.opening === path ? "Opening…" : d.line} press={() => void files.open(path, d.name, d.type)} />;
             })}
           </Card>
-          <Words kind="small">A document may open in another app on your phone, and that app may keep a copy. ThriveSphere doesn't.</Words>
+          <Words kind="small">A document may open in another app on your {DEVICE}, and that app may keep a copy. ThriveSphere doesn't.</Words>
         </>
       )}
     </Page>

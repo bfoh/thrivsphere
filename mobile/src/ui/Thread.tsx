@@ -93,23 +93,25 @@ export function Thread({ path, title, intro, none, placeholder, back = false }: 
           );
         })}
       </ScrollView>
-      <View style={{ borderTopWidth: 1, borderTopColor: colour.line, backgroundColor: colour.white, padding: 10, paddingBottom: 10 + (back ? inset.bottom : 0), gap: 8 }}>
-        {message && <Notice>{message}</Notice>}
-        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-          <TextInput
-            accessibilityLabel="Your message"
-            placeholder={placeholder}
-            placeholderTextColor={colour.faint}
-            value={text}
-            onChangeText={setText}
-            multiline
-            maxLength={5000}
-            maxFontSizeMultiplier={2}
-            style={{ flex: 1, minHeight: 48, maxHeight: 140, borderRadius: 24, borderWidth: 1, borderColor: colour.edge, paddingHorizontal: 17, paddingVertical: 12, fontFamily: font.body, fontSize: 16, color: colour.ink }}
-          />
-          <Pressable accessibilityRole="button" accessibilityLabel="Send" accessibilityState={{ disabled: !ready, busy }} disabled={!ready} onPress={() => void go()} style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colour.gold, opacity: !ready ? 0.45 : pressed ? 0.7 : 1 })}>
-            <Icon name="send" color={colour.navy} />
-          </Pressable>
+      <View style={{ borderTopWidth: 1, borderTopColor: colour.line, backgroundColor: colour.white, padding: 10, paddingBottom: 10 + (back ? inset.bottom : 0), alignItems: "center" }}>
+        <View style={{ width: "100%", maxWidth: 600, gap: 8 }}>
+          {message && <Notice>{message}</Notice>}
+          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+            <TextInput
+              accessibilityLabel="Your message"
+              placeholder={placeholder}
+              placeholderTextColor={colour.faint}
+              value={text}
+              onChangeText={setText}
+              multiline
+              maxLength={5000}
+              maxFontSizeMultiplier={2}
+              style={{ flex: 1, minHeight: 48, maxHeight: 140, borderRadius: 24, borderWidth: 1, borderColor: colour.edge, paddingHorizontal: 17, paddingVertical: 12, fontFamily: font.body, fontSize: 16, color: colour.ink }}
+            />
+            <Pressable accessibilityRole="button" accessibilityLabel="Send" accessibilityState={{ disabled: !ready, busy }} disabled={!ready} onPress={() => void go()} style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colour.gold, opacity: !ready ? 0.45 : pressed ? 0.7 : 1 })}>
+              <Icon name="send" color={colour.navy} />
+            </Pressable>
+          </View>
         </View>
       </View>
     </KeyboardAvoidingView>

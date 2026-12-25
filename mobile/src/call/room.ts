@@ -5,6 +5,7 @@ import { AppState, Platform } from "react-native";
 import { showNotice } from "./notice";
 import { SealedManager } from "./sealed";
 import type { Pass } from "./types";
+import { DEVICE } from "@/lib/device";
 import { arrived, unopened, type Arrived } from "./unopened";
 
 /**
@@ -47,6 +48,9 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
     const room = new Room({
       adaptiveStream: { pixelDensity: "screen" },
       dynacast: true,
+      // One line for sending and one for receiving. Sharing one, as it would by itself, stops the
+      // other person's picture for good on Android the moment this person's camera comes on.
+      singlePeerConnection: false,
       videoCaptureDefaults: { resolution: VideoPresets.h540.resolution, facingMode: "user" },
       publishDefaults: { simulcast: true, videoCodec: "vp8", videoEncoding: VideoPresets.h540.encoding, dtx: true },
       ...(keys ? { encryption: { e2eeManager: new SealedManager(keys) } } : {}),
@@ -137,8 +141,8 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
       }
       look();
       // Sound first, so nobody waits in silence for a camera.
-      await room.localParticipant.setMicrophoneEnabled(true).catch(() => here && setProblem((p) => ({ ...p, mic: "Your microphone is off for this app. Turn it on in your phone's settings so you can be heard." })));
-      if (start.camera) await room.localParticipant.setCameraEnabled(true).catch(() => here && setProblem((p) => ({ ...p, camera: "Your camera is off for this app. You can turn it on in your phone's settings." })));
+      await room.localParticipant.setMicrophoneEnabled(true).catch(() => here && setProblem((p) => ({ ...p, mic: `Your microphone is off for this app. Turn it on in your ${DEVICE}'s settings so you can be heard.` })));
+      if (start.camera) await room.localParticipant.setCameraEnabled(true).catch(() => here && setProblem((p) => ({ ...p, camera: `Your camera is off for this app. You can turn it on in your ${DEVICE}'s settings.` })));
       look();
     };
     const joining = join().catch(() => void (here && stopped.current("lost")));
@@ -162,7 +166,7 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
     const me = live.current?.localParticipant;
     setProblem((p) => ({ ...p, [what]: undefined }));
     void (what === "mic" ? me?.setMicrophoneEnabled(on) : me?.setCameraEnabled(on))?.catch(() =>
-      setProblem((p) => ({ ...p, [what]: `We couldn't turn your ${what === "mic" ? "microphone" : "camera"} on. Check it is allowed in your phone's settings.` }))
+      setProblem((p) => ({ ...p, [what]: `We couldn't turn your ${what === "mic" ? "microphone" : "camera"} on. Check it is allowed in your ${DEVICE}'s settings.` }))
     );
   };
   const flip = () => {

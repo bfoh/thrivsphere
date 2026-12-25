@@ -4,6 +4,7 @@ import * as React from "react";
 import { AppState, BackHandler, Image, Keyboard, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
+import { DEVICE } from "@/lib/device";
 import { STAND_IN } from "@/lib/config";
 import { callStarted, inCall, onCallEnd } from "@/lib/in-call";
 import { useLeave } from "@/lib/leave";
@@ -141,7 +142,7 @@ function Cover({ asking, open }: { asking: boolean; open: () => void }) {
         <>
           <Image source={require("../../assets/emblem.png")} style={{ width: 92, height: 92 }} accessible={false} />
           <Words kind="title" style={{ textAlign: "center" }}>ThriveSphere is locked</Words>
-          <Words style={{ textAlign: "center" }}>Use your face, fingerprint or phone code to open it.</Words>
+          <Words style={{ textAlign: "center" }}>Use your face, fingerprint or {DEVICE} code to open it.</Words>
           <Button label="Unlock" icon="lock" busy={asking} onPress={open} style={{ alignSelf: "stretch" }} />
           {failed && <Notice>{failed}</Notice>}
           <TextButton label="Sign out" disabled={busy} onPress={() => void leave()} style={{ alignSelf: "center" }} />

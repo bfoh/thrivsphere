@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as React from "react";
 import { API } from "./config";
+import { DEVICE } from "@/lib/device";
 import { useSession } from "./session";
 
 const folder = () => new Directory(Paths.cache, "opened");
@@ -32,7 +33,7 @@ export function useOpenFile() {
       const safe = name.replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^\.+/, "").slice(-120) || "file";
       const file = await File.downloadFileAsync(`${API}${path}`, new File(d, safe), { headers: { Authorization: `Bearer ${await token(true)}` } });
       if (await file.canPreview({ mimeType })) await file.preview({ title: safe, mimeType });
-      else setError("There's no app on this phone that can open this kind of file. You can open it on thrivsphere.org instead.");
+      else setError(`There's no app on this ${DEVICE} that can open this kind of file. You can open it on thrivsphere.org instead.`);
     } catch {
       setError("We couldn't open that just now. Check your internet connection and try again.");
     }

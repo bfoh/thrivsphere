@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Linking, View } from "react-native";
+import { View } from "react-native";
 import { useLoad } from "@/lib/load";
 import { useMe } from "@/lib/me";
 import { useSend, type Answer } from "@/lib/send";
@@ -7,6 +7,7 @@ import { colour } from "@/lib/theme";
 import { NOT_CRISIS } from "@/lib/help";
 import { CloseAccount, SignOut } from "@/ui/Account";
 import { Check, DateBoxes, openPage } from "@/ui/forms";
+import { Dial } from "@/ui/Dial";
 import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
 type Step = "age" | "intake" | "consent";
@@ -123,16 +124,13 @@ function TooYoung({ title, words, options }: Refused) {
     <Page>
       <Words kind="title">{title}</Words>
       {words.map((w) => <Words key={w}>{w}</Words>)}
-      {options.map((o) => {
-        const digits = o.phone?.replace(/\D/g, "");
-        return (
-          <Card key={o.name} style={o.urgent && { borderColor: colour.danger }}>
-            <Words kind="heading">{o.name}</Words>
-            <Words>{o.detail}</Words>
-            {o.phone && <Button label={o.phone.startsWith("Text") ? o.phone : `Call ${o.phone}`} icon={o.phone.startsWith("Text") ? "message" : "phone"} tone={o.urgent ? "danger" : "navy"} onPress={() => void Linking.openURL(`${o.phone!.startsWith("Text") ? "sms" : "tel"}:${digits}`).catch(() => {})} />}
-          </Card>
-        );
-      })}
+      {options.map((o) => (
+        <Card key={o.name} style={o.urgent && { borderColor: colour.danger }}>
+          <Words kind="heading">{o.name}</Words>
+          <Words>{o.detail}</Words>
+          {o.phone && <Dial number={o.phone} tone={o.urgent ? "danger" : "navy"} />}
+        </Card>
+      ))}
       <SignOut />
       <CloseAccount />
     </Page>

@@ -1,11 +1,11 @@
 import { router, useLocalSearchParams } from "expo-router";
-import * as Linking from "expo-linking";
 import * as React from "react";
 import { View } from "react-native";
 import { useLoad } from "@/lib/load";
 import { useSend } from "@/lib/send";
 import { Ask } from "@/ui/Ask";
 import { Choice, Fact, Row } from "@/ui/forms";
+import { Dial } from "@/ui/Dial";
 import { Button, Card, Field, Notice, Page, TextButton, Waiting, Words } from "@/ui/kit";
 
 type Option = { value: string; label: string };
@@ -67,7 +67,7 @@ export default function StaffEnquiry() {
         <Fact label="Email">{e.email}</Fact>
         <Fact label="Phone">{e.phone ?? "Not given"}</Fact>
         {e.facts.map(([label, value]) => <Fact key={label} label={label}>{value}</Fact>)}
-        {e.phone && <Button label="Call them" icon="phone" tone="plain" onPress={() => void Linking.openURL(`tel:${e.phone!.replace(/[^\d+]/g, "")}`)} />}
+        {e.phone && <Dial label="Call them" number={e.phone} />}
         {e.clientId && <Row label="Client summary" press={() => router.push({ pathname: "/person/[id]", params: { id: e.clientId! } })} />}
       </Card>
 

@@ -1,9 +1,9 @@
 import { router, useLocalSearchParams } from "expo-router";
-import * as Linking from "expo-linking";
 import { View } from "react-native";
 import { useLoad } from "@/lib/load";
 import { colour } from "@/lib/theme";
 import { Fact, Row, openPage } from "@/ui/forms";
+import { Dial } from "@/ui/Dial";
 import { Button, Card, Notice, Page, Waiting, Words } from "@/ui/kit";
 
 type Person = {
@@ -22,8 +22,6 @@ type Person = {
   contactNotes: string | null;
   emergency: { hidden: true } | { answer: string } | { phone: string | null; facts: [string, string][]; limits: string };
 };
-
-const call = (phone: string) => void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, "")}`);
 
 export default function StaffPerson() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -58,7 +56,7 @@ export default function StaffPerson() {
         {c.contactNotes && <Words>{c.contactNotes}</Words>}
         <Fact label="Email">{c.email}</Fact>
         <Fact label="Phone">{c.phone ?? "Not given"}</Fact>
-        {c.phone && c.safeByPhone && <Button label="Call them" icon="phone" tone="plain" onPress={() => call(c.phone!)} />}
+        {c.phone && c.safeByPhone && <Dial label="Call them" number={c.phone} />}
       </Card>
       <Card>
         <Words kind="heading">Emergency Contact / Next of Kin</Words>
@@ -71,7 +69,7 @@ export default function StaffPerson() {
             {e.facts.map(([label, value]) => <Fact key={label} label={label}>{value}</Fact>)}
             {e.phone && <Fact label="Phone">{e.phone}</Fact>}
             <Words kind="small">{e.limits}</Words>
-            {e.phone && <Button label="Call the emergency contact" icon="phone" tone="plain" onPress={() => call(e.phone!)} />}
+            {e.phone && <Dial label="Call the emergency contact" number={e.phone} />}
           </>
         )}
       </Card>

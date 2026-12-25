@@ -1,7 +1,9 @@
 import * as React from "react";
 import { Linking, Pressable, View } from "react-native";
+import { DEVICE } from "@/lib/device";
 import { ABROAD, HELP_LINES, NOT_CRISIS, type HelpLine } from "@/lib/help";
 import { colour } from "@/lib/theme";
+import { cannotDial } from "./Dial";
 import { Icon } from "./Icon";
 import { Notice, Words } from "./kit";
 
@@ -38,7 +40,7 @@ function Line(h: HelpLine) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${h.name}, ${h.number}. ${h.note}`}
-      accessibilityHint={text ? "Opens a text message" : "Opens your phone to call"}
+      accessibilityHint={text ? "Opens a text message" : `Opens your ${DEVICE} to call`}
       onPress={() => void Linking.openURL(h.dial).then(() => setCannot(false), () => setCannot(true))}
       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: strong ? colour.navy : colour.line, backgroundColor: strong ? colour.navy : colour.white, opacity: pressed ? 0.75 : 1 })}
     >
@@ -49,7 +51,7 @@ function Line(h: HelpLine) {
       </View>
       <Icon name={text ? "message" : "phone"} color={strong ? colour.goldLight : colour.link} />
     </Pressable>
-    {cannot && <Notice>{`This device can't ${text ? "send texts" : "make calls"}. ${text ? "Text" : "Call"} ${h.number} from a phone.`}</Notice>}
+    {cannot && <Notice>{cannotDial(h.number)}</Notice>}
     </>
   );
 }
