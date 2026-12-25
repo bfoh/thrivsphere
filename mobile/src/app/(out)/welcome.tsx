@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { Image, View } from "react-native";
 import { SITE, STAND_IN } from "@/lib/config";
+import { NOT_CLINICAL } from "@/lib/help";
 import { setProved } from "@/lib/proof";
 import { useSession } from "@/lib/session";
 import { Button, Page, TextButton, Words } from "@/ui/kit";
@@ -21,6 +22,7 @@ export default function Welcome() {
         <TextButton label="Privacy" onPress={() => void openBrowserAsync(`${SITE}/privacy`)} />
         <TextButton label="Terms" onPress={() => void openBrowserAsync(`${SITE}/terms`)} />
       </View>
+      <Words kind="small" style={{ textAlign: "center", marginTop: 6 }}>{NOT_CLINICAL}</Words>
       {STAND_IN && (
         <View style={{ gap: 8, marginTop: 20 }}>
           <Words kind="small" style={{ textAlign: "center" }}>Development: made-up people</Words>

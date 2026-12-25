@@ -1,6 +1,7 @@
 import * as Application from "expo-application";
 import { router } from "expo-router";
 import * as React from "react";
+import { NOT_CLINICAL } from "@/lib/help";
 import { useLeave } from "@/lib/leave";
 import { useMe } from "@/lib/me";
 import { Row, openPage } from "./forms";
@@ -27,6 +28,7 @@ export function Account({ children }: { children: React.ReactNode }) {
       <Card style={{ gap: 0, paddingVertical: 8 }}>
         {PAGES.map(([label, path]) => <Row key={path} label={label} outside press={() => openPage(path)} />)}
       </Card>
+      <Words kind="small" style={{ textAlign: "center" }}>{NOT_CLINICAL}</Words>
       <SignOut />
       {me?.side === "client" && <CloseAccount />}
       <Words kind="small" style={{ textAlign: "center" }}>Version {Application.nativeApplicationVersion}</Words>

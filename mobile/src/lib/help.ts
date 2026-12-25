@@ -16,3 +16,5 @@ export const HELP_LINES: HelpLine[] = [
 
 export const NOT_CRISIS = "ThriveSphere is not an emergency or crisis service, and our messages are not continuously monitored.";
 export const ABROAD = "Outside the UK, please contact your local emergency or crisis services.";
+/** Apple and Google both ask a wellbeing app to say this. The wording follows the Scope of Practice. */
+export const NOT_CLINICAL = "ThriveSphere offers non-clinical wellbeing support, education and signposting. It does not diagnose or treat any condition. For medical advice, please speak to your GP or NHS 111.";
