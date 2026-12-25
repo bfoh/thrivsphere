@@ -55,7 +55,9 @@ export default async function AvailabilityPage({
       {!hasRoom(room) && (rules.length > 0 || extraHours.length > 0) && (
         <div style={{ marginBottom: 24 }}>
           <Notice tone="warn">
-            <strong>No meeting room set.</strong> Clients can already book {forOther ? "these" : "your"} hours, but would have nowhere to join. Choose a room just below.
+            <span>
+              <strong>No meeting room set.</strong> Clients can already book {forOther ? "these" : "your"} hours, but would have nowhere to join. Choose a room just below.
+            </span>
           </Notice>
         </div>
       )}
