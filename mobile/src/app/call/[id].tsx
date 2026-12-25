@@ -23,7 +23,7 @@ const STOPPED: Record<Stopped, string> = {
   elsewhere: "You joined this session on another device, so it stopped here.",
   removed: "Your practitioner has ended your place in this session.",
   lost: "The connection was lost. You can join again.",
-  scrambled: "This call couldn't be kept encrypted, so we stopped it. Please join again.",
+  scrambled: "This call's encryption didn't work, so we stopped it. Please join again.",
 };
 
 /** One meeting, from the wait before it to the end. The server decides each step; this shows it. */

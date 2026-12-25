@@ -1,7 +1,9 @@
-import { AndroidAudioTypePresets, AudioSession, RNE2EEManager, RNKeyProvider } from "@livekit/react-native";
+import { AndroidAudioTypePresets, AudioSession, RNKeyProvider } from "@livekit/react-native";
 import { ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPresets, type Participant, type TrackPublication } from "livekit-client";
 import * as React from "react";
+import { SealedManager } from "./sealed";
 import type { Pass } from "./types";
+import { arrived, unopened, type Arrived } from "./unopened";
 
 /**
  * The phone's end of a ThrivMeet call. The website's is
@@ -19,6 +21,9 @@ export type InCall = {
 };
 
 const NOBODY: InCall = { state: "joining", mic: false, camera: false, mine: null, others: [] };
+
+/** Seconds between looks at whether what arrives can be opened. */
+const EVERY = 6;
 
 /** Why a call stopped without this person asking. */
 export type Stopped = "elsewhere" | "removed" | "lost" | "scrambled";
@@ -38,8 +43,7 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
       dynacast: true,
       videoCaptureDefaults: { resolution: VideoPresets.h540.resolution, facingMode: "user" },
       publishDefaults: { simulcast: true, videoCodec: "vp8", videoEncoding: VideoPresets.h540.encoding, dtx: true },
-      // The second part: messages are encrypted too, as they are on the website.
-      ...(keys ? { encryption: { e2eeManager: new RNE2EEManager(keys, true) } } : {}),
+      ...(keys ? { encryption: { e2eeManager: new SealedManager(keys) } } : {}),
     });
     live.current = room;
 
@@ -73,11 +77,25 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
       stopped.current(why === DisconnectReason.DUPLICATE_IDENTITY ? "elsewhere" : why === DisconnectReason.PARTICIPANT_REMOVED ? "removed" : "lost");
     });
 
+    const counted = new Map<string, Arrived>();
+    const watch = setInterval(async () => {
+      if (!keys) return;
+      const tracks = [...room.remoteParticipants.values()].flatMap((p) => [...p.trackPublications.values()]).filter((t) => t.track && !t.isMuted);
+      for (const id of counted.keys()) if (!tracks.some((t) => t.trackSid === id)) counted.delete(id);
+      for (const t of tracks) {
+        const report = await t.track?.getRTCStatsReport().catch(() => undefined);
+        const now = report && arrived(report.values());
+        if (!here || !now) continue;
+        const before = counted.get(t.trackSid);
+        counted.set(t.trackSid, now);
+        if (before && unopened(before, now, EVERY)) return stopped.current("scrambled");
+      }
+    }, EVERY * 1000);
+
     const join = async () => {
       if (keys && pass.e2eeKey) {
         await keys.setSharedKey(pass.e2eeKey);
         await room.setE2EEEnabled(true);
-        if (!room.isE2EEEnabled) throw new Error("not encrypted");
       }
       if (!here) return;
       await AudioSession.configureAudio({ android: { preferredOutputList: ["bluetooth", "headset", "speaker"], audioTypeOptions: AndroidAudioTypePresets.communication }, ios: { defaultOutput: "speaker" } });
@@ -85,6 +103,11 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
       if (!here) return;
       await room.connect(pass.url, pass.token, { maxRetries: 1, peerConnectionTimeout: 15_000 });
       if (!here) return void room.disconnect();
+      // On a phone LiveKit only says so once connected. Nothing of ours has been sent yet.
+      if (keys && !room.isE2EEEnabled) {
+        await room.disconnect();
+        return stopped.current("scrambled");
+      }
       look();
       // Sound first, so nobody waits in silence for a camera.
       await room.localParticipant.setMicrophoneEnabled(true).catch(() => here && setProblem("Your microphone is off for this app. Turn it on in your phone's settings so you can be heard."));
@@ -95,6 +118,7 @@ export function useRoom(pass: Extract<Pass, { engine: "livekit" }>, start: { cam
 
     return () => {
       here = false;
+      clearInterval(watch);
       live.current = null;
       // In order, and only once joining has let go: the key must outlive everything that uses it.
       void joining
