@@ -87,7 +87,7 @@ export function EnquiryForm() {
 
       <AttributionFields defaultValue={v.heardVia} defaultDetail={v.heardViaDetail} />
 
-      <Honeypot />
+      <Honeypot answer={state} />
       <PrivacyAcknowledgement error={fe.privacy} />
 
       <div className="cta-stack" style={{ display: "flex" }}>

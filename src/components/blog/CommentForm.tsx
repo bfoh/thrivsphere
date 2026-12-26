@@ -37,7 +37,7 @@ export function CommentForm({ slug }: { slug: string }) {
   return (
     <form key={key} onSubmit={onSubmit} style={{ display: "flex", flexDirection: "column", gap: 14, position: "relative" }} noValidate>
       <input type="hidden" name="slug" value={slug} />
-      <Honeypot />
+      <Honeypot answer={state} />
       <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "var(--ink)", padding: "11px 14px", borderRadius: 10, background: "rgba(31,58,95,0.05)" }}>
         Comments aren&apos;t monitored around the clock, so please don&apos;t use them to ask for urgent help. If you need
         support now, call Samaritans free on <a href="tel:116123" style={{ color: "var(--teal-deep)", fontWeight: 700 }}>116 123</a>, or{" "}

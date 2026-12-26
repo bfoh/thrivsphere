@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Icon } from "./icons";
 import { CONTACT_METHODS } from "@/lib/enquiry-rules";
 import { HEARD_VIA, UTM_FIELDS } from "@/lib/attribution";
+import { TRAP_FIELD } from "@/lib/form-trap";
 
 /**
  * The pieces the public enquiry and callback forms share: labelled fields
@@ -239,12 +240,16 @@ export function AttributionFields({ defaultValue, defaultDetail }: { defaultValu
   );
 }
 
-/** Hidden from people, tempting to bots. */
-export function Honeypot() {
+/** Hidden from people, tempting to bots. Emptied after each answer, so a person whose browser filled it in can send again. */
+export function Honeypot({ answer }: { answer: unknown }) {
+  const box = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (box.current) box.current.value = "";
+  }, [answer]);
   return (
     <div aria-hidden style={{ position: "absolute", left: "-9999px" }}>
-      <label htmlFor="company">Company</label>
-      <input id="company" name="company" type="text" tabIndex={-1} autoComplete="off" />
+      <label htmlFor={TRAP_FIELD}>Leave this box empty</label>
+      <input ref={box} id={TRAP_FIELD} name={TRAP_FIELD} type="text" tabIndex={-1} autoComplete="off" />
     </div>
   );
 }

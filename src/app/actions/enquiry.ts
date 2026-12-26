@@ -10,6 +10,7 @@ import type { EnquiryState } from "@/lib/enquiry-state";
 import { sendEmail } from "@/lib/email";
 import { callbackAcknowledgement, enquiryAcknowledgement, enquiryStaffNotice } from "@/lib/email-templates";
 import { makeReference, parseEnquiry, type EnquiryForm } from "@/lib/enquiry-rules";
+import { trapFilled, trapMessage } from "@/lib/form-trap";
 import { recordAudit } from "@/lib/audit";
 import { recordAttribution } from "@/lib/lead-attribution";
 import { errorName } from "@/lib/error-name";
@@ -69,13 +70,15 @@ const CONFIRMATION: Record<EnquiryForm, string> = {
  * record and in the activity log, where staff will see it.
  */
 async function receive(form: EnquiryForm, formData: FormData): Promise<EnquiryState> {
-  // Honeypot — real people leave this hidden field empty.
-  if (str(formData, "company")) return { status: "ok", message: CONFIRMATION[form] };
-
   const parsed = parseEnquiry(form, (n) => str(formData, n), (n) => formData.get(n) === "on");
   const typed = Object.fromEntries(
     TYPED_FIELDS.map((n) => [n, str(formData, n).slice(0, 3000)])
   );
+  // Never "received" when nothing is stored: a person's own autofill can fill the hidden box.
+  if (trapFilled(formData)) {
+    console.warn("[enquiry] hidden box filled in, not stored:", form);
+    return { status: "error", message: trapMessage(`call ${brand.phone} or email ${brand.email}`), values: typed };
+  }
   if (!parsed.ok) {
     return { status: "error", message: "Please check the highlighted fields.", fieldErrors: parsed.fieldErrors, values: typed };
   }

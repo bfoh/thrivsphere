@@ -1,5 +1,6 @@
 "use server";
 
+import { trapFilled, trapMessage } from "@/lib/form-trap";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
@@ -35,8 +36,8 @@ function str(fd: FormData, name: string) {
 
 export async function submitBlogComment(_prev: CommentFormState, fd: FormData): Promise<CommentFormState> {
   const values = { name: str(fd, "name").slice(0, 100), email: str(fd, "email").slice(0, 200), body: str(fd, "body").slice(0, 4000) };
-  // Honeypot: real people leave this hidden field empty.
-  if (str(fd, "company")) return { status: "ok", message: thankYou(false) };
+  // Never "received" when nothing is stored: a person's own autofill can fill the hidden box.
+  if (trapFilled(fd)) return { status: "error", message: trapMessage(), values };
 
   const parsed = parseComment({ ...values, agreed: fd.get("agreed") === "on" });
   if (!parsed.ok) return { status: "error", message: "Please check the highlighted fields.", errors: parsed.errors, values };

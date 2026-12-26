@@ -82,7 +82,7 @@ export function CallbackForm({ price }: { price: string }) {
 
       <AttributionFields defaultValue={v.heardVia} defaultDetail={v.heardViaDetail} />
 
-      <Honeypot />
+      <Honeypot answer={state} />
       <Checkbox name="confirmAdult" error={fe.confirmAdult}>
         I confirm I am aged 18 or over.
       </Checkbox>
