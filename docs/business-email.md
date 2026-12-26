@@ -9,7 +9,7 @@ The checklist asks for:
 - MFA, business ownership of the admin account, and website enquiries
   delivered to the business mailbox.
 
-## Where things stand (checked 12 December 2026)
+## Where things stand (checked 26 December 2026)
 
 - Business email is with **Lark**, on the free Starter plan. The domain's MX
   records point to Lark, so `@thrivsphere.org` addresses can receive mail.
@@ -18,8 +18,9 @@ The checklist asks for:
 - The website still shows `patbarning@yahoo.co.uk` as the contact address, and
   its emails use it as their reply-to address, until the owner confirms a
   domain address. It is `brand.email` in `src/data/site.ts`.
-- Website enquiries go to the address in `ENQUIRY_TO_EMAIL`, a Gmail inbox the
-  business decided on 21 November 2026 to keep.
+- Website enquiries and the other team alerts go to the address in
+  `ENQUIRY_TO_EMAIL`: `info@thrivsphere.org` since 26 December 2026. It was a
+  Gmail inbox before.
 - The website's own emails are sent by Brevo from `no-reply@thrivsphere.org`.
 
 ## 1. Accounts in Lark
