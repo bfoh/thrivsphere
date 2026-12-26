@@ -240,7 +240,7 @@ the pages, so they always need a redeploy.
 
 - [ ] Apply migrations `0007_practitioner_settings` and `0008_service_content`
       (`npm run db:migrate`).
-- [ ] Set `EMAIL_FROM_NAME` to `ThriveSphere Wellbeing`.
+- [x] Set `EMAIL_FROM_NAME` to `ThriveSphere Wellbeing` (done 26 December 2026).
 - [ ] Rename the application in Clerk (Dashboard → Settings) and re-run
       `npx dotenv -e .env.local -- npx tsx scripts/brand-clerk-emails.ts`.
       The script needs a paid Clerk plan; on the current plan Clerk refuses
