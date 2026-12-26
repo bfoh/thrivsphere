@@ -93,7 +93,7 @@ export default async function AvailabilityPage({
         </div>
       </Section>
 
-      <Section title="Extra hours" subtitle="Add appointment times on a date outside the weekly pattern">
+      <Section title="Extra hours" subtitle="Add appointment times on a date outside the weekly pattern. Clients can book these straight away, even today; the weekly pattern needs 24 hours' notice.">
         <OpenHoursForm practitionerId={forOther} />
         <ExceptionList entries={extraHours} empty="No extra hours." />
       </Section>

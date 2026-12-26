@@ -38,7 +38,11 @@ export type GenerateSlotsInput = {
   /** Number of days to offer from `fromDate`, inclusive. */
   days: number;
   durationMinutes: number;
-  /** Nothing may be booked sooner than this many hours from `now`. */
+  /**
+   * Nothing in the weekly pattern may be booked sooner than this many hours from `now`. Extra
+   * hours, opened by hand for one date, may be booked until they start (the owner's request,
+   * 26 December 2026).
+   */
   minimumNoticeHours?: number;
   now?: Date;
   timezone?: string;
@@ -83,6 +87,13 @@ export function generateSlots({
         .map((e) => ({ start: e.startTime!, end: e.endTime!, zone })),
     ];
 
+    // Hours opened by hand for this date need no notice.
+    const openedByHand = joinOverlapping(
+      dayExceptions
+        .filter((e) => !e.blocked && e.startTime && e.endTime)
+        .map((e) => ({ startsAt: zonedTimeToUtc(date, e.startTime!, zone), endsAt: zonedTimeToUtc(date, e.endTime!, zone) }))
+    );
+
     // Partial blocks (a holiday afternoon) are subtracted as busy periods.
     const partialBlocks = dayExceptions
       .filter((e) => e.blocked && e.startTime && e.endTime)
@@ -103,7 +114,8 @@ export function generateSlots({
         const startsAt = new Date(t);
         const endsAt = new Date(t + durationMinutes * MINUTE);
 
-        if (startsAt < earliest) continue;
+        const noNotice = openedByHand.some((h) => startsAt >= h.startsAt && endsAt <= h.endsAt);
+        if (startsAt < (noNotice ? now : earliest)) continue;
         if (overlapsAny(startsAt, endsAt, busy)) continue;
         if (overlapsAny(startsAt, endsAt, partialBlocks)) continue;
 

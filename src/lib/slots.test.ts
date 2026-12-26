@@ -101,6 +101,40 @@ describe("generateSlots", () => {
     assert.equal(s.length, 0);
   });
 
+  it("offers hours opened by hand today straight away, but nothing already started", () => {
+    // 10:00 BST on Monday 1 June: opened 09:00-13:00 by hand, on top of the evening pattern.
+    const s = generateSlots({
+      ...base,
+      fromDate: "2026-06-01",
+      now: new Date("2026-06-01T09:30:00Z"),
+      exceptions: [{ date: "2026-06-01", blocked: false, startTime: "09:00", endTime: "13:00" }],
+    });
+    assert.deepEqual(s.map((x) => iso(x.startsAt)), ["2026-06-01T10:00:00.000Z", "2026-06-01T11:00:00.000Z"]);
+  });
+
+  it("keeps the notice for the weekly pattern where opened hours only partly cover it", () => {
+    const s = generateSlots({
+      ...base,
+      fromDate: "2026-06-01",
+      exceptions: [{ date: "2026-06-01", blocked: false, startTime: "17:00", endTime: "19:00" }],
+    });
+    // 17:00 and 18:00 BST were opened by hand; 19:00 is the pattern's alone.
+    assert.deepEqual(s.map((x) => iso(x.startsAt)), ["2026-06-01T16:00:00.000Z", "2026-06-01T17:00:00.000Z"]);
+  });
+
+  it("still respects a block and a booking in hours opened by hand", () => {
+    const s = generateSlots({
+      ...base,
+      fromDate: "2026-06-01",
+      exceptions: [
+        { date: "2026-06-01", blocked: false, startTime: "11:00", endTime: "14:00" },
+        { date: "2026-06-01", blocked: true, startTime: "11:00", endTime: "12:00" },
+      ],
+      busy: [{ startsAt: new Date("2026-06-01T11:00:00Z"), endsAt: new Date("2026-06-01T12:00:00Z") }],
+    });
+    assert.deepEqual(s.map((x) => iso(x.startsAt)), ["2026-06-01T12:00:00.000Z"]);
+  });
+
   it("offers slots once notice has passed", () => {
     const s = generateSlots({ ...base, fromDate: "2026-06-01", now: new Date("2026-05-31T09:00:00Z") });
     assert.equal(s.length, 2);
