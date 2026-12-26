@@ -94,12 +94,13 @@ export type Capability =
   | "aiteam:assign"
   | "aiteam:answer"
   | "aiteam:stop"
-  // Founder only: hiring, editing, pausing, budgets, and starting again after a stop.
+  // Approving a finished video to go out in public on the business's accounts.
+  | "aiteam:publish"
+  // Founder only: hiring, editing, pausing, budgets, the weekly limit on posts, and starting
+  // again after a stop.
   | "aiteam:manage"
   // Founder only: accepting a rule or method an AI employee then keeps to.
-  | "aiteam:train"
-  // Founder only: approving a finished video to go out in public on the business's accounts.
-  | "aiteam:publish";
+  | "aiteam:train";
 
 const CLIENT_CAPS: Capability[] = [
   "client:read:own",
@@ -169,12 +170,14 @@ const ADMIN_CAPS: Capability[] = [
   // Reading every rating and publishing reviews: the founder and admins, never a practitioner
   // vetting reviews of their own sessions alone (owner's decision, 23 December 2026).
   "review:moderate",
-  // The AI team. An admin may use it and may always stop it; only the founder hires, trains
-  // and starts it again.
+  // The AI team. An admin may use it, may always stop it, and may approve a finished video to be
+  // posted (owner's decision, 26 December 2026); only the founder hires, trains and starts it
+  // again. An admin the AI team is not open to reaches none of it.
   "aiteam:view",
   "aiteam:assign",
   "aiteam:answer",
   "aiteam:stop",
+  "aiteam:publish",
 ];
 
 /**
@@ -199,7 +202,6 @@ const FOUNDER_CAPS: Capability[] = [
   "accounting:manage",
   "aiteam:manage",
   "aiteam:train",
-  "aiteam:publish",
 ];
 
 const CAPABILITIES: Record<Role, Capability[]> = {

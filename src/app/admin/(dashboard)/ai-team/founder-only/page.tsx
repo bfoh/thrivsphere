@@ -15,7 +15,7 @@ export default async function FounderOnlyPage() {
     <div className="adm-page adm-page--narrow ait-page">
       <AiTeamHead title="Only the founder can open that page" back={{ href: "/admin/ai-team", label: "AI team" }} stop={stop} viewerId={actor.userId} canStop={can(actor, "aiteam:stop")} />
       <Card>
-        <p style={{ margin: 0 }}>Hiring, changing and training AI employees, and posting videos, are for the founder. If something needs doing there, ask them.</p>
+        <p style={{ margin: 0 }}>Hiring, changing and training AI employees are for the founder. If something needs doing there, ask them.</p>
       </Card>
     </div>
   );

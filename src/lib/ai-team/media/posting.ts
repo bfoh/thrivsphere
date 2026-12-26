@@ -22,7 +22,7 @@ import { no, scriptFacts, type PostResult } from "./write";
  *                  │                         ├─▶ failed   (it is not out: a person may try again)
  *                  └─▶ cancelled             └─▶ unsure   (it may be out: a person looks and says)
  *
- * No AI employee has any part in this. The founder approves one exact file and exact words for
+ * No AI employee has any part in this. The founder or an admin approves one exact file and exact words for
  * one platform; the row keeps a copy of all of it with one fingerprint over the whole. Just
  * before sending, the stored file is read and its fingerprint worked out again: if anything is
  * not what was approved, nothing goes out. A row leaves `approved` once, by a guarded change, so
@@ -280,7 +280,7 @@ export async function settleUnsure(deps: Pick<PostingDeps, "db" | "now">, actor:
 
 /** Set how many videos may go out on each platform in any seven days. */
 export async function setWeeklyCap(deps: Pick<PostingDeps, "db" | "now">, actor: Actor, given: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  if (!can(actor, "aiteam:publish")) throw new ForbiddenError();
+  if (!can(actor, "aiteam:manage")) throw new ForbiddenError();
   const cap = /^\d{1,2}$/.test(given.trim()) ? Number(given) : NaN;
   if (!(cap >= 1 && cap <= POSTING.weeklyMost)) return { ok: false, message: `Give a whole number from 1 to ${POSTING.weeklyMost}.` };
   await saveSettings(deps.db, { weeklyPostsCap: cap }, deps.now());

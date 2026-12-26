@@ -18,14 +18,14 @@ beforeEach(async () => {
 const deps = () => ({ db: w.db, now: w.ctx.now, advance: (id: string) => advanceTask(w.ctx, id) });
 
 describe("who may do what with the AI team", () => {
-  it("an admin may see it, give tasks, answer and stop it; only the founder hires, trains and starts it again", async () => {
+  it("an admin may see it, give tasks, answer, stop it and approve a post; only the founder hires, trains and starts it again", async () => {
     const founder = await w.staff("ama", "founder");
     const admin = await w.staff("dana", "admin");
-    for (const cap of ["aiteam:view", "aiteam:assign", "aiteam:answer", "aiteam:stop"] as const) {
+    for (const cap of ["aiteam:view", "aiteam:assign", "aiteam:answer", "aiteam:stop", "aiteam:publish"] as const) {
       assert.equal(can(founder, cap), true, cap);
       assert.equal(can(admin, cap), true, cap);
     }
-    for (const cap of ["aiteam:manage", "aiteam:train", "aiteam:publish"] as const) {
+    for (const cap of ["aiteam:manage", "aiteam:train"] as const) {
       assert.equal(can(founder, cap), true, cap);
       assert.equal(can(admin, cap), false, cap);
     }

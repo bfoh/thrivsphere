@@ -101,9 +101,20 @@ describe("posting a finished video", () => {
     assert.deepEqual([(await row(ids[0])).state, (await row(ids[0])).fileId], ["sent", null]);
   });
 
-  it("lets only the founder approve, and does nothing while posting is off", async () => {
+  it("lets an admin approve a post, in their own name, but not change the weekly limit", async () => {
     const v = await video();
-    for (const role of ["admin", "supervisor", "practitioner", "client"] as const) {
+    const lou = await w.staff("lou", "admin");
+    const out = await approvePosting(deps, lou, ask(v, ["facebook"]));
+    assert.ok(out.ok);
+    assert.equal((await sendDue(deps)).sent, 1);
+    const [done] = await w.db.select().from(w.schema.aiMediaOutputs);
+    assert.deepEqual([done.state, done.approvedBy], ["sent", lou.userId]);
+    await assert.rejects(setWeeklyCap(deps, lou, "5"), ForbiddenError);
+  });
+
+  it("lets nobody else approve, and does nothing while posting is off", async () => {
+    const v = await video();
+    for (const role of ["supervisor", "practitioner", "client"] as const) {
       const other = await w.staff(role, role);
       await assert.rejects(approvePosting(deps, other, ask(v, ["instagram"])), ForbiddenError);
       await assert.rejects(tryPostingAgain(deps, other, v.post.id), ForbiddenError);

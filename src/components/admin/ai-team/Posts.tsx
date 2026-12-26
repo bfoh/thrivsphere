@@ -56,7 +56,7 @@ export function Posts({ outputs, videoId, who, mayPublish, mayCancel }: { output
                   <UnsureForm id={o.id} platform={platform} />
                 ) : (
                   <Notice tone="warn">
-                    <span>The founder needs to look at {PLATFORM_NAME[platform]} and say whether it is there. It is not sent again until then.</span>
+                    <span>The founder or an admin needs to look at {PLATFORM_NAME[platform]} and say whether it is there. It is not sent again until then.</span>
                   </Notice>
                 ))}
               {(o.state === "approved" || o.state === "failed") && (

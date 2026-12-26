@@ -98,7 +98,7 @@ export default async function GuidePage() {
           { lead: "The system checks the file, not the film.", more: "It checks the shape and the length of the file. On the video's page you can also ask it to compare the words on screen with the script: that costs a few cents, looks at one still a second, and can miss or misread something. Nothing checks the picture. Watch every video from start to end, with the script beside it, before you use it." },
           ...(posting
             ? [
-                { lead: "Only the founder can post a video.", more: "On the video's page, tick where it goes, read the words, and choose now or a time. What goes out is exactly the video and the words approved: if either is not the same when its time comes, nothing is sent. No AI employee can post anything." },
+                { lead: "The founder and admins can post a video.", more: "On the video's page, tick where it goes, read the words, and choose now or a time. What goes out is exactly the video and the words approved: if either is not the same when its time comes, nothing is sent. No AI employee can post anything." },
                 { lead: "A post can be called back until it starts to go out.", more: "Stop all calls back every one that has not gone. Starting again does not bring them back. Once a post is out, take it down on the platform itself." },
                 { lead: "If the system cannot tell whether a post went out, it asks.", more: "It never sends the same post twice by itself. Look at the platform, then say on the video's page whether it is there." },
               ]

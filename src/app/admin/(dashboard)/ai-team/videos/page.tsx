@@ -24,7 +24,7 @@ export const metadata: Metadata = { title: "AI team videos", robots: { index: fa
 /**
  * Every video: a script, written by a person or put forward by an AI employee, and, once a person approves it, the video an AI employee made
  * from it. A finished video is a file to watch and download. It is posted only where posting is switched on, and only when
- * the founder approves that video for that platform on its own page.
+ * the founder or an admin approves that video for that platform on its own page.
  */
 export default async function VideosPage() {
   const actor = await requireAiTeam("aiteam:view", { entity: "ai_media_posts", detail: "opened the AI team's videos" });
@@ -38,7 +38,7 @@ export default async function VideosPage() {
     <div className="adm-page ait-page">
       <AiTeamHead
         title="Videos"
-        description={posting ? "Short videos made from a script you approve. A finished video is posted only when the founder approves it on its own page." : "Short videos made from a script you approve. Nothing is posted anywhere: each video is a file for you to watch and download."}
+        description={posting ? "Short videos made from a script you approve. A finished video is posted only when the founder or an admin approves it on its own page." : "Short videos made from a script you approve. Nothing is posted anywhere: each video is a file for you to watch and download."}
         stop={stop}
         viewerId={actor.userId}
         canStop={can(actor, "aiteam:stop")}
@@ -115,7 +115,7 @@ export default async function VideosPage() {
         </>
       )}
 
-      {posting && can(actor, "aiteam:publish") && (
+      {posting && can(actor, "aiteam:manage") && (
         <Fold summary={`Limit on posts: ${settings.weeklyPostsCap} on each platform in any seven days`} style={{ marginTop: 20 }}>
           <WeeklyCapForm cap={settings.weeklyPostsCap} most={POSTING.weeklyMost} />
         </Fold>

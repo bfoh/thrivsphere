@@ -12,7 +12,7 @@ import { postingDeps } from "@/lib/ai-team/server";
 import { londonDateTime } from "@/lib/safeguarding-rules";
 
 /**
- * What the founder does to put a finished video in public: approve it for each platform, call it
+ * What the founder or an admin does to put a finished video in public: approve it for each platform, call it
  * back, try again, and say what happened where only a person can know. Anyone who may stop the AI
  * team may also call a post back. Each is audited under the person's own name.
  */
@@ -104,7 +104,7 @@ export async function handedOverAction(_prev: AiTeamFormState, fd: FormData): Pr
 }
 
 export async function setWeeklyCapAction(_prev: AiTeamFormState, fd: FormData): Promise<AiTeamFormState> {
-  const actor = await requireAiTeam("aiteam:publish", { entity: "ai_settings", action: "update", detail: "changed the weekly limit on posts" });
+  const actor = await requireAiTeam("aiteam:manage", { entity: "ai_settings", action: "update", detail: "changed the weekly limit on posts" });
   const out = await setWeeklyCap(postingDeps(), actor, text(fd, "cap"));
   if (!out.ok) return failed(out.message);
   revalidatePath("/admin/ai-team/videos");
